@@ -1,0 +1,181 @@
+<!-- ====== 通知配置 ====== -->
+<div class="svc-pane" data-pane="notify">
+  <div class="card"><div class="card-header"><span class="icon">&#x1F514;</span>通知系统配置</div>
+  <div class="card-body">
+    <div class="form-group">
+      <div class="toggle-group"><label class="toggle"><input type="checkbox" name="NOTIFY_ENABLED" id="NOTIFY_ENABLED" onchange="toggleNotify()"><span class="slider"></span></label><span>启用通知系统</span></div>
+    </div>
+    <div id="notifyConfigArea">
+
+      <!-- ====== TAB 切换 ====== -->
+      <div class="notify-tabs" id="notifyTabs">
+        <button type="button" class="ntab active" onclick="switchNotifyTab('channels')">&#x1F4E1; 通知渠道</button>
+        <button type="button" class="ntab" onclick="switchNotifyTab('templates')">&#x1F4CB; 通知模板</button>
+      </div>
+
+      <!-- ====== 通知渠道面板 ====== -->
+      <div class="notify-panel" id="notifyPanel-channels">
+        <div style="font-size:.75rem;color:var(--text-muted);margin-bottom:12px">
+          勾选需要启用的渠道（未配置的渠道复选框置灰不可选）。配置正确后方可勾选启用，支持同时使用多个渠道。
+        </div>
+        <div id="channelList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;width:100%">
+          加载中...
+        </div>
+      </div>
+
+      <!-- ====== 通知模板面板 ====== -->
+      <div class="notify-panel" id="notifyPanel-templates" style="display:none">
+        <div class="tpl-layout">
+          <!-- 左侧：事件树 -->
+          <div class="tpl-tree">
+            <div class="tpl-tree-search">
+              <input type="text" id="tplSearch" placeholder="&#x1F50D; 搜索事件..." oninput="filterTplTree(this.value)">
+            </div>
+            <div id="tplTreeList">加载中...</div>
+          </div>
+          <!-- 右侧：编辑器 -->
+          <div class="tpl-editor-pane">
+            <div id="tplEditorArea">
+              <div class="tpl-empty">&#x1F447; 请选择左侧事件进行编辑</div>
+            </div>
+            <!-- 变量参考（右侧底部折叠） -->
+            <div class="var-ref">
+              <div class="var-ref-header" onclick="var el=this.nextElementSibling;el.classList.toggle('open');this.classList.toggle('open')">
+                <span style="font-weight:700;font-size:.82rem">&#x1F4CB; 可用变量说明（点击展开）</span><span class="arrow">&#9654;</span>
+              </div>
+              <div class="var-ref-body">
+                <div><span class="cat cat-basic">通用变量（所有事件可用）</span></div>
+                <div class="var-table">
+                  <span class="var-name">{机器名}</span><span class="var-desc">当前主机名</span>
+                  <span class="var-name">{当前时间}</span><span class="var-desc">日期时间，格式 <b>2026-08-08 23:15:05</b></span>
+                </div>
+                <div><span class="cat cat-perf">性能变量（CPU/内存/磁盘告警）</span></div>
+                <div class="var-table">
+                  <span class="var-name">{cpu_percent}</span><span class="var-desc">CPU 使用率%，如 <b>85</b></span>
+                  <span class="var-name">{memory_percent}</span><span class="var-desc">内存使用率%，如 <b>72</b></span>
+                  <span class="var-name">{memory_total}</span><span class="var-desc">内存总量 GB</span>
+                  <span class="var-name">{memory_used}</span><span class="var-desc">已用内存 GB</span>
+                  <span class="var-name">{disk_percent}</span><span class="var-desc">磁盘使用率%，如 <b>68</b></span>
+                  <span class="var-name">{disk_total}</span><span class="var-desc">磁盘总容量 GB</span>
+                  <span class="var-name">{disk_used}</span><span class="var-desc">已用磁盘 GB</span>
+                  <span class="var-name">{disk_available}</span><span class="var-desc">剩余磁盘 GB</span>
+                </div>
+                <div><span class="cat cat-ssl">SSL 证书变量（ssl_expiring）</span></div>
+                <div class="var-table">
+                  <span class="var-name">{ssl_days_left}</span><span class="var-desc">证书剩余天数，如 <b>87</b></span>
+                  <span class="var-name">{ssl_domain}</span><span class="var-desc">证书绑定的域名</span>
+                  <span class="var-name">{ssl_expire_date}</span><span class="var-desc">过期日期 <b>2026-08-23</b></span>
+                </div>
+                <div style="margin-top:10px;font-size:.7rem;color:var(--text-muted);line-height:1.6">
+                  &#x1F4A1; 使用 <code style="background:var(--code-bg);color:var(--danger);padding:1px 4px;border-radius:3px;font-weight:700">{变量名}</code> 格式嵌入模板，发送时会自动替换为实际值。不支持的变量会替换为空。
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div></div>
+
+  <style>
+    /* 防止通知面板内容在窄容器下溢出卡片/出框 */
+    .settings-body{min-width:0;overflow-x:hidden}
+    #channelList{width:100%}
+    .ch-card{border:1px solid var(--border,#e8e8e8);border-radius:10px;padding:10px 12px;background:var(--card-bg,#fafbfc);position:relative;transition:all .2s;overflow:hidden}
+    .ch-card .ch-header{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;overflow:hidden}
+    .ch-card .ch-name{font-weight:600;font-size:.82rem;display:flex;align-items:center;gap:5px;cursor:default;flex:1 1 0;min-width:0;overflow:hidden}
+    .ch-card .ch-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ch-card .ch-name .ch-icon{font-size:1rem;flex-shrink:0}
+    .ch-card .ch-badge{font-size:.62rem;padding:1px 5px;border-radius:3px;background:rgba(7,193,96,.1);color:var(--w,#07C160);white-space:nowrap;flex-shrink:0}
+    .ch-card .ch-badge.need-config{background:rgba(255,152,0,.1);color:#ff9800}
+    .ch-card .ch-actions{display:flex;align-items:center;gap:4px;flex-shrink:0;min-width:0}
+    .ch-card .ch-toggle{width:36px;height:20px;position:relative;display:inline-block;flex-shrink:0}
+    .ch-card:hover{border-color:var(--primary-bg-hover,#d0d0d0);box-shadow:0 1px 4px rgba(0,0,0,.04)}
+    .ch-card.disabled{opacity:.55;pointer-events:none}
+    .ch-card .ch-toggle input{opacity:0;width:0;height:0}
+    .ch-card .ch-toggle .slider{position:absolute;cursor:pointer;inset:0;background:#ccc;border-radius:22px;transition:.3s}
+    .ch-card .ch-toggle .slider::before{content:"";position:absolute;height:14px;width:14px;left:2px;bottom:2px;background:#fff;border-radius:50%;transition:.3s}
+    .ch-card .ch-toggle input:checked+.slider{background:var(--w,#07C160)}
+    .ch-card .ch-toggle input:checked+.slider::before{transform:translateX(16px)}
+    .ch-card .ch-toggle input:disabled+.slider{background:#e0e0e0;cursor:not-allowed}
+    .ch-card .ch-btn{font-size:.68rem;padding:2px 7px;border-radius:5px;border:1px solid var(--border,#d0d0d0);background:var(--card-bg,#fff);cursor:pointer;transition:all .15s;color:var(--text,#555);white-space:nowrap;flex-shrink:0}
+    .ch-card .ch-btn:hover{background:var(--tpl-editor-bg,#f0f0f0);border-color:#bbb}
+    .ch-card .ch-btn.test{color:var(--w,#07C160);border-color:var(--w,#07C160)}
+    .ch-card .ch-btn.test:hover{background:rgba(7,193,96,.06)}
+    .ch-card .ch-btn.guide{color:#1677ff;border-color:#1677ff}
+    .ch-card .ch-btn.guide:hover{background:rgba(22,119,255,.06)}
+    .ch-card .ch-config{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border,#e0e0e0);display:none}
+    .ch-card .ch-config.open{display:block}
+    .ch-card .ch-config .form-group{margin-bottom:6px}
+    .ch-card .ch-config label{font-size:.72rem;color:var(--text-muted,#888);display:block;margin-bottom:2px}
+    .ch-card .ch-config input,.ch-card .ch-config select,.ch-card .ch-config textarea{width:100%;padding:6px 8px;border:1px solid var(--input-border,#ddd);border-radius:5px;font-size:.78rem;background:var(--input-bg,#fff);color:var(--text,#191919);box-sizing:border-box}
+    .ch-card .ch-config textarea{min-height:40px;font-family:monospace}
+    .ch-card .ch-config input:focus,.ch-card .ch-config select:focus,.ch-card .ch-config textarea:focus{outline:none;border-color:var(--w,#07C160);box-shadow:0 0 0 2px rgba(7,193,96,.08)}
+    .ch-card .ch-status{font-size:.7rem;margin-top:4px}
+    .ch-card .ch-status.ok{color:var(--success,#52c41a)}
+    .ch-card .ch-status.pending{color:var(--warning,#ff9800)}
+    .ch-card .ch-status.error{color:var(--danger,#cf1322)}
+    .ch-card .ch-save-btn{font-size:.73rem;padding:5px 14px;border-radius:5px;border:1px solid var(--primary,#07C160);background:var(--primary,#07C160);color:#fff;cursor:pointer;transition:all .15s}
+    .ch-card .ch-save-btn:hover{opacity:.85}
+    .ch-card .ch-save-btn:disabled{opacity:.5;cursor:not-allowed}
+    /* Notify TAB */
+    .notify-tabs{display:flex;gap:4px;margin-bottom:14px;border-bottom:2px solid var(--border);padding-bottom:0}
+    .notify-tabs .ntab{padding:8px 18px;border:none;background:none;font-size:.82rem;font-weight:500;color:var(--text-muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}
+    .notify-tabs .ntab:hover{color:var(--primary)}
+    .notify-tabs .ntab.active{color:var(--primary);border-bottom-color:var(--primary)}
+    .notify-panel{animation:fadeIn .2s ease}
+
+    /* ── 模板左右分栏（群晖风格）── */
+    .tpl-layout{display:flex;gap:14px;align-items:flex-start;min-height:380px}
+    .tpl-tree{width:240px;flex-shrink:0;border:1px solid var(--border,#e8e8e8);border-radius:10px;background:var(--card-bg,#fafbfc);max-height:560px;overflow:auto}
+    .tpl-tree-search{padding:8px;border-bottom:1px solid var(--border,#e8e8e8)}
+    .tpl-tree-search input{width:100%;padding:6px 10px;border:1px solid var(--input-border,#ddd);border-radius:6px;font-size:.78rem;background:var(--input-bg,#fff);color:var(--text,#191919);box-sizing:border-box}
+    .tpl-group{border-bottom:1px solid var(--border,#eee)}
+    .tpl-group:last-child{border-bottom:none}
+    .tpl-group.collapsed .tpl-group-items{display:none}
+    .tpl-group-title{padding:8px 12px;font-size:.78rem;font-weight:600;color:var(--text-muted,#666);cursor:pointer;display:flex;align-items:center;gap:6px;user-select:none}
+    .tpl-group-title .arrow{font-size:.7rem;transition:transform .2s;display:inline-block}
+    .tpl-group.collapsed .tpl-group-title .arrow{transform:rotate(-90deg)}
+    .tpl-group-items{padding:2px 0 6px}
+    .tpl-tree-item{padding:7px 14px 7px 18px;font-size:.8rem;cursor:pointer;display:flex;align-items:center;gap:8px;color:var(--text,#333);transition:all .12s;border-left:3px solid transparent}
+    .tpl-tree-item:hover{background:rgba(7,193,96,.06)}
+    .tpl-tree-item.active{background:rgba(7,193,96,.12);border-left-color:var(--primary,#07C160);font-weight:600}
+    .tpl-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:#bbb}
+    .tpl-tree-item.lv-warn .tpl-dot{background:#fa8c16}
+    .tpl-tree-item.lv-info .tpl-dot{background:#1677ff}
+    .tpl-editor-pane{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px}
+    .tpl-empty{padding:60px 20px;text-align:center;color:var(--text-muted,#999);font-size:.85rem;background:var(--card-bg,#fafbfc);border:1px dashed var(--border,#e0e0e0);border-radius:10px}
+    .tpl-editor{background:var(--card-bg,#fff);border:1px solid var(--border,#e8e8e8);border-radius:10px;padding:16px}
+    .tpl-editor-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:10px}
+    .tpl-editor-head h4{margin:0;font-size:.95rem;display:flex;align-items:center;gap:8px}
+    .tpl-key{font-size:.7rem;color:var(--text-muted,#999);font-weight:400;background:var(--code-bg,#f0f0f0);padding:1px 6px;border-radius:4px}
+    .tpl-editor .row{display:flex;gap:12px;flex-wrap:wrap}
+    .tpl-editor .row .form-group{flex:1;min-width:180px}
+    .tpl-editor .form-group{margin-bottom:12px}
+    .tpl-editor .form-group label{font-size:.76rem;color:var(--text-muted,#777);display:block;margin-bottom:4px;font-weight:500}
+    .tpl-editor input[type=text],.tpl-editor input[type=number],.tpl-editor textarea{width:100%;padding:8px 10px;border:1px solid var(--input-border,#ddd);border-radius:6px;font-size:.82rem;background:var(--input-bg,#fff);color:var(--text,#191919);box-sizing:border-box;font-family:inherit}
+    .tpl-editor textarea{font-family:monospace;resize:vertical;line-height:1.6}
+    .tpl-editor input:focus,.tpl-editor textarea:focus{outline:none;border-color:var(--primary,#07C160);box-shadow:0 0 0 2px rgba(7,193,96,.1)}
+    .tpl-editor-actions{display:flex;gap:8px;margin-top:6px}
+    /* 变量参考折叠 */
+    .var-ref{border:1px solid var(--border,#e8e8e8);border-radius:10px;background:var(--card-bg,#fafbfc);overflow:hidden}
+    .var-ref-header{padding:10px 14px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;user-select:none}
+    .var-ref-header .arrow{transition:transform .2s;color:var(--text-muted)}
+    .var-ref-header.open .arrow{transform:rotate(90deg)}
+    .var-ref-body{display:none;padding:0 14px 14px}
+    .var-ref-body.open{display:block}
+    .var-ref .cat{display:inline-block;font-size:.72rem;font-weight:600;padding:2px 8px;border-radius:4px;margin:8px 0 4px}
+    .var-ref .cat-basic{background:rgba(22,119,255,.1);color:#1677ff}
+    .var-ref .cat-perf{background:rgba(250,140,22,.1);color:#fa8c16}
+    .var-ref .cat-ssl{background:rgba(7,193,96,.1);color:#07C160}
+    .var-ref .var-table{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:.76rem;line-height:1.6}
+    .var-ref .var-name{font-family:monospace;background:var(--code-bg,#f0f0f0);color:var(--danger,#cf1322);padding:1px 6px;border-radius:4px;font-weight:700;white-space:nowrap}
+    .var-ref .var-desc{color:var(--text,#555)}
+    .var-ref .var-desc b{color:var(--text,#191919)}
+    @media(max-width:640px){
+      .tpl-layout{flex-direction:column}
+      .tpl-tree{width:100%;max-height:none}
+    }
+  </style>
+</div>

@@ -1,0 +1,94 @@
+<!-- ====== 基础配置 ====== -->
+<div class="svc-pane" data-pane="basic">
+  <div class="card"><div class="card-header"><span class="icon">&#x2699;</span>基础配置</div>
+  <div class="card-body">
+    <div class="row">
+      <div class="form-group"><label>VNC 显示分辨率</label>
+        <select name="VNC_RESOLUTION" id="VNC_RESOLUTION">
+          <option value="1920x1080">1920x1080 (1080P)</option>
+          <option value="1024x768">1024x768</option>
+          <option value="1366x768">1366x768</option>
+          <option value="1600x900">1600x900</option>
+          <option value="auto">自适应</option>
+        </select>
+        <div class="help-text">微信桌面分辨率（显示 :91），noVNC 浏览器访问与 RDP 共用同一桌面。</div></div>
+      <div class="form-group"><label>日志保留天数</label>
+        <input type="number" name="LOG_RETENTION_DAYS" id="LOG_RETENTION_DAYS" min="7" max="365" value="30"></div>
+    </div>
+    <div class="row">
+      <div class="form-group"><label>心跳检测间隔 (秒)</label>
+        <input type="number" name="HEARTBEAT_INTERVAL" id="HEARTBEAT_INTERVAL" min="10" max="300" value="30"></div>
+    </div>
+    <div class="form-group"><label>面板管理密码</label>
+      <input type="password" name="panel_password" id="panel_password" placeholder="留空则不修改密码">
+      <div class="help-text">修改后面板登录密码将更新</div></div>
+    <div class="btn-group"><button type="button" class="btn btn-primary" onclick="saveConfig(this)">保存配置</button></div>
+  </div></div>
+  <div class="card" style="margin-top:14px"><div class="card-header"><span class="icon">&#x1F5A5;</span>远程桌面</div>
+    <div class="card-body">
+      <div class="help-text" style="line-height:1.9;margin-bottom:14px">
+        三种方式访问同一台微信桌面（显示 <b>:91</b>）：
+        <ul style="margin:6px 0 0 18px;padding:0">
+          <li><b>noVNC</b>（浏览器）：打开「远程桌面」链接即可，无需安装客户端，端口见「网络端口」页。</li>
+          <li><b>RDP</b>（Windows 远程桌面）：系统自带 <code>mstsc</code> 直连，复用同一桌面，用下方「RDP 登录密码」。</li>
+          <li class="muted">传统 VNC 裸协议直连（RealVNC/TightVNC）已停用，仅保留浏览器 noVNC 访问。</li>
+        </ul>
+      </div>
+
+      <div class="rdp-grid">
+        <!-- 连接信息卡 -->
+        <div class="subcard">
+          <div class="subcard-title">RDP 连接信息</div>
+          <table class="kv">
+            <tr><td>端口</td><td><code id="rdpPortBasic">3389</code> <span class="muted">(TCP 直连，不经 Caddy)</span></td></tr>
+            <tr><td>域名</td><td><code id="rdpDomainBasic">wx.wl.gd.cn</code></td></tr>
+            <tr><td>IPv6</td><td><code id="rdpIpv6Basic">未分配（仅 IPv4）</code></td></tr>
+          </table>
+          <div class="form-group" style="margin-top:10px;margin-bottom:6px">
+            <label style="font-size:13px;color:var(--text-muted)">登录用户</label>
+            <input type="text" name="RDP_USER" id="RDP_USER" placeholder="Administrator" autocomplete="off" style="width:100%;box-sizing:border-box">
+            <div class="help-text">Windows 远程桌面 (mstsc) 的登录用户名，可自行设定。修改后密码保持不变，需重启 xrdp 生效。</div>
+          </div>
+          <div class="btn-group" style="margin:0"><button type="button" class="btn btn-primary" onclick="saveConfig(this)">保存登录用户</button></div>
+          <div class="help-text" style="margin-top:8px">RDP 为标准端口 <code>3389</code>（mstsc 免输端口，连域名即可），由防火墙重定向到 xrdp 的 13389；需在防火墙放行 <code>3389/TCP</code> 入站。</div>
+        </div>
+
+        <!-- RDP 密码卡 -->
+        <div class="subcard">
+          <div class="subcard-title">RDP 登录密码</div>
+          <div class="form-group" style="margin-bottom:8px">
+            <div class="pw-wrap">
+              <input type="password" name="RDP_PASSWORD" id="RDP_PASSWORD" placeholder="留空则不修改" autocomplete="new-password">
+              <button type="button" class="pw-eye" data-target="RDP_PASSWORD" title="显示/隐藏密码" aria-label="显示或隐藏密码">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/><line class="eye-off-slash" x1="2" y1="2" x2="22" y2="22"/></svg>
+              </button>
+            </div>
+            <div class="help-text">Windows 远程桌面 (<code>mstsc</code>) 登录用，用户名为 <code>Administrator</code>。</div>
+          </div>
+          <div class="btn-group" style="margin:0"><button type="button" class="btn btn-primary" onclick="saveConfig(this)">保存 RDP 密码</button></div>
+        </div>
+      </div>
+    </div></div>
+</div>
+
+<style>
+.rdp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:4px}
+.kv{width:100%;border-collapse:collapse;font-size:13px}
+.kv td{padding:4px 6px;border-bottom:1px dashed var(--border)}
+.kv td:first-child{width:80px;color:var(--text-muted);font-weight:500}
+.muted{color:var(--text-muted);font-size:12px}
+.pw-wrap{position:relative}
+.pw-wrap input{padding-right:38px;width:100%;box-sizing:border-box}
+.pw-eye{position:absolute;top:50%;right:8px;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:2px;line-height:0;display:flex;align-items:center}
+.pw-eye:hover{color:var(--text)}
+.pw-eye svg{display:block}
+.pw-eye.off svg .eye-off-slash{display:none}
+</style>
+<script>
+document.addEventListener('click', function(e){
+  var btn = e.target.closest('.pw-eye'); if(!btn) return;
+  var inp = document.getElementById(btn.getAttribute('data-target')); if(!inp) return;
+  if(inp.type === 'password'){ inp.type='text'; btn.classList.add('off'); }
+  else { inp.type='password'; btn.classList.remove('off'); }
+});
+</script>

@@ -1,0 +1,42 @@
+# ===== 敏感密钥 / 本机特有数据（不入库） =====
+通知配置模板_变量说明.md
+Linux微信版4.x解密过程和思路.md
+
+# 微信本地数据与密钥
+/files/
+/www/memotrace/data/
+/www/memotrace/db_key.txt
+/www/memotrace/all_keys.json
+image_aes_key.txt
+
+# 运行态数据目录
+/data/
+
+# 备份 / 证书 / 运行态配置
+/backup/
+/ssl/
+/config/env.sh
+.panel_passwd
+
+# 通知 / DDNS / OpenClaw 配置（含 token / API key / 登录态）
+/www/config/notify_channels.json
+.ddns_go_config.yaml
+/program/openclaw/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 日志
+/logs/
+*.log
+*.log-*
+
+# 嵌套 git 仓库（避免 git add 失败）
+**/.git/
+
+# ===== 通用忽略 =====
+.DS_Store
+*.swp
+.idea/
+.vscode/

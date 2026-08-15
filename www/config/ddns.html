@@ -1,0 +1,94 @@
+<!-- ====== DDNS ====== -->
+<div class="svc-pane" data-pane="ddns">
+  <div class="card"><div class="card-header"><span class="icon">&#x1F4E1;</span>DDNS 管理</div>
+  <div class="card-body">
+    <div id="ddns-toggle-hint" class="svc-hint" style="display:none"></div>
+    <div class="form-group">
+      <div class="toggle-group"><label class="toggle"><input type="checkbox" name="DDNS_ENABLED" id="DDNS_ENABLED" onchange="toggleDDNS(true)"><span class="slider"></span></label><span>启用 DDNS-GO</span></div>
+    </div>
+    <div id="ddnsConfigArea" style="display:none">
+      <div class="form-group"><label>DDNS-GO 管理端口</label>
+        <input type="number" name="DDNS_PORT" id="DDNS_PORT" min="1024" max="65535" value="9876" onchange="updateDDNSUrl()"></div>
+      <div class="form-group"><label>DDNS-GO 面板（备用）</label>
+        <div style="background:var(--placeholder-bg);padding:10px;border-radius:var(--radius-sm);font-size:.82rem">
+          地址: <span id="ddnsUrl" style="color:var(--primary)">--</span><br>间隔: 300秒
+        </div></div>
+      <div class="btn-group">
+        <button type="button" class="btn btn-default" onclick="openDDNS()">打开 9876 面板</button>
+        <button type="button" class="btn btn-default" onclick="actionCall('ddns_restart', this)">重启</button>
+        <button type="button" class="btn btn-default" onclick="actionCall('ddns_start', this)">启动</button>
+      </div>
+
+      <hr style="margin:16px 0;border:none;border-top:1px solid var(--border)">
+      <div style="font-weight:600;margin-bottom:8px">DNS 服务商配置</div>
+      <div class="form-group"><label>DNS 服务商</label>
+        <select id="ddns_provider">
+          <option value="tencentcloud">腾讯云 DNSPod</option>
+          <option value="alidns">阿里云 AliDNS</option>
+          <option value="dnspod">DNSPod（国际版）</option>
+          <option value="dnspod_intl">DNSPod（国际）兼容</option>
+          <option value="cloudflare">Cloudflare</option>
+          <option value="huaweicloud">华为云</option>
+          <option value="baiducloud">百度智能云</option>
+          <option value="googledomains">Google Domains</option>
+          <option value="dnscom">DNS.COM</option>
+          <option value="porkbun">Porkbun</option>
+          <option value="godaddy">GoDaddy</option>
+          <option value="namecheap">Namecheap</option>
+          <option value="namecom">Name.com</option>
+          <option value="dynv6">dynv6</option>
+          <option value="duckdns">Duck DNS</option>
+          <option value="freemyip">FreemyIP</option>
+          <option value="callback">Callback（自定义 API）</option>
+          <option value="webhook">Webhook</option>
+        </select></div>
+      <div class="form-group"><label>SecretId / 密钥 ID</label>
+        <input type="text" id="ddns_secret_id" placeholder="如 AKIDxxxx 或令牌"></div>
+      <div class="form-group"><label>SecretKey / 密钥</label>
+        <input type="text" id="ddns_secret_key" placeholder="云厂商 API 密钥"></div>
+
+      <hr style="margin:16px 0;border:none;border-top:1px solid var(--border)">
+      <div style="font-weight:600;margin-bottom:8px">IPv4 解析</div>
+      <div class="form-group"><label>获取 IP 方式</label>
+        <select id="ddns_ipv4_gettype" onchange="toggleIpMode('ipv4')">
+          <option value="url">通过接口（URL）</option>
+          <option value="interface">通过网卡（interface）</option>
+          <option value="cmd">通过命令（cmd）</option>
+        </select></div>
+      <div class="form-group" id="ddns_ipv4_url_grp"><label>接口 URL<br><span class="hint">逗号分隔多个</span></label>
+        <textarea id="ddns_ipv4_url" rows="2" placeholder="https://4.ipw.cn, https://ip.3322.net"></textarea></div>
+      <div class="form-group" id="ddns_ipv4_net_grp" style="display:none"><label>网卡名称</label>
+        <input type="text" id="ddns_ipv4_net" placeholder="如 eth0 / enp2s0"></div>
+      <div class="form-group" id="ddns_ipv4_cmd_grp" style="display:none"><label>命令</label>
+        <input type="text" id="ddns_ipv4_cmd" placeholder="如 curl -s 4.ipw.cn"></div>
+      <div class="form-group"><label>域名<br><span class="hint">每行一个</span></label>
+        <textarea id="ddns_ipv4" rows="3" placeholder="wx.wl.gd.cn&#10;www.example.com"></textarea></div>
+
+      <hr style="margin:16px 0;border:none;border-top:1px solid var(--border)">
+      <div style="font-weight:600;margin-bottom:8px">IPv6 解析</div>
+      <div class="form-group"><label>获取 IP 方式</label>
+        <select id="ddns_ipv6_gettype" onchange="toggleIpMode('ipv6')">
+          <option value="url">通过接口（URL）</option>
+          <option value="interface">通过网卡（interface）</option>
+          <option value="cmd">通过命令（cmd）</option>
+        </select></div>
+      <div class="form-group" id="ddns_ipv6_url_grp"><label>接口 URL<br><span class="hint">逗号分隔多个</span></label>
+        <textarea id="ddns_ipv6_url" rows="2" placeholder="https://6.ipw.cn, https://v6.ident.me"></textarea></div>
+      <div class="form-group" id="ddns_ipv6_net_grp" style="display:none"><label>网卡名称</label>
+        <input type="text" id="ddns_ipv6_net" placeholder="如 eth0 / enp2s0"></div>
+      <div class="form-group" id="ddns_ipv6_cmd_grp" style="display:none"><label>命令</label>
+        <input type="text" id="ddns_ipv6_cmd" placeholder="如 curl -s 6.ipw.cn"></div>
+      <div class="form-group"><label>域名<br><span class="hint">每行一个</span></label>
+        <textarea id="ddns_ipv6" rows="3" placeholder="wx.wl.gd.cn&#10;www.example.com"></textarea></div>
+
+      <hr style="margin:16px 0;border:none;border-top:1px solid var(--border)">
+      <div class="form-group"><label>Webhook 通知<br><span class="hint">单个 URL</span></label>
+        <input type="text" id="ddns_webhooks" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx"></div>
+
+      <div class="btn-group">
+        <button type="button" class="btn btn-primary" onclick="saveDDNSConfig()">保存 DDNS 配置</button>
+        <span id="ddnsSaveMsg" class="hint"></span>
+      </div>
+    </div>
+  </div></div>
+</div>

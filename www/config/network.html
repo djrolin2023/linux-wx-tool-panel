@@ -1,0 +1,47 @@
+<!-- ====== 网络端口 ====== -->
+<div class="svc-pane" data-pane="network">
+  <div class="card"><div class="card-header"><span class="icon">&#x1F310;</span>网络与端口</div>
+  <div class="card-body">
+    <h5 style="margin:0 0 8px 0;color:var(--primary-dark)">远程桌面（两种方式，请勿混淆）</h5>
+    <div class="subcard">
+      <div class="subcard-title">&#x1F5A5; VNC 服务端口 <span class="tag tag-internal">仅内网</span></div>
+      <div class="row">
+        <div class="form-group"><label>VNC 端口</label>
+          <input type="number" name="VNC_PORT" id="VNC_PORT" min="5901" max="5999" value="5901"></div>
+      </div>
+      <div class="help-text">裸 VNC 协议端口，供 RealVNC / TightVNC 等客户端直连。</div>
+    </div>
+    <div class="subcard">
+      <div class="subcard-title">&#x1F310; noVNC Web 端口 <span class="tag tag-public">需公网</span></div>
+      <div class="row">
+        <div class="form-group"><label>noVNC 端口</label>
+          <input type="number" name="NOVNC_PORT" id="NOVNC_PORT" min="80" max="65535" value="6080"></div>
+      </div>
+      <div class="help-text">浏览器访问远程桌面的 WebSocket 端口，对应面板「远程桌面」入口 /vnc.html。需公网放行才能在外网使用。</div>
+    </div>
+    <h5 style="margin:16px 0 8px 0;color:var(--primary-dark)">应用服务</h5>
+    <div class="row">
+      <div class="form-group"><label>&#x1F990; 小龙虾 AI 网关端口</label>
+        <input type="number" name="OPENCLAW_PORT" id="OPENCLAW_PORT" min="1024" max="65535" value="18789">
+        <div class="help-text">OpenClaw Gateway 监听端口，修改后需重启 Gateway 生效</div></div>
+      <div class="form-group"><label>&#x1F4CA; 留痕分析 Web 端口</label>
+        <input type="number" name="MEMOTRACE_PORT" id="MEMOTRACE_PORT" min="1024" max="65535" value="8091">
+        <div class="help-text">MemoTrace Web 界面端口，修改后需重启留痕服务生效</div></div>
+    </div>
+    <div class="row">
+      <div class="form-group"><label>&#x1F50C; DDNS-GO 管理端口</label>
+        <input type="number" name="DDNS_PORT" id="DDNS_PORT" min="1024" max="65535" value="9876"></div>
+      <div class="form-group"><label>&#x2699; 配置面板端口</label>
+        <input type="number" name="API_PORT" id="API_PORT" min="1024" max="65535" value="8090" readonly>
+        <div class="help-text">配置面板端口由启动脚本管理，暂不可在此修改</div></div>
+    </div>
+    <div class="form-group"><label>当前网络地址</label>
+      <div style="background:var(--placeholder-bg);padding:10px;border-radius:var(--radius-sm);font-size:.82rem;line-height:1.9" id="networkInfo">
+        <div style="display:grid;grid-template-columns:auto 1fr;gap:2px 12px" id="networkGrid">加载中...</div>
+      </div></div>
+    <div class="btn-group">
+      <button type="button" class="btn btn-primary" onclick="saveConfig(this)">保存</button>
+      <button type="button" class="btn btn-default" onclick="actionCall('firewall', this)">防火墙放行</button>
+    </div>
+  </div></div>
+</div>

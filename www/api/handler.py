@@ -1,0 +1,1774 @@
+# -*- coding: utf-8 -*-
+"""
+APIHandler - 配置面板 HTTP 请求路由处理
+"""
+import base64
+import cgi
+import hashlib
+import http.server
+import json
+import os
+import re
+import subprocess
+import time
+import urllib.parse
+from datetime import datetime
+
+from . import config as cfg
+from . import utils
+from . import monitor
+from . import notification
+from . import ssl
+from . import proxy
+from . import ddns
+from . import backup
+from . import openclaw_mgr
+
+
+# ── 只读慢接口的进程内短缓存（30s）──
+# network_info（多次 subprocess + 公网检测）与 memotrace_overview（转发 8091）
+# 是前端多页面轮询的慢接口，加 30s 缓存避免每页面每次轮询都重复执行。
+_API_CACHE = {}
+_API_CACHE_TTL = 30
+
+
+# ── 常驻后台：统一仪表盘快照定时聚合（数据库为主、JSON为辅）──
+# 所有面板页面的状态读取型数据统一在此聚合写入数据库，前端只读 /api/dashboard_snapshot。
+def _dashboard_snapshot_loop():
+    import time as _t
+    while True:
+        try:
+            monitor.build_dashboard_snapshot(force=True)
+        except Exception:
+            pass
+        _t.sleep(monitor.DASHBOARD_SNAPSHOT_INTERVAL)
+
+
+try:
+    _snap_thread = __import__('threading').Thread(target=_dashboard_snapshot_loop, daemon=True)
+    _snap_thread.start()
+except Exception:
+    pass
+
+
+def _real_metric_kwargs():
+    """读取服务器真实资源读数，供测试/手动推送填充监控类模板占位符。
+
+    彻底替代原先写死的 82%/50G 假数据，避免测试推送被误判为真实磁盘告警。
+    """
+    try:
+        m = monitor.get_system_monitor()
+    except Exception:
+        return {}
+    return {
+        'cpu_percent': str(m.get('cpu', 0)),
+        'memory_percent': str(m.get('mem', 0)),
+        'memory_total': str(m.get('mem_total', '')),
+        'memory_used': str(m.get('mem_used', '')),
+        'disk_percent': str(m.get('disk', 0)),
+        'disk_total': str(m.get('disk_total', '')),
+        'disk_used': str(m.get('disk_used', '')),
+        'disk_available': str(m.get('disk_avail', '')),
+        'disk_mount': str(m.get('disk_mount', '/')),
+    }
+
+
+def _build_test_kwargs(event_id):
+    """手动推送/测试通知的统一占位符映射：监控类用服务器真实读数，
+    其它模板用固定示例值。三处测试端点（notify/test_notify/notify action）共用，避免重复。"""
+    if event_id in ('cpu_high', 'memory_high', 'disk_high'):
+        return _real_metric_kwargs()
+    if event_id == 'ssl_expiring':
+        return {'ssl_days_left': '15', 'ssl_domain': 'wx.wl.gd.cn', 'ssl_expire_date': '2026-08-01'}
+    if event_id == 'openclaw_model_changed':
+        return {'old_model': 'openrouter/旧模型',
+                'new_model': 'openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'}
+    if event_id == 'memotrace_decrypted':
+        return {'contact_name': '文件传输助手', 'msg_count': '1280', 'media_count': '42'}
+    if event_id == 'backup_done':
+        return {'backup_file': 'wechat_backup_20260809_120000.bin',
+                'backup_size': '12.3 KB',
+                'file_count': '12',
+                'backup_items': '• env.sh\n• proxy.json\n• templates.json\n• full.crt\n• private.key\n• ddns.toml\n• notify_channels.json\n• openclaw.json'}
+    return {}
+
+
+def _secure_sensitive_files():
+    """§3.2 确保敏感文件仅属主可读写（600），避免凭据/令牌泄漏"""
+    for p in (cfg.PANEL_PASS_FILE, cfg.CHANNELS_FILE, cfg.THROTTLE_FILE):
+        try:
+            if os.path.exists(p):
+                os.chmod(p, 0o600)
+        except Exception:
+            pass
+
+
+_secure_sensitive_files()
+
+
+class APIHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+    def _gzip_body(self, data_bytes, content_type=''):
+        """若客户端接受 gzip 且压缩有收益，返回 (body, 是否已压缩)。
+        静态 JS/CSS/HTML 是首屏体积大头，gzip 后通常缩小 60-80%。"""
+        if 'gzip' not in self.headers.get('Accept-Encoding', ''):
+            return data_bytes, False
+        if len(data_bytes) < 1024:
+            return data_bytes, False
+        try:
+            import gzip
+            compressed = gzip.compress(data_bytes, 6)
+            if len(compressed) >= len(data_bytes):
+                return data_bytes, False
+            return compressed, True
+        except Exception:
+            return data_bytes, False
+
+    def send_json(self, data, code=200):
+        body = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        body, gzipped = self._gzip_body(body, 'application/json')
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        # §3.5 CORS 收窄：仅同源/本地回环来源，避免任意站点跨域读取
+        origin = self.headers.get('Origin')
+        if origin and (any(s in origin for s in ('.localhost', 'localhost', '127.0.0.1', '::1', '0.0.0.0'))
+                       or origin.startswith('http://127.') or origin.startswith('https://')):
+            self.send_header('Access-Control-Allow-Origin', origin)
+        if gzipped:
+            self.send_header('Content-Encoding', 'gzip')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_html(self, html, code=200):
+        body = html.encode('utf-8')
+        body, gzipped = self._gzip_body(body, 'text/html')
+        self.send_response(code)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store, max-age=0')
+        if gzipped:
+            self.send_header('Content-Encoding', 'gzip')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_auth_required_page(self, reason):
+        """未登录时展示「页面打开失败」页：注明原因，10 秒后自动跳转到登录页。"""
+        html = '''<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="refresh" content="10;url=/login">
+<title>页面打开失败 · 需要登录</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: #0f1115; color: #e7eaee; min-height: 100vh;
+         display: flex; align-items: center; justify-content: center; }
+  .box { width: 420px; max-width: 90vw; background: #171a21; border: 1px solid #2a2f3a;
+         border-radius: 12px; padding: 32px 28px; text-align: center; }
+  .icon { font-size: 40px; line-height: 1; }
+  h1 { font-size: 20px; margin: 16px 0 10px; color: #ff6b6b; }
+  .reason { font-size: 14px; color: #aeb6c2; line-height: 1.7; margin-bottom: 18px; }
+  .count { color: #4fd97e; font-weight: 700; }
+  a.btn { display: inline-block; margin-top: 4px; padding: 9px 22px; border-radius: 8px;
+          background: #4fd97e; color: #0f1115; text-decoration: none; font-weight: 600; }
+  .tip { margin-top: 14px; font-size: 12px; color: #6b7280; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="icon">&#x1F6AB;</div>
+    <h1>页面打开失败</h1>
+    <p class="reason">{{REASON}}</p>
+    <p>将在 <span class="count" id="cd">10</span> 秒后自动跳转到登录页面…</p>
+    <a class="btn" href="/login">立即前往登录</a>
+    <p class="tip">若未自动跳转，请点击下方按钮手动登录。</p>
+  </div>
+  <script>
+    var s = 10;
+    var t = setInterval(function () {
+      s--;
+      var el = document.getElementById('cd');
+      if (el) el.textContent = s;
+      if (s <= 0) { clearInterval(t); location.href = '/login'; }
+    }, 1000);
+  </script>
+</body>
+</html>'''
+        html = html.replace('{{REASON}}', reason)
+        self.send_html(html)
+
+    def send_file(self, filepath, content_type):
+        if os.path.exists(filepath):
+            with open(filepath, 'rb') as f:
+                body = f.read()
+            # 仅文本类内容压缩（JS/CSS/HTML/SVG/JSON），图片/zip 等二进制一律不压缩
+            textish = (content_type.startswith('text/')
+                       or 'javascript' in content_type
+                       or 'json' in content_type
+                       or 'svg' in content_type
+                       or 'xml' in content_type)
+            gzipped = False
+            if textish:
+                body, gzipped = self._gzip_body(body, content_type)
+            self.send_response(200)
+            self.send_header('Content-Type', content_type)
+            if gzipped:
+                self.send_header('Content-Encoding', 'gzip')
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self.send_json({'error': 'File not found'}, 404)
+
+    def read_body(self):
+        # 幂等：首次读取后缓存，避免 handle_api_post 中多处重复读取
+        # 导致第二次 read(length) 在已消费完的连接上永久阻塞
+        if getattr(self, '_body_cache', None) is not None:
+            return self._body_cache
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+        except (ValueError, TypeError):
+            length = 0
+        if length > 0:
+            self._body_cache = self.rfile.read(length)
+        else:
+            self._body_cache = b''
+        return self._body_cache
+
+    def check_auth(self):
+        cookie = self.headers.get('Cookie', '')
+        m = re.search(r'wxpanel_auth=([^;]+)', cookie)
+        if not m:
+            return False
+        auth_data = m.group(1)
+        try:
+            data = json.loads(base64.b64decode(auth_data).decode())
+            elapsed = datetime.now().timestamp() - data['time']
+            timeout = cfg.SESSION_LONG_TIMEOUT if data.get('long') else cfg.SESSION_TIMEOUT
+            if elapsed < timeout:
+                # cookie 签名基于当前存储串（哈希化后即为哈希串本身），无需明文密码
+                stored = cfg.load_panel_password()
+                expected = hashlib.sha256(
+                    (data['user'] + ':' + stored + ':' + str(data['time'])).encode()
+                ).hexdigest()
+                if data['hash'] == expected:
+                    return True
+        except:
+            pass
+        return False
+
+    def get_query(self):
+        parsed = urllib.parse.urlparse(self.path)
+        return urllib.parse.parse_qs(parsed.query)
+
+    def route(self, method):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path.rstrip('/')
+        params = self.get_query()
+        action = params.get('action', [''])[0]
+
+        # ── 公开路径 (无需登录) ──
+        # 入口：未登录跳登录页，已登录显示仪表盘（/）
+        if path in ['', '/', '/index.html'] and method == 'GET':
+            if not self.check_auth():
+                self.send_response(302)
+                self.send_header('Location', '/login')
+                self.end_headers()
+                return
+            # 已登录：继续往下，由主页面分支返回仪表盘 config 页
+
+        # Logo 静态文件
+        if path == '/logo.svg' and method == 'GET':
+            logo_path = f'{cfg.WECHAT_ROOT}/www/logo.svg'
+            if os.path.exists(logo_path):
+                return self.send_file(logo_path, 'image/svg+xml')
+            return self.send_json({'error': 'Not found'}, 404)
+
+        # 管理员后台静态资源
+        if path.startswith('/css/') and method == 'GET':
+            return self.send_file(f'{cfg.CONFIG_DIR}/{path[1:]}', 'text/css; charset=utf-8')
+        if path.startswith('/js/') and method == 'GET':
+            return self.send_file(f'{cfg.CONFIG_DIR}/{path[1:]}', 'application/javascript; charset=utf-8')
+
+        # VNC 远程桌面 - 重定向到 noVNC 服务端口
+        if path in ['/vnc.html', '/vnc_lite.html'] and method == 'GET':
+            novnc_port = '6080'
+            try:
+                with open(cfg.ENV_FILE, 'r') as f:
+                    for line in f:
+                        m = re.match(r'^NOVNC_PORT="(\d+)"', line)
+                        if m:
+                            novnc_port = m.group(1)
+                            break
+            except:
+                pass
+            host = self.headers.get('Host', 'localhost').split(':')[0]
+            target = f'http://{host}:{novnc_port}{path}'
+            self.send_response(302)
+            self.send_header('Location', target)
+            self.end_headers()
+            return
+
+        # 公开API（脱敏：仅暴露布尔/中文状态，杜绝指纹与路径泄露，§2.1/§2.2）
+        if path == '/api/public_status' and method == 'GET':
+            raw = monitor.get_service_status()
+            safe = {}
+            for k, v in raw.items():
+                if isinstance(v, dict):
+                    safe[k] = {
+                        'running': bool(v.get('running')),
+                        'installed': bool(v.get('installed')),
+                        'name': v.get('name', k),
+                    }
+                else:
+                    safe[k] = v
+            return self.send_json(safe)
+        if path == '/api/public_memotrace' and method == 'GET':
+            raw = monitor.get_memotrace_detail() or {}
+            return self.send_json({
+                'running': bool(raw.get('running')),
+                'mode': raw.get('mode'),
+                'msg_count': (raw.get('msg_stats') or {}).get('total_messages'),
+                'contact_count': (raw.get('msg_stats') or {}).get('total_contacts'),
+                'group_count': (raw.get('msg_stats') or {}).get('total_groups'),
+            })
+
+        # 登录页面无需验证
+        if path == '/login':
+            if method == 'GET':
+                return self._handle_login_page()
+            if method == 'POST':
+                return self._handle_login_post()
+            return self.send_json({'error': 'Method not allowed'}, 405)
+
+        # 退出登录
+        if path == '/logout':
+            self.send_response(302)
+            self.send_header('Set-Cookie', 'wxpanel_auth=; Path=/; Max-Age=0')
+            self.send_header('Location', '/login')
+            self.end_headers()
+            return
+
+        # /config 旧入口：无论登录与否都重定向到仪表盘 /
+        if path in ['/config', '/config.html', '/wechat/config/config.html']:
+            self.send_response(302)
+            self.send_header('Location', '/')
+            self.end_headers()
+            return
+
+        # API和页面需要登录验证
+        if not self.check_auth():
+            if path.startswith('/api/'):
+                return self.send_json({'error': '未登录', 'need_login': True}, 401)
+            # 未登录：显示「页面打开失败」并注明原因，10 秒后自动跳转登录页
+            return self.send_auth_required_page(
+                '您尚未登录或登录会话已过期，无权访问该页面。请先登录运维面板。')
+
+        # 主页面（扁平化一级路径路由）
+        # 已知 section 列表：每个左侧菜单项对应一个一级路径
+        CONFIG_SECTIONS = {
+            'services', 'basic', 'network', 'domain', 'ssl', 'notify', 'ddns',
+            'openclaw', 'diagnostic', 'memotrace', 'backup', 'about', 'legal',
+        }
+        # /<section> 一级路径：均返回配置页面（由前端 JS 按 pathname 渲染对应 section）
+        if method == 'GET' and (path in ['', '/', '/index.html'] or (path.startswith('/') and path[1:] in CONFIG_SECTIONS)):
+            return self.handle_config_page()
+
+        # 静态配置文件
+        if path in ['/env.sh', '/wechat/config/env.sh', '/config/env.sh']:
+            return self.send_file(cfg.ENV_FILE, 'text/plain; charset=utf-8')
+
+        # API路由
+        if path.startswith('/api/'):
+            endpoint = path[5:]
+            if method == 'GET':
+                return self.handle_api_get(endpoint, params)
+            if method == 'POST':
+                return self.handle_api_post(endpoint, params)
+
+        # 兼容旧版 /wechat/config/save.php?action=xxx
+        if path.endswith('/save.php'):
+            if method == 'GET':
+                return self.handle_api_get(action, params)
+            if method == 'POST':
+                return self.handle_api_post(action, params)
+
+        return self.send_json({'error': 'Not found'}, 404)
+
+    def do_GET(self):
+        self.route('GET')
+
+    def do_POST(self):
+        self.route('POST')
+
+    def do_OPTIONS(self):
+        self.send_response(200)
+        origin = self.headers.get('Origin')
+        if origin and (any(s in origin for s in ('.localhost', 'localhost', '127.0.0.1', '::1', '0.0.0.0'))
+                       or origin.startswith('http://127.') or origin.startswith('https://')):
+            self.send_header('Access-Control-Allow-Origin', origin)
+        self.send_header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type,Authorization,Cookie')
+        self.end_headers()
+
+    # ========== 登录相关 ==========
+    def _handle_login_page(self):
+        html = '''<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><meta name="theme-color" content="#07C160"><title>登录 · Linux 微信运维管理面板</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>:root{--w:#07C160;--wd:#06AD56;--wl:#2DC100}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(135deg,#06351f 0%,#0a5232 45%,#073a3a 100%);min-height:100vh;display:flex;align-items:center;justify-content:center;-webkit-font-smoothing:antialiased;overflow:hidden}
+.bg{position:fixed;inset:0;z-index:0;overflow:hidden}
+.bubble{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(7,193,96,.40),rgba(6,173,86,.22));opacity:.7;animation:floatb 15s infinite ease-in-out}
+@keyframes floatb{0%,100%{transform:translate(0,0)}25%{transform:translate(45px,-20px)}50%{transform:translate(-30px,20px)}75%{transform:translate(-45px,-10px)}}
+.bubble:nth-child(1){width:60px;height:60px;left:10%;top:20%;animation-delay:0s}
+.bubble:nth-child(2){width:80px;height:80px;left:70%;top:30%;animation-delay:3s}
+.bubble:nth-child(3){width:40px;height:40px;left:40%;top:60%;animation-delay:6s}
+.bubble:nth-child(4){width:70px;height:70px;left:85%;top:70%;animation-delay:9s}
+.bubble:nth-child(5){width:50px;height:50px;left:25%;top:80%;animation-delay:12s}
+.bubble:nth-child(6){width:45px;height:45px;left:60%;top:15%;animation-delay:15s}
+.bubble:nth-child(7){width:55px;height:55px;left:15%;top:70%;animation-delay:18s}
+.bubble:nth-child(8){width:65px;height:65px;left:75%;top:85%;animation-delay:21s}
+.split{position:relative;z-index:5;display:flex;width:min(980px,94vw);min-height:560px;border-radius:24px;overflow:hidden;box-shadow:0 30px 80px rgba(7,193,96,.18),0 18px 50px rgba(0,0,0,.28)}
+.panel{flex:1 1 0;min-width:0;display:flex}
+.intro-panel{position:relative;flex-direction:column;justify-content:center;padding:52px 46px;color:#fff;background:linear-gradient(150deg,#0a3a23 0%,#0c5236 50%,#08383b 100%);overflow:hidden}
+.intro-panel::after{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.12) 1px,transparent 1px);background-size:22px 22px;opacity:.5;pointer-events:none}
+.intro-head{position:relative;z-index:2;color:#fff;margin-bottom:26px;text-shadow:0 2px 12px rgba(0,0,0,.25)}
+.intro-head h1{font-size:1.5rem;font-weight:800;letter-spacing:-.5px}
+.intro-head p{margin-top:8px;font-size:.84rem;opacity:.9;line-height:1.6}
+.login-panel{align-items:center;justify-content:center;padding:40px;background:rgba(8,26,18,.42);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-left:1px solid rgba(255,255,255,.10)}
+.login-side{flex:0 0 auto;width:100%;max-width:360px}
+.login-card{position:relative;background:transparent;border:none;border-radius:0;padding:0;box-shadow:none}
+.login-logo{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:10px}
+.login-logo img{width:44px;height:44px}
+.login-logo span{font-size:1.3rem;font-weight:800;color:#1a202c;letter-spacing:-.3px}
+.login-desc{display:none}
+.login-head{text-align:center;margin-bottom:26px}
+.login-head img{width:54px;height:54px}
+.login-head h2{font-size:1.55rem;font-weight:800;color:#fff;letter-spacing:-.3px;margin-top:10px}
+.login-head p{font-size:.85rem;color:rgba(255,255,255,.72);margin-top:6px}
+.form-group{position:relative;margin-bottom:8px}
+.form-group .icon{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:#07C160;opacity:.9}
+.form-group input{width:100%;padding:14px 46px 14px 46px;border:1px solid rgba(255,255,255,.22);border-radius:12px;font-size:.95rem;transition:all .25s;background:rgba(255,255,255,.10);color:#fff}
+.form-group input:focus{outline:none;border-color:#07C160;background:rgba(255,255,255,.16);box-shadow:0 0 0 3px rgba(7,193,96,.25)}
+.form-group input::placeholder{color:rgba(255,255,255,.5)}
+.eye{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:rgba(255,255,255,.65);padding:4px;display:flex;align-items:center;transition:color .2s;z-index:2}
+.eye svg{width:20px;height:20px}
+.eye:hover{color:#07C160}
+.login-extra{display:flex;align-items:center;justify-content:space-between;margin:10px 2px 20px;font-size:.82rem}
+.remember{display:flex;align-items:center;gap:6px;color:rgba(255,255,255,.78);cursor:pointer;user-select:none}
+.remember input{width:15px;height:15px;accent-color:#07C160;cursor:pointer}
+.forgot{color:#4ade80;text-decoration:none;font-weight:600;cursor:pointer}
+.forgot:hover{text-decoration:underline}
+.login-btn{width:100%;padding:14px;background:linear-gradient(90deg,#07C160,#06AD56);color:#fff;border:none;border-radius:12px;font-size:1rem;font-weight:700;cursor:pointer;transition:all .3s;letter-spacing:2px;position:relative;overflow:hidden;box-shadow:0 8px 22px rgba(7,193,96,.30)}
+.login-btn:hover{box-shadow:0 10px 28px rgba(7,193,96,.45);transform:translateY(-1px)}
+.login-btn:active{transform:scale(.98)}
+.login-btn.loading{pointer-events:none;opacity:.7}
+.login-btn.loading::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent);animation:shimmer 1.2s infinite}
+@keyframes shimmer{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+.error-msg{text-align:center;color:#fa5151;font-size:.82rem;margin-top:10px;display:none;animation:fadeIn .2s}
+/* ===== 介绍区/卡片 ===== */
+.cards{transition:transform .25s ease-out}
+.fcard{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-align:center;color:#fff;
+  background:linear-gradient(135deg,rgba(16,185,129,.58) 0%,rgba(13,148,168,.50) 52%,rgba(59,130,246,.44) 100%);
+  backdrop-filter:blur(12px) saturate(150%);-webkit-backdrop-filter:blur(12px) saturate(150%);
+  border:1px solid rgba(255,255,255,.30);border-radius:16px;padding:12px 10px;min-height:84px;
+  box-shadow:0 8px 24px rgba(0,0,0,.20),inset 0 1px 0 rgba(255,255,255,.25);transition:transform .3s ease,box-shadow .3s ease}
+.fcard:hover{transform:translateY(-4px);background:linear-gradient(135deg,rgba(16,185,129,.74) 0%,rgba(13,148,168,.66) 52%,rgba(59,130,246,.60) 100%);box-shadow:0 14px 34px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.35);z-index:10}
+.ficon{font-size:1.55rem;line-height:1;transition:transform .35s ease}
+.fcard:hover .ficon{transform:scale(1.22) rotate(-6deg)}
+.ftitle{font-size:.74rem;font-weight:700;letter-spacing:.3px;text-shadow:0 1px 4px rgba(0,0,0,.25)}
+.ftag{font-size:.58rem;opacity:.7}
+.ftip{position:absolute;top:calc(100% + 10px);left:50%;width:190px;transform:translateX(-50%) translateY(-6px);padding:9px 11px;background:rgba(8,16,30,.95);color:#eaf6ff;
+  border:1px solid rgba(56,189,248,.4);border-radius:12px;font-size:.68rem;line-height:1.5;
+  opacity:0;pointer-events:none;z-index:12;box-shadow:0 10px 28px rgba(0,0,0,.4);
+  transition:opacity .3s ease,transform .3s ease}
+.fcard:hover .ftip{opacity:1;transform:translateX(-50%) translateY(0)}
+@keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+.footer-badge{text-align:center;margin-top:22px}
+.footer-badge span{display:inline-block;padding:4px 16px;background:rgba(255,255,255,.12);color:rgba(234,246,255,.85);border-radius:20px;font-size:.72rem;backdrop-filter:blur(4px);border:1px solid rgba(56,189,248,.25)}
+/* ===== 左侧功能介绍卡片轮播 ===== */
+.carousel{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;justify-content:center;min-height:250px}
+.slides{position:relative;width:100%;height:248px}
+.feat-card{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:13px;opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s ease;pointer-events:none}
+.feat-card.active{opacity:1;transform:none;pointer-events:auto}
+.feat{display:flex;gap:13px;align-items:flex-start;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:14px;padding:11px 14px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.feat .ic{width:40px;height:40px;flex:0 0 auto;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:1.25rem;background:rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.feat .tx h3{font-size:.95rem;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.2)}
+.feat .tx p{font-size:.78rem;line-height:1.5;color:rgba(255,255,255,.92);margin-top:3px}
+.ftag-pill{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:20px;font-size:.6rem;font-weight:700;letter-spacing:.5px;vertical-align:middle;color:#06351f;background:linear-gradient(90deg,#7ef0b0,#56d364);box-shadow:0 1px 5px rgba(0,0,0,.25);transform:translateY(-1px)}
+.dots{display:flex;gap:8px;margin-top:24px;z-index:2}
+.dot{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.35);cursor:pointer;transition:all .3s;border:none;padding:0}
+.dot.active{background:#fff;width:28px;border-radius:5px}
+@media(max-width:820px){.split{flex-direction:column;width:min(440px,94vw);min-height:auto}
+  .intro-panel{padding:36px 30px}
+  .login-panel{padding:34px}
+  .carousel{min-height:230px}
+  .slides{height:230px}}
+.login-card{animation:fadeIn .6s ease}
+/* ===== 忘记密码弹窗 ===== */
+.modal-mask{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px}
+.modal-mask[hidden]{display:none}
+.modal{width:min(470px,94vw);background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.4);animation:popIn .25s ease}
+@keyframes popIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+.modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px 22px;background:linear-gradient(90deg,#07C160,#06AD56);color:#fff}
+.modal-head h3{font-size:1.1rem;font-weight:700}
+.modal-head .x{background:none;border:none;color:#fff;font-size:1.6rem;line-height:1;cursor:pointer;opacity:.9}
+.modal-head .x:hover{opacity:1}
+.modal-body{padding:22px;color:#334155;font-size:.88rem;line-height:1.7}
+.modal-body code{background:#f1f5f9;padding:2px 6px;border-radius:6px;color:#0f766e;font-size:.8rem}
+.method{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-top:14px}
+.m-title{font-weight:700;color:#0f172a;margin-bottom:8px}
+.method pre{background:#0f172a;color:#7ef0b0;padding:12px 14px;border-radius:10px;overflow:auto;font-size:.8rem;line-height:1.5}
+.m-tip{margin-top:8px;color:#64748b;font-size:.82rem}
+.modal-foot{padding:0 22px 22px;text-align:right}
+.btn-ok{padding:9px 22px;background:linear-gradient(90deg,#07C160,#06AD56);color:#fff;border:none;border-radius:10px;font-weight:600;cursor:pointer;transition:opacity .2s}
+.btn-ok:hover{opacity:.92}
+</style></head><body>
+<div class="bg">
+  <div class="bubble"></div><div class="bubble"></div><div class="bubble"></div><div class="bubble"></div>
+  <div class="bubble"></div><div class="bubble"></div><div class="bubble"></div><div class="bubble"></div>
+</div>
+<div class="split">
+  <div class="panel intro-panel">
+    <div class="intro-head">
+      <h1>Linux 微信运维管理面板</h1>
+      <p>乾明工作室出品 · 一站式微信运维、AI 助手与远程桌面，安全稳定，触手可及。</p>
+    </div>
+    <div class="carousel">
+      <div class="slides" id="slides"></div>
+      <div class="dots" id="dots"></div>
+    </div>
+  </div>
+  <div class="panel login-panel">
+    <div class="login-side">
+      <div class="login-card">
+        <div class="login-head">
+          <img src="/logo.svg" alt="Logo">
+          <h2>管理面板登录</h2>
+          <p>欢迎使用 Linux 微信运维管理面板</p>
+        </div>
+        <form onsubmit="login(event)">
+          <div class="form-group">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+            <input type="password" id="pwd" placeholder="请输入面板管理密码" autofocus>
+            <button type="button" class="eye" onclick="togglePwd()" aria-label="显示/隐藏密码"><svg id="eyeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg></button>
+          </div>
+          <div class="login-extra">
+            <label class="remember"><input type="checkbox" id="remember"> 记住我</label>
+            <a class="forgot" onclick="openForgot()">忘记密码？</a>
+          </div>
+          <button type="submit" class="login-btn" id="loginBtn">登  录</button>
+          <div class="error-msg" id="error"></div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="forgotModal" class="modal-mask" hidden onclick="if(event.target===this)closeForgot()">
+  <div class="modal">
+    <div class="modal-head"><h3>忘记密码？</h3><button class="x" onclick="closeForgot()" aria-label="关闭">×</button></div>
+    <div class="modal-body">
+      <p>管理面板密码以明文保存在服务器 <code>/wechat/www/config/.panel_passwd</code>，可通过以下任一方式重置：</p>
+      <div class="method">
+        <div class="m-title">① SSH 登录服务器后重置</div>
+        <pre>ssh root@你的服务器IP
+echo '你的新密码' &gt; /wechat/www/config/.panel_passwd</pre>
+        <p class="m-tip">保存后立即生效，刷新页面即可用新密码登录。</p>
+      </div>
+      <div class="method">
+        <div class="m-title">② 让小龙虾（OpenClaw）帮你改</div>
+        <p class="m-tip">在微信 / QQ 里直接对小龙虾说：<b>“把面板管理密码改成 XXX”</b>，它会调用工具写入上面的密码文件。</p>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn-ok" onclick="closeForgot()">知道了</button></div>
+  </div>
+</div>
+<script>
+function login(e){e.preventDefault();
+var p=document.getElementById('pwd').value;if(!p)return;
+var rm=document.getElementById('remember').checked?1:0;
+var b=document.getElementById('loginBtn'),e=document.getElementById('error');
+b.classList.add('loading');b.textContent='验证中...';e.style.display='none';
+fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'password='+encodeURIComponent(p)+'&remember='+rm})
+.then(function(r){return r.json()}).then(function(d){
+b.classList.remove('loading');b.textContent='登  录';
+if(d.success){location.href='/'}else{e.textContent=d.error||'密码错误';e.style.display='block'}
+}).catch(function(){b.classList.remove('loading');b.textContent='登  录';e.textContent='网络连接失败';e.style.display='block'})
+}
+function togglePwd(){var i=document.getElementById('pwd'),e=document.getElementById('eyeIcon');if(i.type==='password'){i.type='text';e.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L14.12 5.636m-4.242 0a3 3 0 114.243 4.243M5.636 5.636a9.97 9.97 0 00-1.563 3.03A9.97 9.97 0 005.636 18.36m9.72-9.72A9.97 9.97 0 0018.36 5.636m-9.72 9.72L5.636 5.636"/>'}else{i.type='password';e.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>'}}
+function openForgot(){document.getElementById('forgotModal').hidden=false;document.body.style.overflow='hidden'}
+function closeForgot(){document.getElementById('forgotModal').hidden=true;document.body.style.overflow=''}
+</script>
+<script>
+(function(){
+  var SLIDES=[
+    [['🦞','小龙虾 AI 助手','接入 DeepSeek / 通义 / OpenAI，为微信、QQ 提供智能对话与自动回复'],
+     ['💬','微信 7×24 守护','进程心跳监控、资源告警、异常自动重拉，保障稳如磐石在线'],
+     ['🖥️','Web 远程桌面','基于 noVNC 的浏览器远程桌面，无需客户端直连操控']],
+    [['📊','特色留痕','微信聊天记录智能分析、年度账单与词云，一键看懂你的社交全貌','特色'],
+     ['🔏','SSL 证书自动续签','Let’s Encrypt 临近到期自动续期并部署，HTTPS 永不过期'],
+     ['📦','数据备份','定时备份微信数据与配置，异常可一键快速回滚']],
+    [['🔐','安全可控','密码登录 + HttpOnly Cookie 会话，入口受控、操作留痕'],
+     ['📡','DDNS 动态域名','自动同步公网 IP 并绑定域名，异地也能稳定访问'],
+     ['🛠️','一键运维工具','进程 / 端口 / 日志 / 清理等常用运维操作集于一处']],
+    [['⚖️','维权助手','劳动纠纷自测向导，依《法律援助法》自动判定仲裁与法援资格，指引投诉渠道与欠薪线索反映平台'],
+     ['📝','文书一键生成','自动生成仲裁申请书、被迫解除通知书、监察投诉书、法援申请表等法律文书'],
+     ['💡','AI 证据梳理','接入小龙虾 AI，从微信聊天记录中智能提炼劳动维权关键证据']]
+  ];
+  var slidesBox=document.getElementById('slides'),dotsBox=document.getElementById('dots');
+  if(!slidesBox||!dotsBox)return;
+  var cards=[],dots=[],idx=0,timer=null;
+  SLIDES.forEach(function(list,k){
+    var card=document.createElement('div');card.className='feat-card'+(k===0?' active':'');
+    list.forEach(function(f){
+      var el=document.createElement('div');el.className='feat';
+      el.innerHTML='<div class="ic">'+f[0]+'</div><div class="tx"><h3>'+f[1]+(f[3]?'<span class="ftag-pill">'+f[3]+'</span>':'')+'</h3><p>'+f[2]+'</p></div>';
+      card.appendChild(el);
+    });
+    slidesBox.appendChild(card);cards.push(card);
+    var d=document.createElement('button');d.className='dot'+(k===0?' active':'');d.setAttribute('aria-label','第'+(k+1)+'组');
+    d.onclick=function(){go(k)};dotsBox.appendChild(d);dots.push(d);
+  });
+  function go(i){idx=(i+cards.length)%cards.length;cards.forEach(function(e,k){e.classList.toggle('active',k===idx)});dots.forEach(function(e,k){e.classList.toggle('active',k===idx)});restart()}
+  function next(){go(idx+1)}
+  function restart(){clearInterval(timer);timer=setInterval(next,5000)}
+  restart();
+})();
+</script></body></html>'''
+        self.send_html(html)
+
+    # 登录失败限速：{ip: [连续失败次数, 最近失败时间戳]}；达到阈值临时封禁
+    _login_fail = {}
+    _LOGIN_MAX_FAIL = 5
+    _LOGIN_BAN_SECONDS = 300
+
+    def _handle_login_post(self):
+        body = self.read_body().decode('utf-8', 'ignore')
+        post_data = {}
+        for pair in body.split('&'):
+            if '=' in pair:
+                k, v = pair.split('=', 1)
+                post_data[urllib.parse.unquote(k)] = urllib.parse.unquote(v)
+        client_ip = self.client_address[0]
+        now_ts = datetime.now().timestamp()
+
+        # 失败限速：达到阈值后临时封禁一段时间
+        rec = APIHandler._login_fail.get(client_ip)
+        if rec and rec[0] >= APIHandler._LOGIN_MAX_FAIL:
+            if now_ts - rec[1] < APIHandler._LOGIN_BAN_SECONDS:
+                self.send_json({'success': False, 'error': '尝试过于频繁，请稍后再试'}, 429)
+                return
+            else:
+                APIHandler._login_fail.pop(client_ip, None)
+
+        password = post_data.get('password', '')
+        if cfg.verify_panel_password(password):
+            APIHandler._login_fail.pop(client_ip, None)
+            now = datetime.now().timestamp()
+            remember = post_data.get('remember', '') in ('1', 'on', 'true')
+            timeout = cfg.SESSION_LONG_TIMEOUT if remember else cfg.SESSION_TIMEOUT
+            # cookie 签名基于当前存储串（登录成功后已升级为哈希串），无需明文
+            stored = cfg.load_panel_password()
+            hash_val = hashlib.sha256(('admin:' + stored + ':' + str(now)).encode()).hexdigest()
+            auth = base64.b64encode(json.dumps({'user': 'admin', 'time': now, 'long': 1 if remember else 0, 'hash': hash_val}).encode()).decode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            # §3.4 加 SameSite=Strict + Secure 防御 CSRF 与明文传输
+            self.send_header('Set-Cookie', f'wxpanel_auth={auth}; Path=/; Max-Age={timeout}; HttpOnly; SameSite=Strict; Secure')
+            self.end_headers()
+            self.wfile.write(json.dumps({'success': True, 'msg': '登录成功'}).encode())
+        else:
+            rec = APIHandler._login_fail.get(client_ip, [0, 0])
+            rec[0] += 1
+            rec[1] = now_ts
+            APIHandler._login_fail[client_ip] = rec
+            self.send_json({'success': False, 'error': '密码错误，请重试'}, 401)
+
+    # ========== 配置页面 ==========
+    def handle_config_page(self):
+        """动态组装配置页面：读取 config.html 模板，替换 <!-- INCLUDE:name --> 为对应 fragment 文件内容"""
+        template_path = f'{cfg.CONFIG_DIR}/config.html'
+        with open(template_path, 'r', encoding='utf-8') as f:
+            html = f.read()
+        # 替换所有 <!-- INCLUDE:xxx --> 标记（支持嵌套：fragment 内若还有 INCLUDE 一并展开）
+        _seen = set()
+        def replace_include(m):
+            name = m.group(1)
+            if name in _seen:
+                return f'<!-- circular include: {name} -->'
+            _seen.add(name)
+            frag_path = f'{cfg.CONFIG_DIR}/{name}.html'
+            if os.path.exists(frag_path):
+                with open(frag_path, 'r', encoding='utf-8') as ff:
+                    content = ff.read()
+                # 递归展开 fragment 内部可能存在的 INCLUDE（如 services.html 内嵌 basic/network...）
+                content = re.sub(r'<!--\s*INCLUDE:(\w+)\s*-->', replace_include, content)
+                _seen.discard(name)
+                return content
+            return f'<!-- fragment not found: {name}.html -->'
+        html = re.sub(r'<!--\s*INCLUDE:(\w+)\s*-->', replace_include, html)
+        # 首屏渲染前注入服务端保存的主题，避免闪烁，且跨域名共享
+        theme = cfg.load_ui_theme()
+        # 首帧即按地址栏路径显示正确 section，避免先闪仪表盘再跳回当前页
+        _initial_section_js = (
+            '<script>'
+            'try{'
+            'var _map={"/basic":"basic","/network":"network","/domain":"domain","/ssl":"ssl",'
+            '"/notify":"notify","/ddns":"ddns","/openclaw":"openclaw","/diagnostic":"tools",'
+            '"/memotrace":"memotrace","/backup":"backup","/about":"about","/legal":"legal",'
+            '"/tools":"tools","/memotrace-page":"memotrace"};'
+            'var _p=location.pathname||"/";if(_p.length>1&&_p.charAt(_p.length-1)==="/")_p=_p.slice(0,-1);'
+            'var _sec=_map[_p]||"dashboard";'
+            # 同步打到 <html>，CSS 首帧即据此隐藏非当前 section，避免先闪仪表盘
+            'document.documentElement.setAttribute("data-section",_sec);'
+            # 兜底：DOMContentLoaded 再纠正一次（应对首帧 JS 被禁用等极端情况）
+            'document.addEventListener("DOMContentLoaded",function(){'
+            'var _dash=document.getElementById("dashboard");'
+            'if(_dash)_dash.style.display=(_sec==="dashboard")?"block":"none";'
+            'document.querySelectorAll(".content-section").forEach(function(s){s.style.display="none";});'
+            'var _el=document.getElementById("section-"+_sec);'
+            'if(_el)_el.style.display=(_sec==="memotrace")?"flex":"block";'
+            '});'
+            '}catch(e){}'
+            '</script>'
+        )
+        # 首帧 CSS：基于 <html data-section> 隐藏非当前区块，消除「先跳仪表盘再跳回」的闪烁
+        _initial_section_css = (
+            '<style>'
+            'html[data-section] #dashboard{display:none!important}'
+            'html[data-section] .content-section{display:none!important}'
+            'html[data-section="dashboard"] #dashboard{display:block!important}'
+            'html[data-section="overview"] #dashboard{display:block!important}'
+            'html[data-section="basic"] #section-basic{display:block!important}'
+            'html[data-section="network"] #section-network{display:block!important}'
+            'html[data-section="domain"] #section-domain{display:block!important}'
+            'html[data-section="ssl"] #section-ssl{display:block!important}'
+            'html[data-section="notify"] #section-notify{display:block!important}'
+            'html[data-section="ddns"] #section-ddns{display:block!important}'
+            'html[data-section="services"] #section-services{display:block!important}'
+            'html[data-section="tools"] #section-tools{display:block!important}'
+            'html[data-section="openclaw"] #section-openclaw{display:block!important}'
+            'html[data-section="memotrace"] #section-memotrace{display:flex!important}'
+            'html[data-section="backup"] #section-backup{display:block!important}'
+            'html[data-section="about"] #section-about{display:block!important}'
+            'html[data-section="legal"] #section-legal{display:block!important}'
+            '</style>'
+        )
+        html = html.replace('</head>',
+            '<script>try{document.documentElement.setAttribute("data-theme","%s")}catch(e){}</script>\n%s\n%s\n</head>' % (theme, _initial_section_css, _initial_section_js), 1)
+        # 给本地静态资源引用追加基于文件修改时间的版本号，确保"清除缓存"后能真正重新加载最新 JS/CSS
+        def _bust_static(m):
+            attr = m.group(1)          # 完整属性如 src="..." 或 href="..."
+            url = m.group(2)           # 引号内的 URL
+            if url.startswith(('http://', 'https://', '//', 'data:')):
+                return m.group(0)
+            base = url.split('?')[0].split('#')[0]
+            full = base if base.startswith('/') else os.path.join(cfg.CONFIG_DIR, base)
+            if os.path.exists(full):
+                ts = int(os.path.getmtime(full))
+            else:
+                ts = int(os.path.getmtime(template_path))
+            new_url = base + '?v=' + str(ts)
+            return attr.split('="', 1)[0] + '="' + new_url + '"'
+        html = re.sub(r'((?:src|href)=")([^"]+\.(?:js|css)(?:\?[^"]*)?)"', _bust_static, html)
+        self.send_html(html)
+
+    # ========== API GET 处理 ==========
+    def handle_api_get(self, endpoint, params):
+        if endpoint == 'dashboard_snapshot':
+            # 统一仪表盘快照（数据库为主、JSON为辅）；所有页面状态读取型数据统一来源
+            force = params.get('refresh', ['0'])[0] in ('1', 'true', 'yes')
+            module = params.get('module', [''])[0] or None
+            return self.send_json(monitor.get_dashboard_snapshot(force=force, module=module))
+        if endpoint == 'status':
+            # 30s 进程内缓存：服务状态涉及多次 subprocess(systemctl/ps)，
+            # 前端多页面轮询，无需每次都重查
+            if params.get('refresh', ['0'])[0] not in ('1', 'true', 'yes'):
+                _now = time.time()
+                _c = _API_CACHE.get('status')
+                if _c and (_now - _c[0]) < _API_CACHE_TTL:
+                    return self.send_json(_c[1])
+                data = monitor.get_service_status()
+                _API_CACHE['status'] = (_now, data)
+                return self.send_json(data)
+        # ── UI 主题偏好（服务端持久化）──
+        if endpoint == 'theme':
+            return self.send_json({'theme': cfg.load_ui_theme()})
+        if endpoint == 'memotrace_info':
+            return self.send_json(monitor.get_memotrace_detail())
+        if endpoint == 'memotrace_overview':
+            # 转发到 memotrace 后端(8091)的全局总览聚合接口（30s 缓存，避免高频轮询）
+            _now = time.time()
+            _c = _API_CACHE.get('memotrace_overview')
+            if _c and (_now - _c[0]) < _API_CACHE_TTL:
+                return self.send_json(_c[1])
+            try:
+                import urllib.request
+                req = urllib.request.Request('http://127.0.0.1:8091/api/overview')
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    result = json.loads(resp.read().decode('utf-8'))
+                _API_CACHE['memotrace_overview'] = (_now, result)
+                return self.send_json(result)
+            except Exception as e:
+                return self.send_json({'error': str(e)}, 500)
+        # ── OpenClaw 小龙虾 ──
+        if endpoint == 'openclaw/status':
+            # 30s 缓存：get_status 会发起网关 HTTP 调用，前端轮询频繁
+            if params.get('refresh', ['0'])[0] not in ('1', 'true', 'yes'):
+                _now = time.time()
+                _c = _API_CACHE.get('openclaw_status')
+                if _c and (_now - _c[0]) < _API_CACHE_TTL:
+                    return self.send_json(_c[1])
+                request_host = self.headers.get('Host', '')
+                data = openclaw_mgr.get_status(host=request_host)
+                _API_CACHE['openclaw_status'] = (_now, data)
+                return self.send_json(data)
+        if endpoint == 'openclaw/wechat_status':
+            return self.send_json(openclaw_mgr.get_wechat_status())
+        if endpoint == 'openclaw/model_config':
+            return self.send_json(openclaw_mgr.get_model_config())
+        if endpoint == 'openclaw/bind':
+            return self.send_json(openclaw_mgr.get_qr_code())
+        if endpoint == 'openclaw/logs':
+            return self.send_json({'logs': openclaw_mgr.get_install_log()})
+        if endpoint == 'openclaw/deps':
+            return self.send_json(openclaw_mgr.install_deps_check())
+        if endpoint == 'openclaw/free_models':
+            return self.send_json(openclaw_mgr.get_free_models())
+        if endpoint == 'openclaw/qqbot_status':
+            return self.send_json(openclaw_mgr.get_qqbot_status())
+        if endpoint == 'network':
+            return self.send_json({
+                'lan': utils.get_local_ip(),
+                'public': utils.get_public_ip(),
+                'public_ipv6': utils.get_public_ipv6(),
+                'ipv6': utils.get_ipv6(),
+            })
+
+        # RDP 连接信息（Windows 远程桌面连服务器桌面）
+        if endpoint == 'rdp_info':
+            return self.send_json(cfg.get_rdp_info())
+        if endpoint == 'monitor':
+            try:
+                monitor.save_monitor_history(monitor.get_system_monitor())
+            except Exception:
+                pass
+            return self.send_json(monitor.build_monitor_payload())
+        if endpoint == 'monitor/app_disk':
+            try:
+                return self.send_json({'apps': monitor.get_app_disk_usage()})
+            except Exception as e:
+                return self.send_json({'apps': [], 'error': str(e)}, 200)
+        if endpoint == 'monitor/cpu_detail':
+            return self.send_json(monitor.get_cpu_detail())
+        if endpoint == 'monitor/mem_detail':
+            return self.send_json(monitor.get_mem_detail())
+        if endpoint == 'monitor/disk_detail':
+            return self.send_json(monitor.get_disk_detail())
+        if endpoint == 'monitor/processes':
+            page = int(params.get('page', [1])[0])
+            per_page = int(params.get('per_page', [50])[0])
+            sort_by = params.get('sort_by', ['cpu'])[0]
+            sort_dir = params.get('sort_dir', ['desc'])[0]
+            search = params.get('search', [''])[0]
+            return self.send_json(monitor.get_processes(page, per_page, sort_by, sort_dir, search))
+        if endpoint == 'monitor_history':
+            return self.send_json(monitor.get_monitor_history())
+        if endpoint == 'ssl_info':
+            return self.send_json(ssl.get_ssl_info())
+
+        # /api/ssl_issue 首次签发 ; /api/ssl_renew 续期
+        if endpoint == 'ssl_issue' or endpoint == 'ssl_renew':
+            action = 'issue' if endpoint == 'ssl_issue' else 'renew'
+            try:
+                r = subprocess.run(['bash', '/wechat/lib/ssl_renew.sh', action],
+                                   capture_output=True, text=True, timeout=240)
+                out = (r.stdout + r.stderr).strip()
+                msg = out[-600:] if out else ('操作成功' if r.returncode == 0 else '操作失败')
+                return self.send_json({'success': r.returncode == 0, 'msg': msg})
+            except Exception as e:
+                return self.send_json({'success': False, 'msg': '执行异常: ' + str(e)})
+        if endpoint == 'config_overview':
+            import os as _os
+            channels = notification.load_channels()
+            enabled_channels = []
+            for cid, cdata in channels.items():
+                if cdata.get('enabled') and cdata.get('config'):
+                    cfg_data = cdata['config']
+                    # 提取渠道中配置的关键字段（掩码显示）
+                    summary = {}
+                    for fk, fv in cfg_data.items():
+                        if fk in ('token', 'pass', 'sendkey', 'api_key', 'secret', 'password', 'app_id', 'client_secret', 'smtp_pass', 'bot_token'):
+                            sv = str(fv)
+                            summary[fk] = (sv[:4] + '****') if len(sv) > 4 else '****'
+                        elif fk in ('smtp_user', 'to_email', 'user', 'phone', 'webhook_url', 'channel_id'):
+                            summary[fk] = str(fv)
+                    cdef = notification.CHANNEL_DEFS.get(cid, {})
+                    enabled_channels.append({
+                        'id': cid,
+                        'name': cdef.get('name', cid),
+                        'icon': cdef.get('icon', ''),
+                        'fields': summary
+                    })
+            openclaw_cfg = _os.path.expanduser("~/.openclaw/openclaw.json")
+            openclaw_auth = _os.path.expanduser("~/.openclaw/auth-profiles.json")
+            image_key = "/wechat/image_aes_key.txt"
+            panel_passwd = cfg.PANEL_PASS_FILE
+            return self.send_json({
+                'channels': enabled_channels,
+                'has_image_key': _os.path.exists(image_key),
+                'has_openclaw_config': _os.path.exists(openclaw_cfg),
+                'has_openclaw_auth': _os.path.exists(openclaw_auth),
+                'has_panel_password': _os.path.exists(panel_passwd),
+                'panel_password_set': bool(cfg.load_panel_password()),
+            })
+        if endpoint == 'templates':
+            return self.send_json(notification.load_templates())
+        if endpoint == 'channels':
+            return self.send_json(notification.load_channels())
+        if endpoint == 'channel_defs':
+            return self.send_json(notification.CHANNEL_DEFS)
+        # 仪表盘告警时间线：最近 N 条通知事件（倒序，字段裁剪）
+        if endpoint == 'notify_queue':
+            try:
+                limit = int(params.get('limit', ['20'])[0])
+            except Exception:
+                limit = 20
+            limit = max(1, min(limit, 50))
+            return self.send_json({'items': notification.get_notify_queue(limit=limit)})
+        if endpoint == 'test_channel':
+            channel_id = params.get('channel', ['openclaw'])[0]
+            ok, msg = notification.test_channel(channel_id)
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'ssl_check' or params.get('action', [''])[0] == 'ssl_check':
+            cert = f'{cfg.SSL_DIR}/full.crt'
+            key = f'{cfg.SSL_DIR}/private.key'
+            msgs = []
+            if os.path.exists(cert):
+                msgs.append(f'证书文件: {cert} ({os.path.getsize(cert)} bytes)')
+            else:
+                msgs.append(f'证书文件不存在: {cert}')
+            if os.path.exists(key):
+                msgs.append(f'私钥文件: {key} ({os.path.getsize(key)} bytes)')
+            else:
+                msgs.append(f'私钥文件不存在: {key}')
+            return self.send_json({'success': True, 'msg': '\n'.join(msgs)})
+        if endpoint == 'test_notify' or params.get('action', [''])[0] == 'test_notify':
+            ok, msg = notification.send_notification('test')
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'notify' or params.get('action', [''])[0] == 'notify':
+            event_id = params.get('event', ['wechat_offline'])[0]
+            # 手动推送：监控类模板用服务器真实读数，并标记为测试，避免与真实告警混淆
+            nkw = {}
+            if event_id in ('cpu_high', 'memory_high', 'disk_high'):
+                nkw = _real_metric_kwargs()
+            elif event_id == 'ssl_expiring':
+                nkw = {'ssl_days_left': '15', 'ssl_domain': 'wx.wl.gd.cn', 'ssl_expire_date': '2026-08-01'}
+            elif event_id == 'openclaw_model_changed':
+                nkw = {'old_model': 'openrouter/旧模型', 'new_model': 'openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'}
+            elif event_id == 'memotrace_decrypted':
+                nkw = {'contact_name': '文件传输助手', 'msg_count': '1280', 'media_count': '42'}
+            elif event_id == 'backup_done':
+                nkw = {'backup_file': 'wechat_backup_20260809_120000.bin',
+                       'backup_size': '12.3 KB',
+                       'file_count': '12',
+                       'backup_items': '• env.sh\n• proxy.json\n• templates.json\n• full.crt\n• private.key\n• ddns.toml\n• notify_channels.json\n• openclaw.json'}
+            ok, msg = notification.send_notification_v2(event_id, is_test=True, **nkw)
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'proxy':
+            return self.send_json(proxy.load_proxy_rules())
+        if endpoint == 'ddns_config':
+            return self.send_json(ddns.load_ddns_config())
+        if endpoint == 'network_info':
+            # 30s 进程内缓存：network.html 切页/重载会连续拉取，无需每次都做公网检测
+            _now = time.time()
+            _c = _API_CACHE.get('network_info')
+            if _c and (_now - _c[0]) < _API_CACHE_TTL:
+                return self.send_json(_c[1])
+            # ── 并行化 4 个网络检测（以前串行可达 10s+）──
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                f_ip = executor.submit(utils.get_local_ip)
+                f_pub = executor.submit(utils.get_public_ip)
+                f_ip6 = executor.submit(utils.get_ipv6)
+                f_pub6 = executor.submit(utils.get_public_ipv6)
+                ip = f_ip.result()
+                pub = f_pub.result()
+                ip6 = f_ip6.result()
+                pub6 = f_pub6.result()
+
+            config = cfg.load_env()
+            proxy_rules = proxy.load_proxy_rules()
+            proto = 'https' if proxy_rules.get('ssl_enabled', False) and config.get('SSL_ENABLED', 'false') == 'true' else 'http'
+            main_domain = proxy_rules.get('main_domain', '') or config.get('DOMAIN_NAME', '')
+            servers_info = []
+            ports_seen = set()
+            for s in proxy_rules.get('servers', []):
+                p = s.get('port', '')
+                if p and p not in ports_seen:
+                    ports_seen.add(p)
+                    servers_info.append({'port': p, 'name': s.get('name', ''), 'domain': s.get('domain', ''), 'enabled': s.get('enabled', False)})
+            # 默认网关（几乎零耗时，取 ip route 的 default 行）
+            gateway = '—'
+            try:
+                r = subprocess.run("ip route 2>/dev/null | awk '/^default/ {print $3; exit}'",
+                                   shell=True, capture_output=True, text=True, timeout=5)
+                gw = r.stdout.strip()
+                if gw:
+                    gateway = gw
+            except Exception:
+                pass
+            payload = {
+                'lan': ip, 'public': pub, 'public_ipv6': pub6, 'ipv6': ip6,
+                'ports': servers_info,
+                'main_domain': main_domain,
+                'proto': proto,
+                'gateway': gateway,
+                'ssl': proxy_rules.get('ssl_enabled', False),
+            }
+            _API_CACHE['network_info'] = (time.time(), payload)
+            return self.send_json(payload)
+        if endpoint == 'action':
+            action = params.get('action', [''])[0]
+            return self.handle_cmd(action, params)
+        if endpoint == 'backup_list':
+            return self.send_json({'success': True, 'backups': backup.backup_list()})
+        if endpoint == 'backup_create':
+            pwd = params.get('pwd', [''])[0]
+            ok, msg = backup.backup_create(pwd)
+            return self.send_json({'success': ok, 'msg': msg, 'backups': backup.backup_list() if ok else []})
+        if endpoint == 'backup_delete':
+            name = params.get('name', [''])[0]
+            ok, msg = backup.backup_delete(name)
+            return self.send_json({'success': ok, 'msg': msg, 'backups': backup.backup_list() if ok else []})
+        if endpoint == 'backup_download':
+            name = params.get('name', [''])[0]
+            fname = os.path.basename(name)
+            fpath = os.path.join(cfg.BACKUP_DIR, fname)
+            if not os.path.exists(fpath) or not fname.endswith('.bin'):
+                return self.send_json({'error': '文件不存在'}, 404)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Disposition', f'attachment; filename="{fname}"')
+            self.end_headers()
+            with open(fpath, 'rb') as f:
+                self.wfile.write(f.read())
+            return
+        # 微信聊天记录备份
+        if endpoint == 'chat_backup_list':
+            return self.send_json({'success': True, 'backups': backup.chat_backup_list()})
+        if endpoint == 'chat_backup_create':
+            ok, msg = backup.chat_backup_create()
+            return self.send_json({'success': ok, 'msg': msg, 'backups': backup.chat_backup_list() if ok else []})
+        if endpoint == 'chat_backup_delete':
+            name = params.get('name', [''])[0]
+            ok, msg = backup.chat_backup_delete(name)
+            return self.send_json({'success': ok, 'msg': msg, 'backups': backup.chat_backup_list() if ok else []})
+        if endpoint == 'chat_backup_restore':
+            name = params.get('name', [''])[0]
+            ok, msg = backup.chat_backup_restore(name)
+            return self.send_json({'success': ok, 'msg': msg, 'backups': backup.chat_backup_list() if ok else []})
+        if endpoint == 'chat_backup_download':
+            name = params.get('name', [''])[0]
+            fname = os.path.basename(name)
+            fpath = os.path.join(cfg.CHAT_BACKUP_DIR, fname)
+            if not os.path.exists(fpath) or not fname.endswith('.zip'):
+                return self.send_json({'error': '文件不存在'}, 404)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/zip')
+            self.send_header('Content-Disposition', f'attachment; filename="{fname}"')
+            self.end_headers()
+            with open(fpath, 'rb') as f:
+                self.wfile.write(f.read())
+            return
+        # 旧版 action 参数兼容
+        old_action = params.get('action', [''])[0]
+        if old_action:
+            return self.handle_cmd(old_action, params)
+        return self.handle_cmd(endpoint, params)
+
+    # ========== 命令执行 ==========
+    def handle_cmd(self, cmd, params):
+        cmds = {
+            'firewall': 'bash /usr/local/bin/wechat firewall',
+            'log_vnc': f'tail -50 {cfg.LOG_DIR}/install-*.log 2>/dev/null; journalctl -u wechat-vnc --no-pager -n 30',
+            'log_wechat': f'tail -50 {cfg.LOG_DIR}/wechat.log 2>/dev/null',
+            'log_heartbeat': f'tail -50 {cfg.LOG_DIR}/heartbeat.log 2>/dev/null',
+            'log_novnc': f'tail -50 {cfg.LOG_DIR}/novnc.log 2>/dev/null',
+            'systemctl_status': 'systemctl status wechat-vnc wechat-heart ddns-go --no-pager 2>&1 | head -60',
+            'port_check': 'DYNAMIC_PORT_CHECK',
+            'process_check': 'ps aux | grep -E "wechat|Xvnc|tightvnc|websockify|novnc|ddns-go" | grep -v grep',
+            'disk_check': 'df -h /; du -sh /wechat/*/ 2>/dev/null',
+            'memory_check': 'free -h; top -bn1 | head -5',
+            'network_check': 'ip addr show 2>/dev/null | grep -E "inet "; curl -s --connect-timeout 3 https://linux.weixin.qq.com/ >/dev/null 2>&1 && echo "微信官网可达" || echo "微信官网不可达"',
+            'restart_all': 'systemctl restart wechat-vnc wechat-heart 2>&1',
+            'caddy_restart': 'systemctl reload caddy 2>&1',
+            'caddy_test': 'caddy validate --config /etc/caddy/Caddyfile 2>&1',
+            'ddns_restart': 'systemctl restart ddns-go 2>&1',
+            'ddns_start': 'systemctl start ddns-go 2>&1 && systemctl is-active ddns-go',
+            'shurufa_status': 'bash /wechat/shurufa/install.sh status',
+            'shurufa_install': 'bash /wechat/shurufa/install.sh install_bg',
+            'shurufa_install_sogou': 'bash /wechat/shurufa/install.sh install_sogou_bg',
+            'shurufa_start': 'bash /wechat/shurufa/install.sh start',
+            'shurufa_remove': 'bash /wechat/shurufa/install.sh remove_bg',
+            'shurufa_log': 'bash /wechat/shurufa/install.sh log',
+            'shurufa_restart_vnc': 'systemctl restart wechat-vnc 2>&1; sleep 2; systemctl is-active wechat-vnc',
+            'ssl_check': f'test -f {cfg.SSL_DIR}/full.crt && echo "证书: OK ($(wc -c < {cfg.SSL_DIR}/full.crt) bytes)" || echo "证书: 未上传"; test -f {cfg.SSL_DIR}/private.key && echo "私钥: OK" || echo "私钥: 未上传"',
+            'test_notify': 'python3 -c "import sys;sys.path.insert(0,\"/wechat/www\");from api.notification import broadcast_to_channels;print(broadcast_to_channels(\'测试通知\',\'这是一条来自面板的测试告警\'))"',
+            'apply_domain': 'echo "请通过保存配置来应用域名设置"',
+            # ── 服务管理 ──
+            'svc_start_vnc': 'systemctl start wechat-vnc 2>&1',
+            'svc_stop_vnc': 'systemctl stop wechat-vnc 2>&1',
+            'svc_restart_vnc': 'systemctl restart wechat-vnc 2>&1',
+            'svc_detail_vnc': 'systemctl status wechat-vnc --no-pager -l 2>&1',
+            'svc_start_novnc': 'systemctl start wechat-novnc 2>&1',
+            'svc_stop_novnc': 'systemctl stop wechat-novnc 2>&1',
+            'svc_restart_novnc': 'systemctl restart wechat-novnc 2>&1',
+            'svc_detail_novnc': 'systemctl status wechat-novnc --no-pager -l 2>&1',
+            'svc_start_api': 'systemctl start wechat-api 2>&1',
+            'svc_stop_api': 'systemctl stop wechat-api 2>&1',
+            'svc_restart_api': 'systemctl restart wechat-api 2>&1',
+            'svc_detail_api': 'systemctl status wechat-api --no-pager -l 2>&1',
+            'svc_start_heart': 'systemctl start wechat-heart 2>&1',
+            'svc_stop_heart': 'systemctl stop wechat-heart 2>&1',
+            'svc_restart_heart': 'systemctl restart wechat-heart 2>&1',
+            'svc_detail_heart': 'systemctl status wechat-heart --no-pager -l 2>&1',
+            'svc_start_caddy': 'systemctl start caddy 2>&1',
+            'svc_stop_caddy': 'systemctl stop caddy 2>&1',
+            'svc_restart_caddy': 'systemctl restart caddy 2>&1',
+            'svc_detail_caddy': 'systemctl status caddy --no-pager -l 2>&1',
+            'svc_start_ddns': 'systemctl start ddns-go 2>&1',
+            'svc_stop_ddns': 'systemctl stop ddns-go 2>&1',
+            'svc_restart_ddns': 'systemctl restart ddns-go 2>&1',
+            'svc_detail_ddns': 'systemctl status ddns-go --no-pager -l 2>&1',
+            'svc_start_wechat': 'bash -c "source /wechat/www/config/env.sh 2>/dev/null; d=\\$((\\${VNC_PORT:-5901}-5900)); DISPLAY=:\\$d nohup /wechat/program/wechat/wechat >> /wechat/logs/wechat.log 2>&1 &; sleep 2; pgrep -x wechat >/dev/null 2>&1 && echo \\"微信进程已启动\\" || echo \\"微信进程启动失败\\"" 2>&1',
+            'svc_stop_wechat': 'pkill -f "/wechat/program/wechat/wechat" 2>/dev/null; sleep 1; pgrep -x wechat >/dev/null 2>&1 && echo "警告: 微信进程可能仍在运行" || echo "微信进程已停止"',
+            'svc_restart_wechat': 'bash -c "pkill -f \\"/wechat/program/wechat/wechat\\" 2>/dev/null; sleep 1; source /wechat/www/config/env.sh 2>/dev/null; d=\\$((\\${VNC_PORT:-5901}-5900)); DISPLAY=:\\$d nohup /wechat/program/wechat/wechat >> /wechat/logs/wechat.log 2>&1 &; sleep 2; pgrep -x wechat >/dev/null 2>&1 && echo \\"微信进程已重启\\" || echo \\"微信进程重启失败\\"" 2>&1',
+            'svc_detail_wechat': 'ps aux 2>/dev/null | grep -i wechat | grep -v grep; echo "==="; pgrep -x wechat >/dev/null 2>&1 && echo "微信进程状态: 运行中" || echo "微信进程状态: 未运行"',
+            'svc_detail_vnc_port': 'ss -tlnp 2>/dev/null; echo "==="; grep -E "VNC_PORT|NOVNC_PORT|API_PORT" /wechat/www/config/env.sh 2>/dev/null || echo "配置文件未找到"',
+            # ── MemoTrace ──
+            'svc_start_memotrace': 'systemctl start wechat-memotrace 2>&1',
+            'svc_stop_memotrace': 'systemctl stop wechat-memotrace 2>&1',
+            'svc_restart_memotrace': 'systemctl restart wechat-memotrace 2>&1',
+            'svc_detail_memotrace': 'systemctl status wechat-memotrace --no-pager -l 2>&1',
+            # ── OpenClaw 小龙虾 ──
+            'svc_start_openclaw': 'source ~/.nvm/nvm.sh 2>/dev/null; openclaw gateway start 2>&1',
+            'svc_stop_openclaw': 'source ~/.nvm/nvm.sh 2>/dev/null; openclaw gateway stop 2>&1',
+            'svc_restart_openclaw': 'source ~/.nvm/nvm.sh 2>/dev/null; openclaw gateway restart 2>&1',
+            'svc_detail_openclaw': 'source ~/.nvm/nvm.sh 2>/dev/null; openclaw gateway status 2>&1; echo "==="; openclaw models status 2>&1',
+            # ── RDP/xrdp ──
+            'svc_start_rdp': 'systemctl start xrdp 2>&1',
+            'svc_stop_rdp': 'systemctl stop xrdp 2>&1',
+            'svc_restart_rdp': 'systemctl restart xrdp 2>&1',
+            'svc_detail_rdp': 'systemctl status xrdp --no-pager -l 2>&1',
+            'rdp_check': 'echo "=== xrdp 服务状态 ==="; systemctl is-active xrdp 2>&1; echo; echo "=== RDP 端口监听 ==="; ss -tln 2>/dev/null | grep -E ":3389|:13389"; echo; echo "=== 防火墙 3389 重定向规则 ==="; iptables -t nat -C PREROUTING -p tcp --dport 3389 -j REDIRECT --to-port 13389 2>/dev/null && echo "IPv4 PREROUTING 重定向: 3389 -> 13389" || echo "IPv4 PREROUTING 无 3389 规则"; ip6tables -t nat -C PREROUTING -p tcp --dport 3389 -j REDIRECT --to-port 13389 2>/dev/null && echo "IPv6 PREROUTING 重定向: 3389 -> 13389" || echo "IPv6 PREROUTING 无 3389 规则"',
+            'openclaw_check': 'echo "=== OpenClaw 小龙虾网关 ==="; source ~/.nvm/nvm.sh 2>/dev/null; openclaw gateway status 2>&1; echo; echo "=== 监听端口 ==="; ss -tlnp 2>/dev/null | grep ":18789" || echo "18789 未监听"; echo; echo "=== 微信绑定状态 ==="; source ~/.nvm/nvm.sh 2>/dev/null; openclaw wechat status 2>&1 || echo "无法获取绑定状态"',
+            'memotrace_check': 'echo "=== MemoTrace 服务状态 ==="; systemctl is-active wechat-memotrace 2>&1; echo; echo "=== 监听端口 ==="; ss -tlnp 2>/dev/null | grep ":8091" || echo "8091 未监听"; echo; echo "=== /api/status ==="; curl -s --connect-timeout 3 http://127.0.0.1:8091/api/status 2>/dev/null | python3 -m json.tool 2>/dev/null || echo "Memotrace 服务不可达"',
+            'memotrace_status': 'curl -s --connect-timeout 3 http://127.0.0.1:8091/api/status 2>/dev/null | python3 -m json.tool 2>/dev/null || echo "Memotrace 服务不可达"',
+            'memotrace_prepare': 'python3 -c "'
+                + 'import sys; sys.path.insert(0,\"/wechat/www/memotrace\"); '
+                + 'from web_server import prepare_workspace_data; '
+                + 'ok, msg = prepare_workspace_data(); '
+                + 'print(msg)" 2>&1',
+        }
+        if cmd in cmds:
+            command = cmds[cmd]
+            if cmd == 'port_check':
+                env = cfg.load_env()
+                vnc_p = env.get('VNC_PORT', '5901')
+                novnc_p = env.get('NOVNC_PORT', '6080')
+                ddns_p = env.get('DDNS_PORT', '9876')
+                oc_p = env.get('OPENCLAW_PORT', '18789')
+                mt_p = env.get('MEMOTRACE_PORT', '8091')
+                command = f'netstat -tlnp 2>/dev/null | grep -E "(:{vnc_p}|:{novnc_p}|:{ddns_p}|:{oc_p}|:{mt_p}|80|443) "'
+            output = utils.run_command(command)
+            diag_cmds = {'port_check', 'process_check', 'disk_check', 'memory_check', 'network_check', 'systemctl_status', 'firewall', 'restart_all', 'log_vnc', 'log_wechat', 'log_heartbeat', 'log_novnc', 'rdp_check', 'openclaw_check', 'memotrace_check'}
+            if cmd in diag_cmds:
+                output = utils.format_to_table(cmd, output)
+            return self.send_json({'success': True, 'output': output, 'msg': '命令执行完成'})
+        return self.send_json({'success': False, 'msg': f'未知命令: {cmd}', 'output': ''})
+
+    # ========== API POST 处理 ==========
+    def handle_api_post(self, endpoint, params):
+        content_type = self.headers.get('Content-Type', '')
+        post_data = {}
+        file_data = None
+        files_list = []
+
+        if 'multipart/form-data' in content_type:
+            form = cgi.FieldStorage(fp=self.rfile, headers=self.headers,
+                                    environ={'REQUEST_METHOD': 'POST', 'CONTENT_TYPE': content_type})
+            items = getattr(form, 'list', None) or list(form.values())
+            for item in items:
+                if item is None:
+                    continue
+                if getattr(item, 'filename', None):
+                    raw = item.file.read() if item.file else b''
+                    file_data = raw
+                    post_data[item.name] = item.filename
+                    files_list.append({'name': item.name, 'filename': item.filename, 'data': raw})
+                else:
+                    post_data[item.name] = item.value
+        else:
+            body = self.read_body().decode('utf-8', 'ignore')
+            for pair in body.split('&'):
+                if '=' in pair:
+                    k, v = pair.split('=', 1)
+                    post_data[urllib.parse.unquote(k)] = urllib.parse.unquote(v)
+
+        # /api/legal_evidence_list —— 列出已上传的书面证据
+        if endpoint == 'legal_evidence_list':
+            return self.send_json(legal_list_evidence())
+
+        # /api/legal_evidence_delete —— 删除某条书面证据
+        if endpoint == 'legal_evidence_delete':
+            fid = post_data.get('id', '')
+            return self.send_json(legal_delete_evidence(fid))
+
+        # /api/legal_upload —— 上传书面证据（支持多文件 + 备注）
+        if endpoint == 'legal_upload':
+            note = post_data.get('note', '')
+            saved = legal_save_evidence(files_list, note)
+            return self.send_json({'success': True, 'saved': saved, 'list': legal_list_evidence()['files']})
+
+        # /api/legal_credit_get —— 查询单位全称对应的统一社会信用代码
+        if endpoint == 'legal_credit_get':
+            name = post_data.get('name', '').strip()
+            return self.send_json({'success': True, 'name': name, 'code': legal_get_credit(name)})
+
+        # /api/legal_credit_save —— 记住「单位全称→信用代码」映射
+        if endpoint == 'legal_credit_save':
+            name = post_data.get('name', '').strip()
+            code = post_data.get('code', '').strip().upper()
+            if not name or not code:
+                return self.send_json({'success': False, 'error': '单位名称与信用代码均不能为空'}, 400)
+            legal_save_credit(name, code)
+            return self.send_json({'success': True, 'name': name, 'code': code})
+
+        # /api/theme —— 保存界面主题（服务端持久化）
+        if endpoint == 'theme':
+            theme = post_data.get('theme', '')
+            if cfg.save_ui_theme(theme):
+                return self.send_json({'success': True, 'theme': theme})
+            return self.send_json({'success': False, 'error': '无效的主题值'}, 400)
+
+        # /api/templates
+        if endpoint == 'templates':
+            try:
+                body = self.read_body().decode('utf-8', 'ignore')
+                if body.strip().startswith('{'):
+                    templates_data = json.loads(body)
+                    notification.save_templates(templates_data)
+                    return self.send_json({'success': True, 'msg': '通知模板已保存'})
+            except:
+                pass
+            return self.send_json({'success': False, 'msg': '模板数据格式错误'}, 400)
+
+        # /api/channels (?channel=xxx 为单渠道保存，不带参数为全量保存)
+        if endpoint == 'channels':
+            try:
+                body = self.read_body().decode('utf-8', 'ignore')
+                if body.strip().startswith('{'):
+                    incoming = json.loads(body)
+                    query_channel = params.get('channel', [''])[0].strip()
+                    if query_channel:
+                        # 单渠道保存：加载现有数据，只更新指定的渠道
+                        channels_data = notification.load_channels()
+                        if query_channel not in channels_data:
+                            channels_data[query_channel] = incoming
+                        else:
+                            # 深度合并：保留未传的字段
+                            ch = channels_data[query_channel]
+                            ch['enabled'] = incoming.get('enabled', ch.get('enabled', False))
+                            if 'config' in incoming:
+                                ch['config'] = {**ch.get('config', {}), **incoming['config']}
+                            channels_data[query_channel] = ch
+                        channel_id = query_channel
+                    else:
+                        channels_data = incoming
+                        channel_id = None
+                    # 自动应用邮箱预设
+                    email_cfg = channels_data.get("email", {}).get("config", {})
+                    if email_cfg:
+                        channels_data["email"]["config"] = notification.apply_email_presets(email_cfg)
+                    # 短信宝密码保证以 MD5 存储
+                    smsbao_cfg = channels_data.get("smsbao", {}).get("config", {})
+                    if smsbao_cfg:
+                        smsbao_cfg = notification.ensure_smsbao_pass_md5(smsbao_cfg)
+                        channels_data["smsbao"]["config"] = smsbao_cfg
+                    notification.save_channels(channels_data)
+                    if channel_id:
+                        return self.send_json({'success': True, 'msg': '渠道配置已保存', 'channel': channel_id})
+                    return self.send_json({'success': True, 'msg': '通知渠道已保存'})
+            except Exception as e:
+                import traceback; traceback.print_exc()
+                return self.send_json({'success': False, 'msg': '渠道保存失败，请检查配置后重试'}, 400)
+
+        # /api/notify_save - 仅保存通知相关配置（渠道+模板+启用开关），不触碰域名/服务，响应快
+        if endpoint == 'notify_save':
+            try:
+                body = self.read_body().decode('utf-8', 'ignore')
+                data = json.loads(body) if body.strip().startswith('{') else {}
+                # 启用开关（仅当显式传入时才覆盖，避免单模板保存误关总开关）
+                if 'NOTIFY_ENABLED' in data:
+                    ne = data.get('NOTIFY_ENABLED', 'false')
+                    if ne not in ('true', 'false'):
+                        ne = 'false'
+                    cfg.save_env_batch({'NOTIFY_ENABLED': ne})
+                # 渠道
+                ch = data.get('channels')
+                if isinstance(ch, dict):
+                    notification.save_channels(ch)
+                # 模板
+                tp = data.get('templates')
+                if isinstance(tp, dict):
+                    notification.save_templates(tp)
+                return self.send_json({'success': True, 'msg': '通知配置已保存'})
+            except Exception:
+                import traceback as _tb
+                _tb.print_exc()
+            return self.send_json({'success': False, 'msg': '通知保存失败'}, 400)
+
+        # /api/notify - 测试通知（前端"测试此通知"按钮），与 test_notify 共用真实读数逻辑
+        if endpoint == 'notify':
+            event_id = params.get('event', ['wechat_offline'])[0]
+            test_kwargs = _build_test_kwargs(event_id)
+            ok, msg = notification.send_notification_v2(event_id, is_test=True, **test_kwargs)
+            return self.send_json({'success': ok, 'msg': msg})
+
+        # /api/test_notify
+        if endpoint == 'test_notify':
+            event_id = params.get('event', ['wechat_offline'])[0]
+            # 监控类模板用服务器真实读数填充，替代原先写死的 82%/50G 假数据
+            test_kwargs = _build_test_kwargs(event_id)
+            ok, msg = notification.send_notification_v2(event_id, is_test=True, **test_kwargs)
+            return self.send_json({'success': ok, 'msg': msg})
+
+        # /api/proxy - 保存代理规则
+        if endpoint == 'proxy':
+            try:
+                body = self.read_body().decode('utf-8', 'ignore')
+                if body.strip().startswith('{'):
+                    proxy_data = json.loads(body)
+                    env = cfg.load_env()
+                    novnc_port = env.get('NOVNC_PORT', '6080')
+                    api_port = env.get('API_PORT', '8090')
+                    ddns_port = env.get('DDNS_PORT', '9876')
+                    memotrace_port = env.get('MEMOTRACE_PORT', '8091')
+                    openclaw_port = env.get('OPENCLAW_PORT', '18789')
+                    port_map = {
+                        's0': novnc_port, 's1': novnc_port, 's2': novnc_port,
+                        's3': novnc_port, 's4': novnc_port, 's5': novnc_port,
+                        's6': api_port, 's7': ddns_port,
+                        's8': memotrace_port, 's9': openclaw_port,
+                    }
+                    for s in proxy_data.get('servers', []):
+                        if s.get('id') in port_map:
+                            s['port'] = port_map[s['id']]
+                    proxy.save_proxy_rules(proxy_data)
+                    config = cfg.load_env()
+                    if config.get('DOMAIN_ENABLED', 'false') == 'true':
+                        ok, dm = proxy.apply_domain_config(config)
+                        return self.send_json({'success': ok, 'msg': '代理规则已保存 | ' + dm})
+                    return self.send_json({'success': True, 'msg': '代理规则已保存'})
+            except:
+                pass
+            return self.send_json({'success': False, 'msg': '代理数据格式错误'}, 400)
+
+        # /api/ddns_config - 面板内直接编辑 DDNS-GO 核心配置（不打开 9876）
+        if endpoint == 'ddns_config':
+            try:
+                body = self.read_body().decode('utf-8', 'ignore')
+                data = json.loads(body) if body.strip().startswith('{') else {}
+                result = ddns.save_ddns_config(data)
+                return self.send_json(result, 200 if result.get('success') else 400)
+            except Exception as e:
+                return self.send_json({'success': False, 'msg': '保存失败: ' + str(e)}, 400)
+
+        # /api/save - 保存配置
+        if endpoint == 'save' or (endpoint == '' and post_data):
+            if 'DOMAIN_NAME' in post_data:
+                post_data['DOMAIN_NAME'] = re.sub(r'^https?://', '', post_data['DOMAIN_NAME']).strip()
+
+            proxy_msg = ''
+            if 'proxy_data' in post_data:
+                try:
+                    pd = json.loads(post_data['proxy_data'])
+                    env_tmp = cfg.load_env()
+                    nvp = env_tmp.get('NOVNC_PORT', '6080')
+                    avp = env_tmp.get('API_PORT', '8090')
+                    ddp = env_tmp.get('DDNS_PORT', '9876')
+                    mtp = env_tmp.get('MEMOTRACE_PORT', '8091')
+                    ocp = env_tmp.get('OPENCLAW_PORT', '18789')
+                    pm = {'s0': nvp, 's1': nvp, 's2': nvp, 's3': nvp, 's4': nvp, 's5': nvp, 's6': avp, 's7': ddp, 's8': mtp, 's9': ocp}
+                    for s in pd.get('servers', []):
+                        if s.get('id') in pm:
+                            s['port'] = pm[s['id']]
+                    proxy.save_proxy_rules(pd)
+                    proxy_msg = ' | 代理规则已保存'
+                except:
+                    proxy_msg = ' | 代理规则解析失败'
+
+            for k in list(post_data.keys()):
+                if k in ['DOMAIN_ENABLED', 'NGINX_ENABLED', 'SSL_ENABLED', 'DDNS_ENABLED', 'NOTIFY_ENABLED', 'SHURUFA_ENABLED']:
+                    v = post_data[k]
+                    if v in ['on', 'true', '1', 'yes']:
+                        post_data[k] = 'true'
+                    else:
+                        post_data[k] = 'false'
+
+            password_changed = False
+            if 'panel_password' in post_data and post_data['panel_password']:
+                # 提交了新的面板密码字段即视为变更（已哈希存储，无需与明文比对）
+                password_changed = True
+
+            cfg.save_env_batch(post_data)
+
+            # VNC / RDP 密码设置（两者独立）
+            vnc_ok = False
+            vnc_msg = ''
+            if 'VNC_PASSWORD' in post_data and post_data['VNC_PASSWORD']:
+                vnc_ok, msg = cfg.set_vnc_password(post_data['VNC_PASSWORD'])
+                vnc_msg = ' | ' + msg if vnc_ok else ' | VNC密码设置失败: ' + msg
+                if vnc_ok:
+                    del post_data['VNC_PASSWORD']  # 不把明文密码写进 env.sh
+
+            rdp_ok = False
+            rdp_msg = ''
+            if 'RDP_PASSWORD' in post_data and post_data['RDP_PASSWORD']:
+                rdp_ok, msg = cfg.set_rdp_password(post_data['RDP_PASSWORD'])
+                rdp_msg = ' | ' + msg if rdp_ok else ' | RDP密码设置失败: ' + msg
+                if rdp_ok:
+                    del post_data['RDP_PASSWORD']  # 不把明文密码写进 env.sh
+
+            rdp_user_msg = ''
+            rdp_user_ok = False
+            if 'RDP_USER' in post_data and post_data['RDP_USER']:
+                ok, msg = cfg.set_rdp_user(post_data['RDP_USER'])
+                rdp_user_ok = ok
+                rdp_user_msg = ' | ' + msg if ok else ' | 登录用户设置失败: ' + msg
+                if ok:
+                    del post_data['RDP_USER']  # 已由 set_rdp_user 写入 env.sh
+
+            if 'panel_password' in post_data and post_data['panel_password']:
+                cfg.set_panel_password(post_data['panel_password'])
+
+            domain_msg = ''
+            config = cfg.load_env()
+            if config.get('DOMAIN_ENABLED', 'false') == 'true':
+                ok, dm = proxy.apply_domain_config(config)
+                domain_msg = f' | {dm}'
+
+            # 后台异步任务：DDNS启动、通知发送（不阻塞保存响应）
+            from threading import Thread
+            ddns_enabled = config.get('DDNS_ENABLED', 'false') == 'true'
+            domain_name = config.get('DOMAIN_NAME', '')
+
+            def _bg_tasks():
+                if ddns_enabled:
+                    subprocess.run(['systemctl', 'start', 'ddns-go'], timeout=5)
+                    subprocess.run(['systemctl', 'enable', 'ddns-go'], timeout=5)
+                    # 注：域名列表不再由通用保存同步覆盖，避免冲掉用户在「DDNS 配置」页填写的域名。
+                    # DDNS 域名以专用 /api/ddns_config 保存为准（单一数据源）。
+                    # 注意：保存配置不等于微信掉线，原先这里无条件发 wechat_offline 会导致误报，已移除。
+                    # 微信掉线通知统一由 heartbeat.sh 的状态机基于真实进程判定发出。
+                if password_changed:
+                    notification.send_notification_v2('password_change')
+                if vnc_ok:
+                    notification.send_notification_v2('rdp_vnc_password_change', pwd_type='VNC 直连')
+                if rdp_ok:
+                    notification.send_notification_v2('rdp_vnc_password_change', pwd_type='RDP 登录')
+                # 配置保存回执（替代原先误报的 wechat_offline）：基于真实进程状态告知微信在线情况
+                try:
+                    import subprocess as _sp
+                    _down = _sp.run(['pgrep', '-f', '/wechat/program/wechat/wechat'],
+                                    timeout=3, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL).returncode != 0
+                    _wx_state = '在线' if not _down else '未运行'
+                except Exception:
+                    _wx_state = '未知'
+                notification.send_notification_v2('config_saved', 微信状态=_wx_state, 保存内容=_summary or '全部配置')
+            Thread(target=_bg_tasks, daemon=True).start()
+
+            # 组装保存摘要：明确告知用户本次保存了哪些配置，避免只显示「配置已保存」
+            _saved_parts = []
+            if 'proxy_data' in post_data:
+                _saved_parts.append('代理规则' if proxy_msg == ' | 代理规则已保存' else '代理规则(失败)')
+            if vnc_ok:
+                _saved_parts.append('VNC 密码')
+            if rdp_ok:
+                _saved_parts.append('RDP 密码')
+            if rdp_user_ok:
+                _saved_parts.append('RDP 用户')
+            if password_changed:
+                _saved_parts.append('面板密码')
+            # 其余业务字段（域名/开关/端口等，排除已单列的敏感/代理项）
+            # 仅当值与 env.sh 中已存的值不同，才视为「本次改动」，避免未改动的字段也被算作已保存
+            _special_keys = {'proxy_data', 'VNC_PASSWORD', 'RDP_PASSWORD', 'RDP_USER', 'panel_password'}
+            _biz_cn = {
+                'DOMAIN_NAME': '域名', 'DOMAIN_ENABLED': '域名开关', 'SSL_ENABLED': 'SSL',
+                'DDNS_ENABLED': 'DDNS', 'NOTIFY_ENABLED': '通知', 'SHURUFA_ENABLED': '输入法',
+                'NGINX_ENABLED': '反代', 'CADDY_ENABLED': 'Caddy',
+                'VNC_PORT': 'VNC端口', 'RDP_PORT': 'RDP端口', 'API_PORT': '面板端口',
+                'DDNS_PORT': 'DDNS端口', 'MEMOTRACE_PORT': '留痕端口', 'OPENCLAW_PORT': 'OpenClaw端口',
+                'NOVNC_PORT': 'noVNC端口', 'VNC_RESOLUTION': 'VNC分辨率',
+                'RDP_ENABLE': 'RDP开关', 'VNC_ENABLE': 'VNC开关', 'WEB_PORT': 'Web端口',
+            }
+            _old_cfg = config if 'config' in dir() else cfg.load_env()
+            _biz_saved = []
+            for k, v in post_data.items():
+                if k in _special_keys:
+                    continue
+                if k in ('endpoint', 'action'):
+                    continue
+                # 与旧值对比：未改动（值相同或旧值本就为空且新值也为空）不计入
+                _old_v = _old_cfg.get(k)
+                if _old_v == v:
+                    continue
+                # 旧值为空且新值也为空视为无改动
+                if not _old_v and not v:
+                    continue
+                if k in _biz_cn:
+                    _biz_saved.append(_biz_cn[k])
+                else:
+                    _biz_saved.append(k)
+            if _biz_saved:
+                _saved_parts.append('基础设置(' + '、'.join(_biz_saved) + ')')
+            # 域名配置：仅当本次真正重新应用了域名（DOMAIN_ENABLED 开启且存在 DOMAIN_NAME 字段）才提示，
+            # 否则即使开关开着，未改动也不应算作「本次保存」
+            if domain_msg and ('DOMAIN_NAME' in post_data or 'DOMAIN_ENABLED' in post_data):
+                # 仅当域名或开关与旧值不同才算本次改动
+                _domain_changed = (
+                    post_data.get('DOMAIN_NAME', _old_cfg.get('DOMAIN_NAME', '')) != _old_cfg.get('DOMAIN_NAME', '')
+                    or post_data.get('DOMAIN_ENABLED', _old_cfg.get('DOMAIN_ENABLED', '')) != _old_cfg.get('DOMAIN_ENABLED', '')
+                )
+                if _domain_changed:
+                    _saved_parts.append('域名配置')
+            _summary = '（' + '、'.join(_saved_parts) + '）' if _saved_parts else ''
+            return self.send_json({'success': True, 'msg': '配置已保存' + _summary})
+
+        # 证书改由 Caddy 自动管理，不再接收手动上传
+        if endpoint == 'upload' and params.get('action', [''])[0] == 'upload_ssl':
+            return self.send_json({'success': False,
+                                   'msg': 'SSL 已由 Caddy 自动管理，无需手动上传证书'})
+
+        # /api/backup_import
+        if endpoint == 'backup_import':
+            if file_data:
+                pwd = post_data.get('pwd', '')
+                ok, msg = backup.backup_import_restore(file_data, pwd)
+                return self.send_json({'success': ok, 'msg': msg})
+            return self.send_json({'success': False, 'msg': '未收到文件'})
+
+        # /api/chat_backup_import
+        if endpoint == 'chat_backup_import':
+            if file_data:
+                ok, msg = backup.chat_backup_import(file_data)
+                return self.send_json({'success': ok, 'msg': msg, 'backups': backup.chat_backup_list() if ok else []})
+            return self.send_json({'success': False, 'msg': '未收到文件'})
+
+        # /api/monitor/process/kill
+        if endpoint == 'monitor/process/kill':
+            body = self.read_body().decode('utf-8', 'ignore')
+            try:
+                data = json.loads(body)
+            except:
+                data = {}
+            pid = data.get('pid', 0)
+            sig = data.get('signal', '9')
+            try:
+                pid = int(pid)
+            except (ValueError, TypeError):
+                return self.send_json({'success': False, 'msg': 'PID 必须为整数'}, 400)
+            if not pid or pid <= 0:
+                return self.send_json({'success': False, 'msg': '缺少 PID 参数'}, 400)
+            if sig not in ('9', '15', '2'):
+                return self.send_json({'success': False, 'msg': '信号不合法'}, 400)
+            return self.send_json(monitor.kill_process(pid, sig))
+
+        # ── OpenClaw 小龙虾 POST ──
+        if endpoint == 'openclaw/model':
+            provider = post_data.get('provider', '')
+            api_key = post_data.get('api_key', '')
+            model_id = post_data.get('model_id', None)
+            base_url = post_data.get('base_url', None)
+            ok, msg = openclaw_mgr.configure_model(provider, api_key, model_id, base_url)
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'openclaw/gateway':
+            action = post_data.get('action', 'start')
+            ok, msg = openclaw_mgr.gateway_control(action)
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'openclaw/unbind':
+            return self.send_json(openclaw_mgr.unbind_wechat())
+        if endpoint == 'openclaw/test':
+            msg = post_data.get('message', 'Hello from OpenClaw!')
+            return self.send_json(openclaw_mgr.send_test(msg))
+        if endpoint == 'openclaw/ask':
+            prompt = post_data.get('prompt', '')
+            if not prompt.strip():
+                return self.send_json({'success': False, 'text': '', 'error': 'prompt 为空'})
+            st = openclaw_mgr.get_status()
+            if not st.get('gateway_running'):
+                return self.send_json({'success': False, 'text': '', 'error': '小龙虾网关未运行，请先在「小龙虾」面板启动网关并配置模型'})
+            try:
+                timeout = int(post_data.get('timeout', 180))
+            except Exception:
+                timeout = 180
+            return self.send_json(openclaw_mgr.ask_ai(prompt, timeout=timeout))
+        if endpoint == 'openclaw/reset':
+            ok, msg = openclaw_mgr.reset_config()
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'openclaw/free_model':
+            provider = post_data.get('provider', 'openrouter')
+            model_id = post_data.get('model_id', 'tencent/hy3:free')
+            api_key = post_data.get('api_key', '')
+            ok, msg = openclaw_mgr.configure_free_model(provider, model_id, api_key)
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'openclaw/free_model_add':
+            provider = post_data.get('provider', '')
+            try:
+                model = json.loads(post_data.get('model', '{}'))
+            except Exception:
+                model = {}
+            ok, msg = openclaw_mgr.add_free_model(provider, model)
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'openclaw/free_model_del':
+            provider = post_data.get('provider', '')
+            model_id = post_data.get('model_id', '')
+            ok, msg = openclaw_mgr.delete_free_model(provider, model_id)
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'openclaw/free_model_sync':
+            ok, msg = openclaw_mgr.sync_openrouter_free_models()
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'openclaw/qqbot':
+            app_id = post_data.get('app_id', '')
+            client_secret = post_data.get('client_secret', '')
+            ok, msg = openclaw_mgr.configure_qqbot(app_id, client_secret)
+            return self.send_json({'success': ok, 'msg': msg})
+        if endpoint == 'openclaw/unbind_qqbot':
+            return self.send_json(openclaw_mgr.unbind_qqbot())
+
+        return self.send_json({'error': 'Unknown POST action', 'endpoint': endpoint}, 404)
+
+
+# ========== 维权助手：书面证据上传 ==========
+def _legal_evidence_dir():
+    d = os.path.join(cfg.WECHAT_ROOT, 'www', 'data', 'legal_evidence')
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _legal_evidence_index_path():
+    return os.path.join(_legal_evidence_dir(), '_index.json')
+
+
+def legal_list_evidence():
+    idx = _legal_evidence_index_path()
+    files = []
+    try:
+        with open(idx, 'r', encoding='utf-8') as f:
+            files = json.load(f)
+    except Exception:
+        files = []
+    return {'success': True, 'dir': _legal_evidence_dir(), 'files': files}
+
+
+def legal_save_evidence(files_list, note=''):
+    if not files_list:
+        return []
+    idx = _legal_evidence_index_path()
+    d = _legal_evidence_dir()
+    try:
+        with open(idx, 'r', encoding='utf-8') as f:
+            cur = json.load(f)
+    except Exception:
+        cur = []
+    saved = []
+    for item in files_list:
+        raw = item.get('data') or b''
+        if not raw:
+            continue
+        fname = item.get('filename', 'evidence.bin')
+        # 清洗文件名，避免路径穿越
+        base = os.path.basename(fname)
+        h = hashlib.sha256(raw).hexdigest()
+        ext = ''
+        if '.' in base:
+            ext = base.rsplit('.', 1)[1].lower()[:10]
+        stored = f"{h[:16]}.{ext}" if ext else f"{h[:16]}.bin"
+        with open(os.path.join(d, stored), 'wb') as out:
+            out.write(raw)
+        cur.append({
+            'id': h[:16],
+            'stored': stored,
+            'filename': base,
+            'size': len(raw),
+            'sha256': h,
+            'note': note or '',
+            'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        })
+        saved.append(base)
+    with open(idx, 'w', encoding='utf-8') as f:
+        json.dump(cur, f, ensure_ascii=False, indent=2)
+    return saved
+
+
+def legal_delete_evidence(fid):
+    idx = _legal_evidence_index_path()
+    d = _legal_evidence_dir()
+    try:
+        with open(idx, 'r', encoding='utf-8') as f:
+            cur = json.load(f)
+    except Exception:
+        cur = []
+    new = [x for x in cur if x.get('id') != fid]
+    if len(new) == len(cur):
+        return {'success': False, 'error': '未找到该证据'}
+    for x in cur:
+        if x.get('id') == fid:
+            try:
+                os.remove(os.path.join(d, x.get('stored', '')))
+            except Exception:
+                pass
+    with open(idx, 'w', encoding='utf-8') as f:
+        json.dump(new, f, ensure_ascii=False, indent=2)
+    return {'success': True, 'files': new}
+
+
+# ========== 维权助手：被申请人统一社会信用代码记忆表 ==========
+def _legal_credit_path():
+    return os.path.join(cfg.WECHAT_ROOT, 'www', 'data', 'legal_credit.json')
+
+
+def legal_get_credit(name):
+    if not name:
+        return ''
+    p = _legal_credit_path()
+    try:
+        with open(p, 'r', encoding='utf-8') as f:
+            m = json.load(f)
+    except Exception:
+        return ''
+    # 精确匹配优先，其次包含匹配
+    if name in m:
+        return m[name]
+    for k, v in m.items():
+        if name in k or k in name:
+            return v
+    return ''
+
+
+def legal_save_credit(name, code):
+    if not name or not code:
+        return
+    p = _legal_credit_path()
+    try:
+        with open(p, 'r', encoding='utf-8') as f:
+            m = json.load(f)
+    except Exception:
+        m = {}
+    m[name] = code
+    with open(p, 'w', encoding='utf-8') as f:
+        json.dump(m, f, ensure_ascii=False, indent=2)

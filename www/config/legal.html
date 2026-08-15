@@ -1,0 +1,506 @@
+<!-- ===================== 牛马护权 ===================== -->
+<section class="content-section" id="section-legal" style="display:none">
+<style>
+  /* 复用面板全局变量（admin.css 定义的名称），保证下拉/输入框底色与其他页面一致 */
+  .legal-wrap {
+    --accent-color: var(--primary);
+    --border-color: var(--border);
+    --text-color: var(--text);
+  }
+  .legal-wrap { padding: 4px 2px; }
+  .legal-disclaimer {
+    background: linear-gradient(135deg,#fff7e6,#fffbe6);
+    border: 1px solid #ffd591; border-left: 4px solid #faad14;
+    border-radius: 8px; padding: 12px 16px; margin-bottom: 18px; font-size: 13px; color:#874d00;
+  }
+  .legal-disclaimer b { color:#ad6800; }
+  .legal-card {
+    background: var(--card-bg); border: 1px solid var(--border-color);
+    border-radius: 10px; padding: 16px 18px; margin-bottom: 16px;
+  }
+  /* 分步向导：步骤条 */
+  .legal-steps { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px; }
+  .legal-step-item {
+    display:flex; align-items:center; gap:6px; padding:5px 12px; border-radius:16px;
+    font-size:12.5px; cursor:pointer; border:1px solid var(--border-color);
+    background:var(--input-bg); color:var(--text-secondary); user-select:none;
+  }
+  .legal-step-item .num {
+    width:18px; height:18px; line-height:18px; text-align:center; border-radius:50%;
+    background:var(--border-color); color:var(--text-color); font-size:11px; font-weight:600;
+  }
+  .legal-step-item.active { border-color:var(--accent-color); color:var(--accent-color); background:transparent; }
+  .legal-step-item.active .num { background:var(--accent-color); color:#fff; }
+  .legal-step-item.done .num { background:#52c41a; color:#fff; }
+  .legal-step-item.done { color:#52c41a; }
+  .legal-step-item.locked { opacity:.55; cursor:not-allowed; }
+  /* 必填项红 * */
+  .legal-req { color:#ff4d4f; margin-left:2px; font-weight:600; }
+  /* 底部导航 */
+  .legal-nav { display:flex; justify-content:space-between; gap:12px; margin-top:8px; }
+  .legal-nav .spacer { flex:1; }
+  .legal-card[data-step] { display:none; }
+  .legal-card[data-step].show { display:block; }
+  .legal-card h3 { margin: 0 0 12px; font-size: 15px; display:flex; align-items:center; gap:8px; }
+  .legal-row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:12px; }
+  .legal-row label { font-size:13px; color:var(--text-color); min-width:64px; }
+  .legal-select, .legal-input {
+    flex:1; min-width:200px; padding:8px 10px; border-radius:6px;
+    border:1px solid var(--border-color); background:var(--input-bg); color:var(--text-color); font-size:13px;
+  }
+  .legal-chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+  .legal-chk { display:block; padding:5px 6px; font-size:13px; cursor:pointer; border-radius:4px; }
+  .legal-chk:hover { background:var(--accent-color); color:#fff; }
+  .legal-chip {
+    cursor:pointer; padding:4px 12px; font-size:12px; border-radius:14px;
+    border:1px solid var(--border-color); background:var(--input-bg); color:var(--text-color);
+    transition:.15s;
+  }
+  .legal-chip:hover { border-color:var(--accent-color); color:var(--accent-color); }
+  .legal-chip.active { background:var(--accent-color); color:#fff; border-color:var(--accent-color); }
+  /* 日期选择器模态框 */
+  .legal-dp-nav {
+    width:30px; height:30px; border-radius:6px; cursor:pointer; font-size:18px; line-height:1;
+    border:1px solid var(--border-color); background:var(--input-bg); color:var(--text-color);
+  }
+  .legal-dp-nav:hover { border-color:var(--accent-color); color:var(--accent-color); }
+  .legal-dp-cell {
+    text-align:center; font-size:13px; padding:8px 0; border-radius:6px; cursor:pointer; color:var(--text-color);
+    user-select:none;
+  }
+  .legal-dp-cell:hover { background:var(--accent-color); color:#fff; }
+  .legal-dp-cell.muted { color:var(--text-secondary); opacity:.45; }
+  .legal-dp-cell.other-month { visibility:hidden; }
+  .legal-dp-cell.selected { background:var(--accent-color); color:#fff; font-weight:700; }
+  .legal-btn {
+    padding:8px 16px; border:none; border-radius:6px; background:var(--accent-color);
+    color:#fff; font-size:13px; cursor:pointer; transition:.15s;
+  }
+  .legal-btn:hover { opacity:.9; }
+  .legal-btn.ghost { background:transparent; border:1px solid var(--border-color); color:var(--text-color); }
+  .legal-btn:disabled { opacity:.5; cursor:not-allowed; }
+  .legal-stat { font-size:12px; color:var(--text-secondary); margin-left:auto; }
+  .legal-msg {
+    font-size:13px; padding:6px 0; border-bottom:1px dashed var(--border-color);
+    display:flex; gap:10px; align-items:flex-start;
+  }
+  .legal-msg .who { font-weight:600; white-space:nowrap; }
+  .legal-msg .who.me { color:#1677ff; }
+  .legal-msg .who.other { color:#52c41a; }
+  .legal-msg .tm { color:var(--text-secondary); font-size:12px; white-space:nowrap; }
+  .legal-msg .tx { flex:1; word-break:break-all; }
+  .legal-kw{ display:inline-block; margin-left:8px; padding:0 6px; font-size:11px; line-height:18px; color:#fff; background:var(--accent-color); border-radius:9px; vertical-align:middle; }
+  .legal-party{ display:inline-block; margin-right:6px; padding:0 6px; font-size:11px; line-height:18px; color:var(--text-secondary); background:var(--card-bg); border:1px solid var(--border-color); border-radius:9px; vertical-align:middle; max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .legal-empty { color:var(--text-secondary); font-size:13px; padding:20px 0; text-align:center; }
+  .legal-law { font-size:12.5px; line-height:1.7; }
+  .legal-law li { margin-bottom:8px; }
+  .legal-law .art { font-weight:600; color:var(--accent-color); }
+  .legal-law .note { color:var(--text-secondary); }
+  .legal-export-actions { display:flex; gap:10px; margin-top:12px; }
+  .legal-hash { font-family:monospace; font-size:11px; word-break:break-all; color:var(--text-secondary); margin-top:8px; }
+  .legal-ai-out { font-size:13.5px; line-height:1.75; color:var(--text-color); background:var(--input-bg);
+    border:1px solid var(--border-color); border-radius:8px; padding:14px 16px; }
+  .legal-ai-out h3 { font-size:15px; margin:14px 0 6px; color:var(--accent-color); }
+  .legal-ai-out h4 { font-size:14px; margin:10px 0 4px; }
+  .legal-ai-out b { color:var(--accent-color); }
+  .legal-hint { font-size:12.5px; color:var(--text-secondary); margin:0 0 12px; line-height:1.7; }
+  .legal-upload-row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .legal-upload-row .legal-input { flex:1; min-width:200px; }
+  .legal-evidence-list { font-size:13px; }
+  .legal-evi-block { margin-bottom:12px; }
+  .legal-evi-head { font-size:12px; color:var(--text-secondary); margin-bottom:6px; font-weight:600; }
+  .legal-evi-item { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:7px 10px; margin-bottom:6px;
+    background:var(--input-bg); border:1px solid var(--border-color); border-radius:6px; }
+  .legal-evi-name { font-weight:600; word-break:break-all; flex:1; min-width:160px; }
+  .legal-evi-size { color:var(--text-secondary); font-size:12px; white-space:nowrap; }
+  .legal-evi-note { color:var(--accent-color); font-size:12px; max-width:280px; word-break:break-all; }
+  .legal-evi-hash { font-family:monospace; font-size:11px; color:var(--text-secondary); white-space:nowrap; }
+  .legal-evi-time { font-size:12px; color:var(--text-secondary); white-space:nowrap; }
+  .legal-evi-del { border:none; background:transparent; color:var(--danger); cursor:pointer; font-size:12px; padding:2px 6px; }
+  .legal-evi-del:hover { text-decoration:underline; }
+</style>
+
+<div class="legal-wrap">
+  <div class="legal-disclaimer">
+    <b>⚠️ 免责声明</b>：本工具仅用于<strong>微信聊天证据的整理与固化（固定、导出、校验）</strong>，
+    不构成任何法律意见。所列法律依据仅供<strong>参考</strong>，具体权利义务请以现行法律法规及司法机关认定为准，
+    <strong>建议就个案咨询专业律师</strong>。导出文件的 SHA256 校验值仅证明"文件自导出后未被篡改"，不代表内容真实性由本工具背书。
+  </div>
+
+  <!-- 第一步：法律依据速查 -->
+  <div class="legal-card" data-step="1">
+    <h3>① 常见劳动维权法律依据（仅供参考）</h3>
+    <ul class="legal-law">
+      <li><span class="art">《劳动合同法》第10条</span>：建立劳动关系，应当订立书面劳动合同。已建立劳动关系，未同时订立书面劳动合同的，应当自用工之日起一个月内订立。</li>
+      <li><span class="art">《劳动合同法》第38条</span>：用人单位未按约定提供劳动保护、未及时足额支付劳动报酬、未依法缴纳社保费等，劳动者可解除劳动合同并要求经济补偿。</li>
+      <li><span class="art">《劳动合同法》第47条</span>：经济补偿按劳动者在本单位工作年限，每满一年支付一个月工资；六个月以上不满一年的按一年计算。</li>
+      <li><span class="art">《劳动合同法》第82条</span>：用人单位自用工之日起超过一个月不满一年未与劳动者订立书面劳动合同的，应当向劳动者每月支付二倍的工资。</li>
+      <li><span class="art">《劳动合同法》第87条</span>：用人单位违法解除劳动合同的，应当依照经济补偿标准的二倍向劳动者支付赔偿金。</li>
+      <li><span class="art">《劳动争议调解仲裁法》第6条</span>：与争议事项有关的证据属于用人单位掌握管理的，用人单位应当提供；用人单位不提供的，应当承担不利后果。</li>
+      <li><span class="art">《劳动争议调解仲裁法》第27条</span>：劳动争议申请仲裁的时效期间为一年，从当事人知道或应当知道权利被侵害之日起计算。</li>
+      <li><span class="note">※ 以上为常见条文摘要，非完整条文，且法律可能修订，请以官方发布版本及律师意见为准。</span></li>
+    </ul>
+  </div>
+
+  <!-- 维权资格自测 -->
+  <div class="legal-card" data-step="2">
+    <h3>② 维权资格自测（系统按规则判断）</h3>
+    <p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 10px">
+      逐项填写下面信息，系统依据《劳动争议调解仲裁法》《法律援助法》逐条判断你是否<strong>能申请劳动仲裁</strong>、是否能申请<strong>免费法律援助（含免核查情形）</strong>。
+      所有结论仅供参考，最终以行政机关 / 法院认定为准。
+    </p>
+
+    <div style="font-size:12px;color:var(--accent-color);font-weight:600;margin:6px 0 4px">一、基本信息</div>
+    <div class="legal-row">
+      <label>所属省份<span class="legal-req">*</span></label>
+      <select id="legalQProvince" class="legal-select" style="max-width:220px;flex:none;" onchange="legalOnProvinceChange()">
+        <option value="">请选择省份…</option>
+      </select>
+    </div>
+    <div class="legal-row">
+      <label>所在城市</label>
+      <select id="legalQRegion" class="legal-select" style="max-width:240px;flex:none;" onchange="legalOnCityChange()">
+        <option value="">请先选择省份</option>
+      </select>
+    </div>
+    <div class="legal-row">
+      <label>县 / 区</label>
+      <select id="legalQCounty" class="legal-select" style="max-width:240px;flex:none;" onchange="legalOnCountyChange()">
+        <option value="">请先选择城市</option>
+      </select>
+    </div>
+    <div class="legal-row">
+      <label>镇 / 街道</label>
+      <select id="legalQTown" class="legal-select" style="max-width:240px;flex:none;">
+        <option value="">（可留空或手填）</option>
+      </select>
+    </div>
+    <div class="legal-row">
+      <label>在职时间</label>
+      <input id="legalQHireDate" class="legal-input" type="text" readonly style="max-width:160px;cursor:pointer" placeholder="入职日期" onclick="legalOpenDatepicker('legalQHireDate')" />
+      <span style="align-self:center;color:var(--text-secondary);margin:0 6px">至</span>
+      <input id="legalQLeaveDate" class="legal-input" type="text" readonly style="max-width:160px;cursor:pointer" placeholder="离职日期（在职留空）" onclick="legalOpenDatepicker('legalQLeaveDate')" />
+    </div>
+    <div class="legal-row">
+      <label>上班时间<span class="legal-req">*</span></label>
+      <input id="legalQWorkTime" class="legal-input" style="max-width:320px" placeholder="如：早9晚6、单休 / 两班倒" />
+    </div>
+
+    <div style="font-size:12px;color:var(--accent-color);font-weight:600;margin:10px 0 4px">二、用工与待遇</div>
+    <div class="legal-row">
+      <label>与单位关系<span class="legal-req">*</span></label>
+      <select id="legalQRelation" class="legal-select" style="max-width:360px;flex:none;" onchange="legalOnRelationChange()">
+        <option value="">请选择…</option>
+        <option value="labor_full">正式劳动关系（社保+公积金都缴）</option>
+        <option value="labor_soc">劳动关系，只缴社保、没公积金</option>
+        <option value="labor_fund">劳动关系，只缴公积金、没社保</option>
+        <option value="labor_nosoc">劳动关系，社保+公积金都没缴</option>
+        <option value="flex">灵活用工 / 兼职 / 承揽</option>
+        <option value="none">无劳动关系</option>
+      </select>
+    </div>
+    <div class="legal-row">
+      <label>基本工资</label>
+      <input id="legalQBaseSalary" class="legal-input" style="max-width:220px" placeholder="如：6000 元/月" />
+    </div>
+    <div id="legalPayBlock" class="legal-row" style="display:none;flex-wrap:wrap;gap:16px">
+      <label style="align-self:flex-start">缴纳情况<span style="font-size:11px;color:var(--text-secondary)">（选填，用于判断是否足额）</span></label>
+      <div style="display:flex;gap:16px;flex-wrap:wrap">
+        <span style="display:flex;align-items:center;gap:6px">社保月缴存额
+          <input id="legalQSocAmt" class="legal-input" style="max-width:120px" placeholder="如：1200" oninput="legalCheckSufficient()" />
+        </span>
+        <span style="display:flex;align-items:center;gap:6px">公积金月缴存额
+          <input id="legalQFundAmt" class="legal-input" style="max-width:120px" placeholder="如：800" oninput="legalCheckSufficient()" />
+        </span>
+        <span id="legalSuffTip" style="align-self:center;font-size:12px"></span>
+      </div>
+    </div>
+    <div class="legal-row" style="align-items:flex-start">
+      <label style="margin-top:6px">其他补助<span style="font-size:11px;color:var(--text-secondary)">（可自行添加）</span></label>
+      <div style="flex:1">
+        <div id="legalBenefitList"></div>
+        <button type="button" class="legal-btn ghost" style="margin-top:6px" onclick="legalAddBenefit()">+ 添加补助</button>
+      </div>
+    </div>
+    <div class="legal-row">
+      <label>争议类型</label>
+      <select id="legalQType" class="legal-select" style="max-width:320px;flex:none;" onchange="legalDisputeTouched=true">
+        <option value="">请选择…</option>
+        <option value="wage">拖欠/克扣工资、报酬</option>
+        <option value="social">未依法缴纳社保</option>
+        <option value="fund">未依法缴存住房公积金</option>
+        <option value="dismiss">违法解除/辞退</option>
+        <option value="overtime">加班未付加班费</option>
+        <option value="injury">工伤事故损害赔偿</option>
+        <option value="confirm">要求确认劳动关系</option>
+        <option value="other">其他劳动权益争议</option>
+      </select>
+      <span style="font-size:11px;color:var(--text-secondary);margin-left:8px">已根据上方「关系/社保」自动选择，可手动调整</span>
+    </div>
+
+    <div style="font-size:12px;color:var(--accent-color);font-weight:600;margin:10px 0 4px">三、争议与申请人</div>
+    <div class="legal-row">
+      <label>申请人身份</label>
+      <select id="legalQIdentity" class="legal-select" style="max-width:320px;flex:none;">
+        <option value="">请选择…</option>
+        <option value="migrant">外出务工人员（农村户籍，去别的省市上班，跨省市流动）</option>
+        <option value="local_rural">本地农民工（农村户籍，在本乡/本县/本市务工）</option>
+        <option value="general">城镇/其他就业人员（含在本地工厂上班）</option>
+        <option value="intern">实习生（在校实习）</option>
+        <option value="rehire">离退休人员（返聘 / 超过法定退休年龄）</option>
+        <option value="female">女职工（孕期 / 产期 / 哺乳期）</option>
+        <option value="disabled">残疾人 / 低保等困难群体</option>
+        <option value="dispatch">劳务派遣工（与派遣单位签合同、在用工单位干活）</option>
+        <option value="platform">平台骑手 / 网约车司机（新业态从业者）</option>
+      </select>
+    </div>
+    <div class="legal-row" style="align-items:flex-start">
+      <label>经济困难审查</label>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <span id="legalEconAuto" style="font-size:13px;color:var(--text-secondary)">提交后将根据「申请人身份 + 争议类型」自动判定</span>
+        <span id="legalEconResult" style="font-size:12px"></span>
+      </div>
+    </div>
+    <div class="legal-row">
+      <label>时效</label>
+      <select id="legalQTime" class="legal-select" style="max-width:320px;flex:none;">
+        <option value="">请选择…</option>
+        <option value="in">知道权利被侵害未超 1 年</option>
+        <option value="out">已超过 1 年</option>
+        <option value="unknown">不确定</option>
+      </select>
+    </div>
+    <div class="legal-row">
+      <button class="legal-btn" id="legalQuizBtn" onclick="legalRunQuiz()">开始判断</button>
+      <button class="legal-btn ghost" onclick="legalResetQuiz()">重置</button>
+    </div>
+    <div id="legalQuizResult" style="margin-top:12px;display:none;"></div>
+  </div>
+
+  <!-- 第二步：选择对话对象 + 关键词 -->
+  <div class="legal-card" data-step="3">
+    <h3>③ 选择对话对象与检索关键词</h3>
+    <div class="legal-row" style="position:relative;">
+      <label>对方当事人<span class="legal-req">*</span></label>
+      <button type="button" class="legal-select" id="legalContactBtn" style="text-align:left;cursor:pointer;">选择对方当事人（可多选）▾</button>
+      <span class="legal-stat" id="legalContactStat"></span>
+      <div id="legalContactPop" style="display:none;position:absolute;top:100%;left:0;z-index:50;margin-top:4px;min-width:300px;max-height:280px;overflow:auto;background:var(--input-bg);border:1px solid var(--border-color);border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);">
+        <input id="legalContactSearch" placeholder="搜索联系人…" style="width:100%;box-sizing:border-box;padding:6px 8px;margin-bottom:6px;border-radius:6px;border:1px solid var(--border-color);background:var(--card-bg);color:var(--text-color);font-size:13px;" />
+        <div id="legalContactListBox"></div>
+      </div>
+    </div>
+    <div class="legal-row" id="legalContactSelWrap" style="display:none;">
+      <label>已选对方</label>
+      <div class="legal-chips" id="legalContactSelected" style="margin:0;"></div>
+    </div>
+    <div class="legal-row">
+      <label>关键词<span class="legal-req">*</span></label>
+      <input id="legalKeyword" class="legal-input" placeholder="可手动输入，多个词用逗号/空格分隔；或从下方快捷标签多选" />
+    </div>
+    <div class="legal-chips" id="legalChips">
+      <span class="legal-chip" data-k="工资">工资</span>
+      <span class="legal-chip" data-k="薪资">薪资</span>
+      <span class="legal-chip" data-k="辞退">辞退</span>
+      <span class="legal-chip" data-k="解除">解除</span>
+      <span class="legal-chip" data-k="加班">加班</span>
+      <span class="legal-chip" data-k="社保">社保</span>
+      <span class="legal-chip" data-k="工伤">工伤</span>
+      <span class="legal-chip" data-k="合同">合同</span>
+      <span class="legal-chip" data-k="试用期">试用期</span>
+      <span class="legal-chip" data-k="打卡">打卡</span>
+      <span class="legal-chip" data-k="欠薪">欠薪</span>
+      <span class="legal-chip" data-k="赔偿">赔偿</span>
+    </div>
+    <div class="legal-row" id="legalSelWrap" style="display:none;">
+      <label>已选词</label>
+      <div class="legal-chips" id="legalSelected" style="margin:0;"></div>
+    </div>
+    <div class="legal-row">
+      <label>每词条数</label>
+      <select id="legalNum" class="legal-select" style="max-width:120px;flex:none;">
+        <option value="30">30</option><option value="50" selected>50</option>
+        <option value="100">100</option><option value="200">200</option>
+      </select>
+      <span class="legal-stat">每个关键词各取前 N 条，合并去重</span>
+      <button class="legal-btn" id="legalSearchBtn">检索时间线</button>
+    </div>
+  </div>
+
+  <!-- 第二步：结果时间线 -->
+  <div class="legal-card" data-step="4">
+    <h3>④ 证据时间线
+      <span class="legal-stat" id="legalResultStat"></span>
+    </h3>
+    <div class="legal-row" id="legalFilterRow" style="display:none;align-items:center;">
+      <label>筛选</label>
+      <select id="legalDirFilter" class="legal-select" style="max-width:140px;flex:none;">
+        <option value="all" selected>全部</option>
+        <option value="me">仅我方</option>
+        <option value="other">仅对方</option>
+      </select>
+      <span class="legal-stat" id="legalVisibleStat"></span>
+    </div>
+    <div id="legalTimeline"><div class="legal-empty">尚未检索。选择对方、输入关键词后点击「检索时间线」。</div></div>
+    <div class="legal-export-actions" id="legalExportBar" style="display:none;">
+      <button class="legal-btn" id="legalExportHtml">导出 HTML（带校验码）</button>
+      <button class="legal-btn ghost" id="legalExportPdf">导出 PDF（打印）</button>
+      <button class="legal-btn ghost" id="legalCopy">复制文本</button>
+    </div>
+    <div class="legal-hash" id="legalHashBox" style="display:none;"></div>
+  </div>
+
+  <!-- AI 证据梳理（小龙虾） -->
+  <div class="legal-card" data-step="5">
+    <h3>⑤ AI 证据梳理
+      <span class="legal-stat" id="legalAiStat" style="color:var(--text-secondary)">基于小龙虾（OpenClaw）</span>
+    </h3>
+    <p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 10px">
+      将上方命中证据交给 AI，归纳「争议事实 → 对应证据 → 可援引的法律要件」清单。
+      AI 仅做<strong>整理辅助</strong>，结论仅供参考，建议就个案咨询专业律师。
+    </p>
+    <button class="legal-btn" id="legalAiBtn" disabled>需先检索时间线</button>
+    <button class="legal-btn ghost" id="legalAiCopy" style="display:none;">复制 AI 结果</button>
+    <div id="legalAiResult" style="margin-top:12px;display:none;"></div>
+  </div>
+
+  <!-- 文书生成（小龙虾） -->
+  <div class="legal-card" data-step="6">
+    <h3>⑥ 文书生成
+      <span class="legal-stat" id="legalDocStat" style="color:var(--text-secondary)">基于小龙虾（OpenClaw）</span>
+    </h3>
+    <p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 10px">
+      基于上方命中证据，生成可编辑的文书草稿。AI 仅做<strong>起草辅助</strong>，请核对事实、补全信息后由本人确认，必要时咨询律师。
+    </p>
+    <div class="legal-row">
+      <label>文书类型</label>
+      <select id="legalDocType" class="legal-select" style="max-width:280px;flex:none;">
+        <option value="arbitration">劳动仲裁申请书</option>
+        <option value="resign">被迫解除劳动合同通知书</option>
+        <option value="complaint">劳动保障监察投诉书</option>
+        <option value="appeal">补发工资/赔偿金催告函</option>
+        <option value="legalaid">法律援助申请表</option>
+      </select>
+      <span class="legal-stat" id="legalDocTip" style="font-size:12px;"></span>
+    </div>
+    <div class="legal-row">
+      <label>申请人<span class="legal-req">*</span></label>
+      <input id="legalDocApplicant" class="legal-input" placeholder="姓名（如：张三）" />
+      <input id="legalDocApplicantId" class="legal-input" style="max-width:200px;" placeholder="身份证号（可选）" />
+    </div>
+    <div class="legal-row">
+      <label>被申请人<span class="legal-req">*</span></label>
+      <input id="legalDocRespondent" class="legal-input" placeholder="单位全称（如：XX有限公司）" onblur="legalAutoCredit()" />
+      <input id="legalDocCredit" class="legal-input" style="max-width:220px;" placeholder="统一社会信用代码（自动带出）" onblur="legalSaveCredit()" />
+      <input id="legalDocAddr" class="legal-input" style="max-width:220px;" placeholder="单位地址/住所地（可选）" />
+    </div>
+    <div class="legal-row">
+      <label>仲裁/请求</label>
+      <textarea id="legalDocClaims" class="legal-input" rows="2" placeholder="一行一项，如：1. 裁决支付拖欠工资XX元；2. 裁决支付违法解除赔偿金XX元"></textarea>
+    </div>
+    <div style="font-size:12px;color:var(--accent-color);font-weight:600;margin:8px 0 4px">事实与待遇要素（选填，AI 生成文书时将自动纳入）</div>
+    <div class="legal-row">
+      <label>入职日期</label>
+      <input id="legalDocHireDate" class="legal-input" type="text" readonly style="max-width:200px;cursor:pointer" placeholder="点击选择日期" onclick="legalOpenDatepicker('legalDocHireDate')" onchange="legalCalcLeave()" />
+    </div>
+    <div class="legal-row">
+      <label>基本工资</label>
+      <input id="legalDocBaseSalary" class="legal-input" style="max-width:220px" placeholder="如：6000 元/月" />
+    </div>
+    <div class="legal-row">
+      <label>离职日期</label>
+      <input id="legalDocLeaveDate" class="legal-input" type="text" readonly style="max-width:200px;cursor:pointer" placeholder="点击选择日期" onclick="legalOpenDatepicker('legalDocLeaveDate')" onchange="legalCalcLeave()" />
+      <span id="legalDocWorkYears" style="font-size:12px;color:var(--accent-color);align-self:center;"></span>
+    </div>
+    <div class="legal-row">
+      <label>伙食补助</label>
+      <input id="legalDocMealAllow" class="legal-input" style="max-width:220px" placeholder="如：500 元/月" />
+    </div>
+    <div class="legal-row">
+      <label>其他补贴/扣款</label>
+      <input id="legalDocOtherAllow" class="legal-input" style="max-width:320px" placeholder="如：交通补300、绩效、迟到扣款等，分号分隔" />
+    </div>
+    <div class="legal-row">
+      <label>争议经过</label>
+      <textarea id="legalDocFact" class="legal-input" rows="2" placeholder="简述入职岗位、工资发放、争议发生经过等（AI 会结合聊天证据）"></textarea>
+    </div>
+    <div class="legal-row" style="align-items:flex-start">
+      <label>金额自动汇总</label>
+      <div style="flex:1">
+        <div id="legalDocAmountSummary" style="font-size:13px;line-height:1.8;padding:8px 10px;background:#f6ffed;border:1px solid #b7eb8f;border-radius:6px"></div>
+        <button class="legal-btn ghost" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="legalComputeDocAmounts()">重新计算月应发合计</button>
+        <span style="font-size:11px;color:var(--text-secondary);margin-left:8px">接小龙虾可自动计算并查找当地法规</span>
+      </div>
+    </div>
+    <button class="legal-btn" id="legalDocBtn" disabled>需先检索时间线</button>
+    <button class="legal-btn ghost" id="legalDocCopy" style="display:none;">复制文书</button>
+    <div id="legalDocResult" style="margin-top:12px;display:none;"></div>
+  </div>
+
+  <!-- 法律援助指引 -->
+  <div class="legal-card" data-step="7">
+    <h3>⑦ 法律援助指引（可申请免费律师）</h3>
+    <p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 10px">
+      因经济困难没有委托代理人的，申请劳动仲裁 / 起诉用人单位<strong>通常可以申请法律援助</strong>，
+      由法律援助机构指派律师<strong>免费</strong>代理。以下为通用指引（具体以当地法律援助机构为准）。
+    </p>
+    <ul class="legal-law">
+      <li><span class="art">《法律援助法》第31条</span>：请求给予社会保险待遇或者最低生活保障待遇、请求确认劳动关系、请求支付劳动报酬等，因经济困难没有委托代理人的，可以向法律援助机构申请法律援助。</li>
+      <li><span class="art">《法律援助法》第32条</span>：烈士遗属、残疾军人等特定群体，以及<strong>农民工请求支付劳动报酬、请求工伤事故人身损害赔偿</strong>的，免予核查经济困难状况（无需提交收入证明）。</li>
+      <li><span class="art">《法律援助法》第24条</span>：申请法律援助，应当向<strong>办案机关所在地（即处理劳动仲裁的仲裁委员会所在地）或者争议处理地的法律援助机构</strong>提出。</li>
+      <li><span class="art">经济困难标准</span>：一般参照<strong>受理申请地人民政府规定的城乡居民最低生活保障标准</strong>执行，具体由当地司法行政部门公告。确有困难可一并咨询。</li>
+      <li><span class="art">所需材料（通用）</span>：① 法律援助申请表；② 身份证 / 户口本；③ 经济困难证明（符合条件的可免）；④ 与争议相关的证据材料（即本工具整理 / 上传的证据）。</li>
+      <li><span class="note">※ 以上为《中华人民共和国法律援助法》常见条文摘要，非完整条文且可能修订，请以官方版本及当地法律援助机构要求为准；本工具可帮你生成《法律援助申请表》草稿（见⑥文书生成）。</span></li>
+    </ul>
+  </div>
+
+  <!-- 书面证据上传 -->
+  <div class="legal-card" data-step="8">
+    <h3>⑧ 书面证据上传</h3>
+    <p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 10px">
+      有些材料虽已签字，但公司未交付劳动者（如劳动合同一式两份却未给、自愿放弃社保承诺书、保密/竞业协议等）。将这些书面证据的照片或扫描件上传，将作为独立证据与聊天记录一并纳入梳理、文书与导出。
+    </p>
+    <div class="legal-row">
+      <input type="file" id="legalEvidenceInput" multiple accept="image/*,.pdf,.doc,.docx,.txt,.zip" style="display:none" onchange="legalOnEvidenceSelected(this)">
+      <button class="legal-btn" onclick="document.getElementById('legalEvidenceInput').click()">＋ 选择文件上传</button>
+      <input type="text" id="legalEvidenceNote" class="legal-input" placeholder="证据说明（可选），如：公司未交付的劳动合同、自愿放弃社保承诺书" />
+      <span id="legalEvidenceCount" class="legal-stat"></span>
+    </div>
+    <div id="legalEvidenceList" style="margin-top:10px;"></div>
+    <div style="margin-top:16px;padding-top:14px;border-top:1px dashed #eee">
+      <button class="legal-btn" onclick="legalGenerateZip()">📦 生成完整证据包 ZIP（时间线＋文书＋书面证据）</button>
+      <span style="font-size:12px;color:var(--text-secondary);margin-left:10px">合并聊天时间线、维权文书与书面证据为可下载压缩包</span>
+    </div>
+  </div>
+
+  <!-- 分步向导：底部导航 -->
+  <div class="legal-nav">
+    <button class="legal-btn ghost" id="legalPrevBtn" onclick="legalPrev()">← 上一步</button>
+    <span class="spacer"></span>
+    <button class="legal-btn" id="legalNextBtn" onclick="legalNext()">下一步 →</button>
+  </div>
+</section>
+
+<!-- 日期选择器模态框 -->
+<div id="legalDateModal" style="--card-bg:#1e2330;--border-color:#333a47;--text-color:#e8eaed;--text-secondary:#9aa3b2;--accent-color:#3a7afe;display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);align-items:center;justify-content:center" onclick="if(event.target===this)legalCloseDatepicker()">
+  <div style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ddd);border-radius:12px;width:320px;max-width:92vw;box-shadow:0 12px 40px rgba(0,0,0,.35);overflow:hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--border-color,#eee)">
+      <button class="legal-dp-nav" onclick="legalShiftMonth(-1)">‹</button>
+      <div id="legalDpTitle" style="font-size:14px;font-weight:600;color:var(--text-color,#222)"></div>
+      <button class="legal-dp-nav" onclick="legalShiftMonth(1)">›</button>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;padding:8px 10px 4px">
+      <div style="text-align:center;font-size:11px;color:var(--text-secondary,#888);padding:4px 0">日</div>
+      <div style="text-align:center;font-size:11px;color:var(--text-secondary,#888);padding:4px 0">一</div>
+      <div style="text-align:center;font-size:11px;color:var(--text-secondary,#888);padding:4px 0">二</div>
+      <div style="text-align:center;font-size:11px;color:var(--text-secondary,#888);padding:4px 0">三</div>
+      <div style="text-align:center;font-size:11px;color:var(--text-secondary,#888);padding:4px 0">四</div>
+      <div style="text-align:center;font-size:11px;color:var(--text-secondary,#888);padding:4px 0">五</div>
+      <div style="text-align:center;font-size:11px;color:var(--text-secondary,#888);padding:4px 0">六</div>
+    </div>
+    <div id="legalDpGrid" style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;padding:0 10px 12px"></div>
+    <div style="display:flex;gap:8px;padding:0 14px 14px">
+      <button class="legal-btn ghost" style="flex:1;padding:6px;font-size:12px" onclick="legalDpToday()">今天</button>
+      <button class="legal-btn ghost" style="flex:1;padding:6px;font-size:12px" onclick="legalCloseDatepicker()">取消</button>
+    </div>
+  </div>
+</div>

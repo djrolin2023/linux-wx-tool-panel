@@ -1,0 +1,459 @@
+/* ============================================================
+   乾明Linux微信运维管理面板 - 管理后台核心框架
+   作者：乾明工作室 | https://wanglin.gd.cn
+   ============================================================ */
+
+// ── 全局状态 ──
+var currentNetworkData = {};
+var chartMain = null;
+var monitorTimerId = null;
+var chartHistory = {labels:[], cpu:[], mem:[], disk:[]};
+var MAX_CHART_POINTS = 60;
+var tplData = {};
+var proxyData = null;
+var gPorts = {};
+var lastCmd = null;
+var _statusDebounce = null;   // loadStatus 防抖
+var _statusLastFetch = 0;     // loadStatus 上次请求时间
+
+// ── 主题管理 ──
+function initTheme(){
+  // 先用本地值即时应用（首屏已由服务端注入，这里兜底），随后以服务端为准同步（跨域名共享）
+  var local = localStorage.getItem('admin_theme');
+  if(local) applyTheme(local);
+  fetch('/api/theme', {cache:'no-store'})
+    .then(function(r){return r.json()})
+    .then(function(d){
+      if(d && d.theme){
+        localStorage.setItem('admin_theme', d.theme);
+        applyTheme(d.theme);
+      }
+    })
+    .catch(function(){});
+}
+
+function setTheme(theme){
+  localStorage.setItem('admin_theme', theme);
+  applyTheme(theme);
+  // 持久化到服务端，跨域名 / 刷新均生效
+  try{
+    fetch('/api/theme', {
+      method:'POST',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:'theme='+encodeURIComponent(theme)
+    }).catch(function(){});
+  }catch(e){}
+}
+
+function applyTheme(theme){
+  document.documentElement.setAttribute('data-theme', theme);
+  // Update active button
+  document.querySelectorAll('.theme-btn').forEach(function(b){
+    b.classList.toggle('active', b.getAttribute('data-theme') === theme);
+  });
+}
+
+// ── 页面路径 ←→ section 映射（扁平化一级路径路由）──
+// section 名即左侧菜单 data-section；地址栏用一级路径
+var sectionToPath = {
+  'dashboard':'/', 'services':'/services', 'basic':'/basic', 'network':'/network', 'domain':'/domain',
+  'ssl':'/ssl', 'notify':'/notify', 'ddns':'/ddns', 'openclaw':'/openclaw',
+  'tools':'/diagnostic', 'memotrace':'/memotrace',
+  'backup':'/backup', 'about':'/about', 'legal':'/legal'
+};
+var pathToSection = {};
+Object.keys(sectionToPath).forEach(function(sec){
+  var p = sectionToPath[sec];
+  pathToSection[p === '/' ? '/' : p.replace(/\/$/,'')] = sec;
+});
+// 旧菜单/书签路径别名（与后端 CONFIG_SECTIONS 的 tools/memotrace-page 兼容，避免直接访问 404）
+pathToSection['/tools'] = 'tools';
+pathToSection['/memotrace-page'] = 'memotrace';
+
+// 根据当前地址栏 pathname 解析出应显示的 section（无匹配则仪表盘）
+function sectionFromPath(){
+  var p = location.pathname || '/';
+  if(p.length > 1 && p.charAt(p.length-1) === '/') p = p.slice(0, -1);
+  if(p === '' || p === '/') return 'dashboard';
+  return pathToSection[p] || 'dashboard';
+}
+
+// 根据 section 得到地址栏路径
+function pathFromSection(sec){
+  return sectionToPath[sec] || '/';
+}
+
+// ── 清除浏览器缓存并强制刷新（等效 Ctrl+F5），停留在当前页（沿用当前地址栏路径）──
+// 注意：不在 URL 上追加时间戳参数（避免地址栏出现 ?_cc=xxx），
+// 改为先清掉地址栏上可能残留的 _cc，再 location.reload() 重新加载。
+// 配合服务端对 HTML/CSS/JS 的 no-store / 文件 mtime 版本号，reload 即会重新拉取最新资源。
+function clearPanelCache(){
+  var btn = document.getElementById('clearCacheBtn');
+  if(btn){ btn.disabled = true; btn.innerHTML = '&#x231B; 清理中…'; }
+  function reloadBust(){
+    // 清理地址栏中可能残留的 _cc 时间戳，保持 URL 干净
+    var cleanSearch = (location.search || '').replace(/[?&]_cc=\d+/g, '');
+    if(cleanSearch === '?') cleanSearch = '';
+    try{
+      history.replaceState(null, '', location.pathname + cleanSearch + location.hash);
+    }catch(e){}
+    // 强制从服务器重新加载（绕过本地文档缓存）
+    location.reload(true);
+  }
+  try{
+    if('caches' in window && window.caches && typeof caches.keys === 'function'){
+      caches.keys().then(function(ks){
+        return Promise.all(ks.map(function(k){ return caches.delete(k); }));
+      }).then(reloadBust).catch(reloadBust);
+    } else {
+      reloadBust();
+    }
+  }catch(e){
+    reloadBust();
+  }
+}
+
+// ── 初始化 ──
+document.addEventListener('DOMContentLoaded',function(){
+  initTheme();
+  updateTime();
+  setInterval(updateTime,1000);
+  initSidebar();
+
+  // 根据地址栏 pathname 立即显示对应 section（不依赖数据加载，避免先闪仪表盘/停留在错误页）
+  function showSectionByPath(){
+    var sec = sectionFromPath();
+    // 统一由 <html data-section> 驱动 CSS 显隐（首帧已由服务端 CSS 控制，此处同步保持一致）
+    document.documentElement.setAttribute('data-section', sec);
+    // 兼容：保留对个别非标准节点的兜底（CSS 已覆盖，这里仅作保险）
+    var dashEl = document.getElementById('dashboard');
+    if(dashEl) dashEl.style.display = (sec==='dashboard') ? 'block' : 'none';
+    // 同步左侧菜单高亮
+    document.querySelectorAll('.nav-item').forEach(function(x){
+      x.classList.toggle('active', x.getAttribute('data-section')===sec);
+    });
+    document.querySelectorAll('.submenu-item').forEach(function(x){
+      x.classList.toggle('active', x.getAttribute('data-section')===sec);
+    });
+    setBreadcrumb(breadcrumbMap[sec]||'仪表盘');
+    if(sec!=='dashboard') switchSection(sec, true);
+    return sec;
+  }
+
+  // 浏览器前进/后退：按地址栏路径恢复对应 section
+  window.addEventListener('popstate', showSectionByPath);
+
+  // 立即按当前路径渲染（刷新/清除缓存停留在当前页，不会跳回仪表盘）
+  showSectionByPath();
+
+  // 并行加载：配置 + 状态（互不依赖）
+  Promise.all([loadConfig(), loadStatus()])
+    .then(function(){
+      // 数据到了再确保一次当前 section 正确（防止竞态）
+      var sec = sectionFromPath();
+      if(sec!=='dashboard') switchSection(sec, true);
+      setTimeout(function(){
+        initChart();
+        loadHistory();
+        refreshMonitor();
+        startMonitorTimer();
+      }, 50);
+    })
+    .catch(function(){
+      // 即使数据加载失败，也确保停在地址栏对应的页面
+      showSectionByPath();
+    });
+
+  setInterval(function(){ loadStatus(false); }, 30000);
+});
+
+// ── 侧边栏导航 ──
+var breadcrumbMap = {
+  'dashboard':'仪表盘','services':'服务配置','basic':'基础配置','network':'网络端口',
+  'domain':'域名反代','ssl':'SSL证书','notify':'通知配置',
+  'ddns':'DDNS','tools':'诊断工具',  'memotrace':'留痕','backup':'备份管理','overview':'系统概况',
+  'openclaw':'小龙虾 · AI 智能体','about':'关于系统'
+};
+
+function initSidebar(){
+  var items=document.querySelectorAll('.nav-item');
+  items.forEach(function(item){
+    item.addEventListener('click',function(){
+      // 后台多页模式：.nav-item 已是 <a href> 真实链接，直接放行跳转
+      if(this.tagName === 'A' && this.getAttribute('href')) return;
+      // 如果是 has-submenu 类型，切换子菜单展开 + 导航到默认子项
+      if(this.classList.contains('has-submenu')){
+        var submenu=this.nextElementSibling;
+        if(submenu && submenu.classList.contains('submenu')){
+          var wasOpen = submenu.classList.contains('open');
+          if(wasOpen){
+            // 已展开：折叠
+            this.classList.remove('open');
+            submenu.classList.remove('open');
+          } else {
+            // 未展开：展开 + 导航到第一个活跃子菜单
+            this.classList.add('open');
+            this.classList.add('active');
+            submenu.classList.add('open');
+            // 找到第一个 .submenu-item 并触发其导航
+            var defaultItem = submenu.querySelector('.submenu-item.active') || submenu.querySelector('.submenu-item');
+            if(defaultItem){
+              // 更新面包屑并切换 section
+              var section = defaultItem.getAttribute('data-section');
+              switchSection(section);
+            }
+          }
+        }
+        return;
+      }
+
+      items.forEach(function(x){x.classList.remove('active')});
+      this.classList.add('active');
+
+      // 同时激活父级 has-submenu
+      var parentSubmenu=this.closest('.submenu');
+      if(parentSubmenu){
+        var parentItem=parentSubmenu.previousElementSibling;
+        if(parentItem && parentItem.classList.contains('has-submenu')){
+          parentItem.classList.add('active');
+        }
+        // 同级 submenu-item 去激活
+        parentSubmenu.querySelectorAll('.submenu-item').forEach(function(s){s.classList.remove('active')});
+        this.classList.add('active');
+      }
+
+      var section=this.getAttribute('data-section');
+      switchSection(section);
+      if(window.innerWidth<=768) toggleSidebar(false);
+    });
+  });
+
+  // submenu-item 点击
+  document.querySelectorAll('.submenu-item').forEach(function(si){
+    si.addEventListener('click',function(e){
+      e.stopPropagation();
+      // deactivate all nav-items
+      document.querySelectorAll('.nav-item').forEach(function(x){x.classList.remove('active')});
+      // deactivate all submenu-items first
+      document.querySelectorAll('.submenu-item').forEach(function(s){s.classList.remove('active')});
+      this.classList.add('active');
+      // activate parent + ensure submenu is open
+      var parentSubmenu=this.closest('.submenu');
+      if(parentSubmenu){
+        var parentItem=parentSubmenu.previousElementSibling;
+        if(parentItem && parentItem.classList.contains('has-submenu')){
+          parentItem.classList.add('active');
+          parentItem.classList.add('open');
+          parentSubmenu.classList.add('open');
+        }
+      }
+      var section=this.getAttribute('data-section');
+      switchSection(section);
+      if(window.innerWidth<=768) toggleSidebar(false);
+    });
+  });
+
+  var btn=document.getElementById('mobileMenuBtn');
+  if(btn) btn.addEventListener('click',function(){toggleSidebar();});
+  var overlay=document.getElementById('sidebarOverlay');
+  if(overlay) overlay.addEventListener('click',function(){toggleSidebar(false);});
+}
+
+function toggleSidebar(force){
+  var sb=document.getElementById('sidebar');
+  if(typeof force==='boolean'){sb.classList.toggle('open',force)}
+  else{sb.classList.toggle('open')}
+}
+
+function setBreadcrumb(title){
+  var el=document.getElementById('breadcrumbTitle');
+  if(el)el.textContent=title;
+}
+
+function switchSection(section, skipPush){
+  // 更新地址栏路径（菜单点击时改路径；初始化/前进后退时已对则跳过）
+  if(!skipPush){
+    var target = pathFromSection(section);
+    if(target && target !== location.pathname){
+      history.pushState({section:section}, '', target);
+    }
+  }
+  // 统一由 <html data-section> 驱动 CSS 显隐（与服务端注入的首帧 CSS 一致，避免与 !important 冲突）
+  document.documentElement.setAttribute('data-section', section);
+  var realSection = section;
+  setBreadcrumb(breadcrumbMap[section]||section);
+  switch(realSection){
+    case 'dashboard': refreshMonitor();break;
+    case 'services': if(window.initServices) window.initServices(); break;
+    case 'basic': loadRdpBasic(); break;
+    case 'network': loadNetwork();break;
+    case 'domain': fillEnvToggles(['DOMAIN_ENABLED','NGINX_ENABLED']); loadProxy();break;
+    case 'ssl': fillEnvToggles(['SSL_ENABLED','SSL_AUTO_RENEW']); loadSSLInfo();break;
+    case 'notify': fillEnvToggles(['NOTIFY_ENABLED']); loadChannels(); loadTemplates();break;
+    case 'ddns': fillEnvToggles(['DDNS_ENABLED']); loadNetwork();break;
+    case 'tools': loadTools();break;
+    case 'memotrace':
+      loadMemotrace();
+      break;
+    case 'backup': loadBackups();loadWechatBackups();loadBackupCurrentConfig();break;
+    case 'overview': loadOverview();break;
+    case 'openclaw': loadOpenclaw();break;
+    case 'about': break;
+    case 'legal': loadLegal(); break;
+  }
+}
+
+// ── UI 工具 ──
+function updateTime(){
+  var el=document.getElementById('timeDisplay');
+  if(el)el.textContent=new Date().toLocaleString('zh-CN');
+}
+
+function showAlert(msg,type){
+  var old=document.querySelector('.toast-container');if(old)old.remove();
+  var wrap=document.createElement('div');wrap.className='toast-container';
+  var t=document.createElement('div');t.className='toast toast-'+(type||'info');
+  t.textContent=msg;wrap.appendChild(t);document.body.appendChild(wrap);
+  setTimeout(function(){wrap.remove()},3000);
+}
+
+/* 居中模态弹层：成功 4 秒自动关闭；失败停留需手动关闭，并支持复制失败信息 */
+function showPopup(msg, type, opts){
+  opts = opts || {};
+  var old = document.querySelector('.modal-overlay-msg'); if (old) old.remove();
+  var overlay = document.createElement('div');
+  overlay.className = 'modal-overlay-msg';
+  var card = document.createElement('div');
+  card.className = 'modal-card modal-' + (type || 'info');
+  var isError = (type === 'error');
+  var icon = isError ? '❌' : (type === 'success' ? '✅' : 'ℹ️');
+  var m = document.createElement('div'); m.className = 'modal-msg'; m.textContent = msg;
+  var actions = document.createElement('div'); actions.className = 'modal-actions';
+  var closeBtn = document.createElement('button');
+  closeBtn.className = 'btn btn-default btn-sm'; closeBtn.textContent = '关闭';
+  closeBtn.onclick = function(){ overlay.remove(); };
+  if (isError) {
+    var copyBtn = document.createElement('button');
+    copyBtn.className = 'btn btn-primary btn-sm'; copyBtn.textContent = '复制错误信息';
+    copyBtn.onclick = function(){
+      var copyIt = function(){ copyBtn.textContent = '已复制 ✓'; setTimeout(function(){ copyBtn.textContent = '复制错误信息'; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(msg).then(copyIt).catch(function(){ if (!fallbackCopy(msg)) alert('复制失败，请手动选择文本复制'); });
+      } else if (!fallbackCopy(msg)) {
+        alert('复制失败，请手动选择文本复制');
+      }
+    };
+    actions.appendChild(copyBtn);
+    actions.appendChild(closeBtn);
+    overlay.onclick = function(e){ if (e.target === overlay) overlay.remove(); };
+  } else {
+    actions.appendChild(closeBtn);
+    setTimeout(function(){ if (overlay.parentNode) overlay.remove(); }, opts.duration || 4000);
+  }
+  card.innerHTML = '<div class="modal-icon">' + icon + '</div>';
+  card.appendChild(m);
+  card.appendChild(actions);
+  overlay.appendChild(card);
+  document.body.appendChild(overlay);
+}
+
+function fallbackCopy(text){
+  try {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.top = '-9999px'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    var ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (e) { return false; }
+}
+
+function esc(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function escapeJs(s){return s.replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
+
+// ── 配置加载/保存 ──
+// 进入具体页面时，按 key 列表从 /env.sh 重新回填开关（兜底 loadConfig，避免显示状态与实际不符）
+function fillEnvToggles(keys){
+  if(!keys || !keys.length) return;
+  fetch('/env.sh?t='+Date.now()).then(function(r){return r.text()}).then(function(text){
+    var m={};
+    text.split('\n').forEach(function(line){
+      var mm=line.match(/^(\w+)=["']?(.*?)["']?\s*$/);if(mm)m[mm[1]]=mm[2];
+    });
+    // 程序化回填期间置标志：change 监听器（如 notify 的即时存盘 toggleNotify）应跳过网络保存、
+    // 只保留 UI 联动（修复 BUG-1：页面一打开就自动 POST 写配置、静默覆盖）
+    window.__envFill = true;
+    try {
+      keys.forEach(function(id){
+        var el=document.getElementById(id);if(!el)return;
+        var v=m[id]||'false';
+        if(el.type==='checkbox'){el.checked=(v==='true');el.dispatchEvent(new Event('change'));}
+        else{el.value=v;}
+      });
+    } finally { window.__envFill = false; }
+  }).catch(function(e){console.log('fillEnvToggles error',e)});
+}
+
+function loadConfig(){
+  return fetch('/env.sh?t='+Date.now()).then(function(r){return r.text()}).then(function(text){
+    var lines=text.split('\n');
+    // 程序化回填：同 fillEnvToggles，防止触发 checkbox 即时存盘监听（BUG-1）
+    window.__envFill = true;
+    try {
+      lines.forEach(function(line){
+        var m=line.match(/^(\w+)=["']?(.*?)["']?\s*$/);if(!m)return;
+        var k=m[1],v=m[2],el=document.getElementById(k);
+        if(el){if(el.type==='checkbox'){el.checked=(v==='true');el.dispatchEvent(new Event('change'))}else el.value=v}
+      });
+    } finally { window.__envFill = false; }
+    var h=text.match(/^VNC_PORT.*?(\d+)/m);
+    var hd=document.getElementById('hostnameDisplay');
+    if(hd)hd.textContent='VNC:'+(h?h[1]:'5901');
+  }).catch(function(e){console.log(e)});
+}
+
+// 基础配置页 RDP 卡片：填充域名/IPv6/端口/登录用户
+function loadRdpBasic(){
+  fetch('/api/rdp_info?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    var port=d.rdp_port||'3389';
+    var dom=d.domain||'';
+    var set=function(id,v){var el=document.getElementById(id);if(el)el.textContent=v;};
+    set('rdpPortBasic',port);
+    set('rdpDomainBasic',(dom?dom:'(未配置域名)'));
+    set('rdpIpv6Basic',(d.ipv6?('['+d.ipv6+']'):'未分配（仅 IPv4）'));
+    var ru=document.getElementById('RDP_USER');
+    if(ru && !ru.value) ru.value=(d.rdp_user||'Administrator');
+  }).catch(function(e){console.log('loadRdpBasic error',e)});
+}
+
+function saveConfig(btn){
+  if(!btn)btn=(typeof event!=='undefined'&&event)?event.target:null;if(!btn)return;
+  if(btn.tagName!=='BUTTON')btn=btn.closest('button');if(!btn)return;
+  btn.disabled=true;var orig=btn.textContent;btn.textContent='保存中...';
+  var data={};
+  document.querySelectorAll('#configForm input,#configForm select,#configForm textarea').forEach(function(el){
+    if(!el.name)return;if(el.type==='checkbox')data[el.name]=el.checked?'true':'false';
+    else data[el.name]=el.value;
+  });
+  ['DOMAIN_ENABLED','NGINX_ENABLED','SSL_ENABLED','DDNS_ENABLED','NOTIFY_ENABLED'].forEach(function(n){
+    if(!(n in data)){var cb=document.getElementById(n);data[n]=(cb&&cb.checked)?'true':'false'}
+  });
+  if(data.DOMAIN_NAME) data.DOMAIN_NAME=data.DOMAIN_NAME.replace(/^https?:\/\//,'');
+  var parts=[];for(var k in data)parts.push(encodeURIComponent(k)+'='+encodeURIComponent(data[k]));
+  fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:parts.join('&')})
+  .then(function(r){if(r.status===401){window.location.href='/login';throw new Error('expired')}return r.json()})
+  .then(function(d){btn.disabled=false;btn.textContent=orig;
+    showAlert(d.success?('保存成功!'+(d.msg||'')):('失败: '+(d.error||d.msg||'未知')),d.success?'success':'error');
+    if(d.success){ if(typeof loadNetwork==='function')loadNetwork(); if(typeof loadStatus==='function')loadStatus(); }})
+  .catch(function(e){btn.disabled=false;btn.textContent=orig;if(e.message!=='expired')showAlert('网络错误: '+e.message,'error')});
+}
+
+// ── 通用 Action ──
+function actionCall(action,btn){
+  if(!btn)btn=(typeof event!=='undefined'&&event)?event.target:null;if(!btn)return;
+  btn.disabled=true;
+  fetch('/api/action?action='+action+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    btn.disabled=false;if(d.need_login){window.location.href='/login';return}
+    showAlert(d.msg||d.output||'完成',d.success?'success':'error');if(typeof loadStatus==='function')loadStatus();
+  }).catch(function(e){btn.disabled=false;});
+}

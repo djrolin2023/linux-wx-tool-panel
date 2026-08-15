@@ -1,0 +1,48 @@
+<!-- ====== 留痕 (MemoTrace) ====== -->
+<section class="content-section" id="section-memotrace" style="display:none;flex-direction:column;flex:1;min-height:0">
+  <!-- 账号信息（昵称/微信号/数据库目录/连接状态）已移至「留痕-总览」页内展示 -->
+  <!-- 多账号切换器 -->
+  <div id="memotraceAccountSwitcher" style="background:var(--bg-light);border:1px solid #d9d9d9;border-radius:var(--radius-sm);padding:6px 14px;margin-bottom:6px;display:none;align-items:center;gap:8px">
+  </div>
+  <!-- 数据库密钥输入 -->
+  <div id="memotraceKeyInput" style="background:#fff2f0;border:1px solid #ffccc7;border-radius:var(--radius-sm);padding:8px 14px;margin-bottom:6px;display:none;align-items:center;gap:8px;flex-wrap:wrap">
+    <span style="font-size:.78rem;color:#a8071a;white-space:nowrap">⚠ 数据库已加密，请输入密钥:</span>
+    <input type="password" id="memotraceKeyField" placeholder="数据库解密密钥（hex）" style="font-size:.78rem;padding:4px 8px;border:1px solid #ffa39e;border-radius:4px;flex:1;min-width:180px;font-family:monospace" onkeydown="if(event.key==='Enter')submitDbKey()">
+    <button type="button" class="btn btn-sm btn-danger" onclick="submitDbKey()">连接</button>
+    <span id="memotraceKeyStatus" style="font-size:.72rem;color:#a8071a;display:none"></span>
+  </div>
+  <!-- 留痕子功能：左侧竖向菜单（与仪表盘/服务配置一致） -->
+  <div class="memo-layout">
+    <nav class="memo-nav" id="memotraceTabs">
+      <div class="memo-nav-item active" data-mtab="overview" onclick="switchMemotraceTab('overview')">总览</div>
+      <div class="memo-nav-item" data-mtab="tools" onclick="switchMemotraceTab('tools')">工具</div>
+    </nav>
+    <div class="memo-pane">
+      <div style="flex:1;min-height:0;width:100%;overflow:hidden;border-radius:var(--radius-sm);background:var(--white)">
+        <!-- 懒加载：src 由 memotrace.js 的 loadMemotrace() 在首次进入留痕页时设置，
+             避免页面一打开就触发 memotrace 全量导出（P1-4 首屏提速） -->
+        <iframe id="memotraceFrame" style="width:100%;height:100%;border:none" allow="clipboard-write"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <style>
+  /* 留痕：左侧竖向菜单 + 右侧面板（与仪表盘/服务配置统一） */
+  .memo-layout{display:flex;gap:14px;align-items:flex-start;flex:1;min-height:0;margin-top:2px;}
+  .memo-nav{flex:0 0 160px;display:flex;flex-direction:column;gap:6px;
+    background:var(--card-bg,#fff);border:1px solid var(--border,#e5e5e5);
+    border-radius:var(--radius,12px);padding:12px;
+    position:sticky;top:calc(var(--header-h,52px) + 12px);}
+  .memo-nav-item{padding:11px 14px;border-radius:8px;cursor:pointer;
+    font-size:.86rem;font-weight:600;color:var(--text-secondary,#555);background:transparent;
+    transition:.16s;text-align:left;}
+  .memo-nav-item:hover{background:var(--primary-bg,#e8f9ef);color:var(--primary,#07C160);}
+  .memo-nav-item.active{background:var(--primary,#07C160);color:#fff;
+    box-shadow:0 4px 12px rgba(7,193,96,.28);}
+  .memo-pane{flex:1 1 auto;min-height:0;display:flex;align-self:stretch;scroll-margin-top:calc(var(--header-h,52px) + 24px);}
+  @media (max-width:780px){
+    .memo-layout{flex-direction:column;}
+    .memo-nav{flex-direction:row;flex-wrap:wrap;flex-basis:auto;width:100%;position:static;}
+  }
+  </style>
+</section>

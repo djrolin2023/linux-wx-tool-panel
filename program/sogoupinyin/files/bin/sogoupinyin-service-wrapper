@@ -1,0 +1,4 @@
+#!/bin/bash
+export LD_LIBRARY_PATH="/wechat/program/sogoupinyin/files/lib:/wechat/program/sogoupinyin/files/lib/qt5/lib:${LD_LIBRARY_PATH}"
+export QT_PLUGIN_PATH="/wechat/program/sogoupinyin/files/lib/qt5/plugins"
+exec /wechat/program/sogoupinyin/files/bin/sogoupinyin-service "$@"
