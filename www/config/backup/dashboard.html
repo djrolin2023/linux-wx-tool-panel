@@ -1,0 +1,296 @@
+<!-- ===== 运维数据大屏（仪表盘） ===== -->
+<style>
+  /* ===== 弹窗 & 按钮（仪表盘自包含，主题色统一在 dashboard_proto.css 的 .dash-proto 变量里） ===== */
+  /* 遮罩 */
+  .dash-proto .modal{position:fixed;inset:0;background:rgba(6,10,18,.5);display:none;
+    align-items:center;justify-content:center;z-index:300;padding:18px;
+    backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);}
+  .dash-proto .modal.show{display:flex;animation:dp-fade .18s ease;}
+  @keyframes dp-fade{from{opacity:0}to{opacity:1}}
+  /* 弹窗主体 */
+  .dash-proto .modal-box{position:relative;background:var(--panel,#fff);color:var(--txt,#222);
+    border:1px solid var(--card-border,rgba(0,0,0,.12));border-radius:16px;
+    width:min(520px,94vw);max-height:88vh;display:flex;flex-direction:column;overflow:hidden;
+    box-shadow:0 24px 70px rgba(0,0,0,.45);animation:dp-pop .22s cubic-bezier(.2,.8,.3,1.1);}
+  @keyframes dp-pop{from{transform:translateY(14px) scale(.97);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}
+  /* 顶部渐变条 */
+  .dash-proto .modal-box::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;
+    background:linear-gradient(90deg,var(--cyan,#0891b2),var(--green,#07C160));}
+  .dash-proto .modal-header{display:flex;align-items:center;gap:10px;padding:16px 18px 12px;}
+  .dash-proto .modal-header h3{margin:0;font-size:1rem;font-weight:700;letter-spacing:.3px;}
+  .dash-proto .modal-close{flex:0 0 auto;margin-left:auto;width:30px;height:30px;border-radius:8px;
+    background:transparent;border:1px solid var(--card-border,rgba(0,0,0,.12));font-size:1rem;line-height:1;
+    cursor:pointer;color:var(--muted,#888);transition:.18s;}
+  .dash-proto .modal-close:hover{background:var(--close-hover,rgba(120,140,170,.14));color:var(--txt,#222);border-color:var(--close-border,rgba(120,140,170,.3));}
+  .dash-proto .modal-close:active{transform:scale(.92);}
+  .dash-proto .modal-body{padding:6px 18px 16px;overflow:auto;}
+  /* 服务管理模态框：禁止 body 自身滚动，滚动权交给「运行日志」块（单一内滚动） */
+  .dash-proto #svcModal .modal-body{display:flex;flex-direction:column;overflow:hidden;max-height:calc(88vh - 120px)}
+  .dash-proto #svcModal .svc-summary{flex:0 0 auto}
+  .dash-proto #svcModal .svc-actions{flex:0 0 auto}
+  .dash-proto #svcModal .svc-log-wrap{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+  .dash-proto #svcModal .svc-detail-log{flex:1 1 auto;min-height:120px}
+  .dash-proto .modal-body::-webkit-scrollbar{width:8px;}
+  .dash-proto .modal-body::-webkit-scrollbar-thumb{background:var(--scroll,rgba(120,140,170,.35));border-radius:8px;}
+  .dash-proto .modal-footer{display:flex;justify-content:flex-end;gap:10px;padding:13px 18px;
+    border-top:1px solid var(--card-border,rgba(0,0,0,.1));background:var(--footer-bg,rgba(120,140,170,.05));}
+  /* 按钮（通用） */
+  .dash-proto .btn{border:1px solid var(--btn-border,rgba(120,140,170,.35));
+    background:var(--btn-bg,#f2f4f8);color:var(--txt,#222);border-radius:9px;padding:8px 16px;
+    cursor:pointer;font-size:.85rem;font-weight:600;transition:.16s ease;line-height:1.2;}
+  .dash-proto .btn:hover{background:var(--btn-hover,rgba(120,140,170,.16));border-color:var(--btn-border-hover,rgba(120,140,170,.5));}
+  .dash-proto .btn:active{transform:translateY(1px);}
+  .dash-proto .btn:disabled{opacity:.55;cursor:default;transform:none;}
+  .dash-proto .btn-primary{background:var(--accent,#2563eb);border-color:var(--accent,#2563eb);color:#fff;}
+  .dash-proto .btn-primary:hover{background:var(--accent-hover,#1d4ed8);border-color:var(--accent-hover,#1d4ed8);}
+  .dash-proto .btn-primary:active{background:var(--accent-active,#1740b8);}
+  .dash-proto .btn-primary:disabled{background:var(--accent,#2563eb);opacity:.6;}
+  /* 服务操作按钮 */
+  .dash-proto .svc-actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 4px;}
+  .dash-proto .svc-btn{border:1px solid var(--btn-border,rgba(120,140,170,.35));
+    background:var(--btn-bg,#f2f4f8);color:var(--txt,#222);border-radius:9px;padding:9px 20px;
+    cursor:pointer;font-size:.85rem;font-weight:600;min-width:88px;transition:.16s ease;line-height:1.2;}
+  .dash-proto .svc-btn:hover{background:var(--btn-hover,rgba(120,140,170,.16));border-color:var(--btn-border-hover,rgba(120,140,170,.5));transform:translateY(-1px);}
+  .dash-proto .svc-btn:active{transform:translateY(0) scale(.97);}
+  .dash-proto .svc-btn.primary{background:var(--accent,#2563eb);border-color:var(--accent,#2563eb);color:#fff;}
+  .dash-proto .svc-btn.primary:hover{background:var(--accent-hover,#1d4ed8);border-color:var(--accent-hover,#1d4ed8);}
+  .dash-proto .svc-btn.danger{background:#e5484d;border-color:#e5484d;color:#fff;}
+  .dash-proto .svc-btn.danger:hover{background:#c9353a;border-color:#c9353a;}
+  .dash-proto .svc-btn:disabled{opacity:.55;cursor:default;transform:none;}
+  .dash-proto .svc-sub{font-size:.9rem;color:var(--muted,#888);display:flex;align-items:center;gap:8px;margin:2px 0 2px;}
+  .dash-proto .result-box{background:var(--code-bg,rgba(15,22,38,.92));color:var(--code-fg,#cfe3ff);
+    border-radius:10px;padding:12px 14px;font-size:.78rem;white-space:pre-wrap;word-break:break-all;
+    margin-top:10px;border:1px solid var(--code-border,rgba(64,160,255,.18));max-height:240px;overflow:auto;}
+  .dash-proto .result-box pre{margin:0;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;line-height:1.5;}
+  .dash-proto .notify-ch-list{display:flex;flex-direction:column;gap:10px;}
+  .dash-proto .notify-ch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:11px 13px;border:1px solid var(--card-border,rgba(0,0,0,.1));border-radius:11px;background:var(--row-bg,rgba(120,140,170,.05));}
+  .dash-proto .notify-ch-info{display:flex;align-items:center;gap:11px;min-width:0;}
+  .dash-proto .notify-ch-info .ico{font-size:1.35rem;flex:0 0 auto;}
+  .dash-proto .notify-ch-info .nm{font-weight:600;}
+  .dash-proto .notify-ch-info .st{font-size:.76rem;color:var(--muted,#888);margin-top:2px;}
+  .dash-proto .notify-ch-ops{display:flex;gap:8px;flex-shrink:0;}
+  .dash-proto .notify-ch-row .svc-btn{min-width:64px;padding:7px 14px;}
+  .dash-proto .form-group label{display:block;font-size:.85rem;color:var(--muted,#888);margin-bottom:6px;font-weight:600;}
+  .dash-proto .form-input{width:100%;box-sizing:border-box;border:1px solid var(--input-border,rgba(120,140,170,.35));
+    border-radius:9px;padding:9px 11px;font-size:.85rem;background:var(--input-bg,#fff);color:var(--txt,#222);
+    font-family:inherit;transition:border-color .18s,box-shadow .18s;resize:vertical;}
+  .dash-proto .form-input:focus{outline:none;border-color:var(--accent,#2563eb);box-shadow:0 0 0 3px var(--accent-glow,rgba(37,99,235,.18));}
+  .dash-proto .empty,.dash-proto .loading{color:var(--muted,#888);font-size:.85rem;padding:10px 2px;}
+</style>
+<section id="section-dashboard" class="content-section" style="display:none">
+<div class="dash-proto">
+  <!-- ===== 内联 SVG 图标库（symbol 定义，不可见，供 <use> 引用） ===== -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ic-overview" viewBox="0 0 24 24">
+      <rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/>
+      <rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>
+    </symbol>
+    <symbol id="ic-trend" viewBox="0 0 24 24">
+      <polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/>
+    </symbol>
+    <symbol id="ic-cpu" viewBox="0 0 24 24">
+      <rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/>
+      <line x1="9" y1="2" x2="9" y2="6"/><line x1="15" y1="2" x2="15" y2="6"/>
+      <line x1="9" y1="18" x2="9" y2="22"/><line x1="15" y1="18" x2="15" y2="22"/>
+      <line x1="2" y1="9" x2="6" y2="9"/><line x1="2" y1="15" x2="6" y2="15"/>
+      <line x1="18" y1="9" x2="22" y2="9"/><line x1="18" y1="15" x2="22" y2="15"/>
+    </symbol>
+    <symbol id="ic-disk" viewBox="0 0 24 24">
+      <ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/>
+      <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/>
+    </symbol>
+    <symbol id="ic-net" viewBox="0 0 24 24">
+      <path d="M2 12a14 14 0 0 1 20 0"/><path d="M5 15a9 9 0 0 1 14 0"/>
+      <line x1="8.5" y1="18.5" x2="15.5" y2="18.5"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ic-info" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/>
+      <circle cx="12" cy="8" r="1.1" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ic-domain" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/>
+      <path d="M12 3c3 2.5 3 15.5 0 18c-3-2.5-3-15.5 0-18z"/>
+    </symbol>
+    <symbol id="ic-link" viewBox="0 0 24 24">
+      <path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/>
+      <path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>
+    </symbol>
+    <symbol id="ic-bell" viewBox="0 0 24 24">
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9z"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>
+    </symbol>
+    <symbol id="ic-gear" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.5-2.4 1a7 7 0 0 0-1.7-1L16.5 3h-4l-.3 2.5a7 7 0 0 0-1.7 1l-2.4-1-2 3.5 2 1.5a7 7 0 0 0 0 2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.5-2-1.5a7 7 0 0 0 .1-1z"/>
+    </symbol>
+    <symbol id="ic-msg" viewBox="0 0 24 24">
+      <path d="M21 11.5a8.5 8.5 0 0 1-12 7.7L3 21l1.8-6A8.5 8.5 0 1 1 21 11.5z"/>
+    </symbol>
+    <symbol id="ic-pie" viewBox="0 0 24 24">
+      <path d="M12 3v9h9a9 9 0 1 0-9-9z"/><path d="M21 12a9 9 0 0 1-9 9v-9"/>
+    </symbol>
+    <symbol id="ic-clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 16 14"/>
+    </symbol>
+    <symbol id="ic-trophy" viewBox="0 0 24 24">
+      <path d="M8 4h8v4a4 4 0 0 1-8 0z"/><line x1="8" y1="5" x2="4" y2="5"/>
+      <path d="M4 5h2a2 2 0 0 1 2 2v1a3 3 0 0 1-3 3H3"/><line x1="16" y1="5" x2="20" y2="5"/>
+      <path d="M20 5h-2a2 2 0 0 0-2 2v1a3 3 0 0 0 3 3h1"/><line x1="12" y1="12" x2="12" y2="16"/>
+      <line x1="9" y1="20" x2="15" y2="20"/><line x1="10" y1="16" x2="14" y2="16"/>
+    </symbol>
+  </svg>
+  <div class="dash-layout">
+    <div class="dash-panes">
+  <!-- ============ 系统概况 ============ -->
+  <div class="tabpane active" id="pane-overview">
+    <!-- 仪表盘顶部告警横幅：默认隐藏；仅在关键服务离线时由 JS 填充并显示，避免全局弹窗 -->
+    <div class="alert-bar" id="dash-alert" style="display:none"></div>
+    <!-- 第一行三个：资源监控趋势（实时） / CPU 核心 / 网络流量 -->
+    <div class="grid g-3 g-top">
+      <div class="card">
+        <div class="section-title"><svg class="st-ico"><use href="#ic-trend" xlink:href="#ic-trend"/></svg> 资源监控趋势（实时）</div>
+        <div class="chart" id="c-trend"></div>
+      </div>
+      <div class="card"><div class="section-title"><svg class="st-ico"><use href="#ic-cpu" xlink:href="#ic-cpu"/></svg> CPU 核心</div><div class="chart" id="c-core"></div></div>
+      <div class="card"><div class="section-title"><svg class="st-ico"><use href="#ic-net" xlink:href="#ic-net"/></svg> 网络流量</div><div class="chart" id="c-net"></div></div>
+    </div>
+
+    <!-- 第二行两个：资源概览 / 应用磁盘占用 -->
+    <div class="grid g-2 g-bottom">
+      <div class="card">
+        <div class="section-title"><svg class="st-ico"><use href="#ic-overview" xlink:href="#ic-overview"/></svg> 资源概览</div>
+        <div class="res-grid">
+          <div class="res-cell"><div class="label">CPU 使用率</div><div class="value"><span id="m-cpu">--</span><small>%</small></div><div class="sub" id="m-cpu-sub">—</div></div>
+          <div class="res-cell"><div class="label">内存使用</div><div class="value"><span id="m-mem">--</span><small>/ <span id="m-mem-total">--</span> GB</small></div><div class="sub" id="m-mem-sub">—</div></div>
+          <div class="res-cell"><div class="label">磁盘使用</div><div class="value"><span id="m-disk">--</span><small>/ <span id="m-disk-total">--</span> GB</small></div><div class="sub" id="m-disk-sub">—</div></div>
+          <div class="res-cell"><div class="label">系统运行</div><div class="value res-uptime"><span id="m-uptime">--</span></div><div class="sub" id="m-uptime-sub">—</div></div>
+          <div class="res-cell"><div class="label">系统负载</div><div class="value res-load"><span id="m-load">--</span></div><div class="sub" id="m-load-sub">1/5/15 分钟</div></div>
+          <div class="res-cell"><div class="label">进程数</div><div class="value res-proc"><span id="m-proc">--</span></div><div class="sub" id="m-proc-sub">运行进程</div></div>
+        </div>
+      </div>
+      <div class="card"><div class="section-title"><svg class="st-ico"><use href="#ic-disk" xlink:href="#ic-disk"/></svg> 应用磁盘占用</div>
+        <div class="chart" id="app-disk-list" style="position:relative">正在读取应用磁盘占用…</div></div>
+    </div>
+
+    <!-- 系统基础信息 + 域名网络 + 服务端点 -->
+    <div class="grid g-3">
+      <div class="card">
+        <div class="section-title"><svg class="st-ico"><use href="#ic-info" xlink:href="#ic-info"/></svg> 系统基础信息</div>
+        <div class="info-grid">
+          <div class="info-label">主机名</div><div class="info-val" id="i-host">—</div>
+          <div class="info-label">系统</div><div class="info-val" id="i-os">—</div>
+          <div class="info-label">内核</div><div class="info-val" id="i-kernel">—</div>
+          <div class="info-label">CPU 型号</div><div class="info-val" id="i-cpu">—</div>
+          <div class="info-label">架构</div><div class="info-val" id="i-arch">—</div>
+          <div class="info-label">运行时长</div><div class="info-val" id="i-uptime">—</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title"><svg class="st-ico"><use href="#ic-domain" xlink:href="#ic-domain"/></svg> 域名 & 网络</div>
+        <div class="info-grid">
+          <div class="info-label">主域名</div><div class="info-val" id="n-domain">—</div>
+          <div class="info-label">IPv4</div><div class="info-val" id="n-ipv4">—</div>
+          <div class="info-label">IPv6</div><div class="info-val" id="n-ipv6">—</div>
+          <div class="info-label">公网 IP</div><div class="info-val" id="n-pub">—</div>
+          <div class="info-label">网络</div><div class="info-val" id="n-net">—</div>
+          <div class="info-label">默认网关</div><div class="info-val" id="n-gw">—</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title"><svg class="st-ico"><use href="#ic-link" xlink:href="#ic-link"/></svg> 服务端点</div>
+        <div class="info-grid">
+          <div class="info-label">面板</div><div class="info-val"><code>:8090</code></div>
+          <div class="info-label">留痕</div><div class="info-val"><code>:8091</code> <code>/memotrace/</code></div>
+          <div class="info-label">noVNC</div><div class="info-val"><code>:8060</code> <code>/vnc.html</code></div>
+          <div class="info-label">DDNS</div><div class="info-val"><code>:9876</code> <code>/ddns/</code></div>
+          <div class="info-label">蜜罐</div><div class="info-val"><code>:4433</code> <code>/web/</code></div>
+          <div class="info-label">OpenClaw</div><div class="info-val"><code>:18789</code> <code>/chat</code></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 通知配置（左） + 系统服务（右） -->
+    <div class="grid g-2">
+      <div class="card">
+        <div class="section-title">
+          <span><svg class="st-ico"><use href="#ic-bell" xlink:href="#ic-bell"/></svg> 通知配置</span>
+          <span style="margin-left:auto;font-size:.7rem;color:var(--muted);letter-spacing:0">
+            已启用 <b style="color:var(--ch-on-text)" id="nt-count">0</b> / 共 <span id="nt-total">0</span> 个渠道
+          </span>
+        </div>
+        <div class="ch-grid" id="notify-grid"><!-- JS 填充 --></div>
+      </div>
+      <div class="card">
+        <div class="section-title">
+          <span><svg class="st-ico"><use href="#ic-gear" xlink:href="#ic-gear"/></svg> 系统服务</span>
+          <span style="margin-left:auto;font-size:.7rem;color:var(--muted);letter-spacing:0">
+            运行 <b style="color:var(--ch-on-text)" id="sv-on">0</b> · 异常 <b style="color:#fa8c16" id="sv-warn">0</b> · 停止 <b style="color:#ff4d4f" id="sv-off">0</b>
+          </span>
+        </div>
+        <div class="grid g-auto-sm" id="svc-grid" style="margin-bottom:0"><!-- JS 填充 --></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 服务管理弹窗 -->
+  <div class="modal" id="svcModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="svcModalTitle">服务管理</h3>
+        <button class="modal-close" id="svcModalClose">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="svcModalSub" class="svc-sub"></div>
+        <div id="svcSummary" class="svc-summary"></div>
+        <div id="svcActions" class="svc-actions"></div>
+        <div id="svcDetailWrap" class="svc-log-wrap" style="display:none">
+          <div class="svc-log-title">运行日志</div>
+          <pre id="svcDetail" class="svc-detail-log"></pre>
+        </div>
+      </div>
+      <div class="modal-footer">
+      </div>
+    </div>
+  </div>
+
+  <!-- 通知配置弹窗（单个渠道详情） -->
+  <div class="modal" id="notifyCfgModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="notifyCfgTitle">通知渠道</h3>
+        <button class="modal-close" id="notifyCfgClose">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="notifyCfgDetail"><!-- JS 填充单渠道详情 --></div>
+      </div>
+      <div class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- 通知渠道测试弹窗 -->
+  <div class="modal" id="notifyTestModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="notifyTestTitle">通知测试</h3>
+        <button class="modal-close" id="notifyTestClose">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>测试内容</label>
+          <textarea id="notifyTestContent" class="form-input" style="min-height:90px;resize:vertical">这是一条来自微信管理面板的测试通知</textarea>
+        </div>
+        <div id="notifyTestResult" class="result-box"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="notifyTestClose2">关闭</button>
+        <button class="btn btn-primary" id="notifyTestSend">发送测试</button>
+      </div>
+    </div>
+  </div>
+
+  </div><!-- /dash-panes -->
+  </div><!-- /dash-layout -->
+
+  <div class="note">运维数据大屏 · 实时刷新（接入 /api/monitor、/api/status、/api/network_info、notify_channels.json、留痕统计接口）</div>
+</div>
+
+</section>

@@ -1,0 +1,236 @@
+<!-- ==================== 仪表盘（重新设计 v3） ==================== -->
+<section class="section" id="dashboard">
+<div class="dash-proto" id="dashProto">
+
+  <!-- 顶部告警横幅：仅关键服务离线时由 JS 显示 -->
+  <div class="alert-bar" id="alertBar" style="display:none">
+    <span class="dot"></span>
+    <span id="alertText">检测到关键服务异常</span>
+  </div>
+
+  <!-- R1：KPI 速览条（一眼掌握全局） -->
+  <div class="kpi-strip" id="kpiStrip">
+    <div class="kpi clickable" onclick="openDetail('services')" data-detail="services" data-kpi="wechat">
+      <div class="kpi-ico wechat">&#x1F4AC;</div>
+      <div class="kpi-body">
+        <div class="kpi-label">微信</div>
+        <div class="kpi-value" id="k-wechat">—</div>
+        <div class="kpi-sub" id="k-wechat-sub">检测中</div>
+      </div>
+      <span class="kpi-dot" id="k-wechat-dot"></span>
+    </div>
+    <div class="kpi clickable" onclick="openDetail('resource')" data-detail="resource" data-kpi="cpu">
+      <div class="kpi-ico cpu">&#x1F9E0;</div>
+      <div class="kpi-body">
+        <div class="kpi-label">CPU</div>
+        <div class="kpi-value" id="k-cpu">—</div>
+        <div class="kpi-sub" id="k-cpu-sub">使用率</div>
+      </div>
+      <canvas class="kpi-spark" id="k-cpu-spark" width="48" height="28"></canvas>
+    </div>
+    <div class="kpi" data-kpi="mem">
+      <div class="kpi-ico mem">&#x1F4BE;</div>
+      <div class="kpi-body">
+        <div class="kpi-label">内存</div>
+        <div class="kpi-value" id="k-mem">—</div>
+        <div class="kpi-sub" id="k-mem-sub">使用率</div>
+      </div>
+      <canvas class="kpi-spark" id="k-mem-spark" width="48" height="28"></canvas>
+    </div>
+    <div class="kpi clickable" onclick="openDetail('resource')" data-detail="resource" data-kpi="disk">
+      <div class="kpi-ico disk">&#x1F4BF;</div>
+      <div class="kpi-body">
+        <div class="kpi-label">磁盘</div>
+        <div class="kpi-value" id="k-disk">—</div>
+        <div class="kpi-sub" id="k-disk-sub">使用率</div>
+      </div>
+      <canvas class="kpi-spark" id="k-disk-spark" width="48" height="28"></canvas>
+    </div>
+    <div class="kpi clickable" onclick="openDetail('services')" data-detail="services" data-kpi="svc">
+      <div class="kpi-ico svc">&#x2699;</div>
+      <div class="kpi-body">
+        <div class="kpi-label">服务在线</div>
+        <div class="kpi-value" id="k-svc">—</div>
+        <div class="kpi-sub" id="k-svc-sub">加载中</div>
+      </div>
+    </div>
+    <div class="kpi clickable" onclick="openDetail('alerts')" data-detail="alerts" data-kpi="alert">
+      <div class="kpi-ico alert">&#x1F514;</div>
+      <div class="kpi-body">
+        <div class="kpi-label">近期告警</div>
+        <div class="kpi-value" id="k-alert">—</div>
+        <div class="kpi-sub" id="k-alert-sub">24 小时内</div>
+      </div>
+      <span class="kpi-dot" id="k-alert-dot"></span>
+    </div>
+  </div>
+
+  <!-- R2：实时图表卡 -->
+  <div class="grid g-top">
+    <div class="card clickable" onclick="openDetail('trend')" data-detail="trend">
+      <div class="card-hd"><span class="label">资源趋势</span><span class="card-tag">近 30 分钟</span></div>
+      <div class="chart" id="c-trend"></div>
+    </div>
+    <div class="card clickable" onclick="openDetail('resource')" data-detail="resource">
+      <div class="card-hd"><span class="label">CPU 使用率</span><span class="card-tag" id="cpuNow">—</span></div>
+      <div class="chart" id="c-core"></div>
+    </div>
+    <div class="card clickable" onclick="openDetail('net')" data-detail="net">
+      <div class="card-hd"><span class="label">网络流量</span><span class="card-tag" id="netNow">—</span></div>
+      <div class="chart" id="c-net"></div>
+    </div>
+  </div>
+
+  <!-- R3：系统资源概览 + 应用磁盘占用 -->
+  <div class="grid g-bottom">
+    <div class="card res-card clickable" onclick="openDetail('resource')" data-detail="resource">
+      <div class="card-hd"><span class="label">系统资源概览</span></div>
+      <div class="res-grid" id="resGrid">
+        <div class="res-cell" data-cell="cpu" title="CPU 详情" onclick="openResCell('cpu', event)"><div class="label">CPU</div><div class="value" id="r-cpu">—</div></div>
+        <div class="res-cell" data-cell="mem" title="内存详情" onclick="openResCell('mem', event)"><div class="label">内存</div><div class="value" id="r-mem">—</div></div>
+        <div class="res-cell" data-cell="disk" title="磁盘详情" onclick="openResCell('disk', event)"><div class="label">磁盘</div><div class="value" id="r-disk">—</div></div>
+        <div class="res-cell" data-cell="load" title="负载详情" onclick="openResCell('load', event)"><div class="label">负载 (1/5/15)</div><div class="value res-load" id="r-load">—</div></div>
+        <div class="res-cell" data-cell="uptime" title="运行时长详情" onclick="openResCell('uptime', event)"><div class="label">运行时长</div><div class="value res-uptime" id="r-uptime">—</div></div>
+        <div class="res-cell" data-cell="proc" title="进程详情（PID/CPU/内存）" onclick="openResCell('proc', event)"><div class="label">进程数</div><div class="value res-proc" id="r-proc">—</div></div>
+      </div>
+    </div>
+    <div class="card clickable" onclick="openDetail('diskapp')" data-detail="diskapp">
+      <div class="card-hd"><span class="label">应用磁盘占用</span><span class="card-tag" id="appDiskTotal">—</span></div>
+      <div class="app-disk-list" id="appDiskList">
+        <div class="chart-loading">加载中…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- R4：服务状态 + 告警时间线（新增） -->
+  <div class="grid g-bottom">
+    <div class="card clickable" onclick="openDetail('services')" data-detail="services">
+      <div class="card-hd"><span class="label">服务状态</span><span class="card-tag" id="svcCount">—</span></div>
+      <div class="svc-grid" id="svcGrid">
+        <div class="chart-loading">加载中…</div>
+      </div>
+    </div>
+    <div class="card clickable" onclick="openDetail('alerts')" data-detail="alerts">
+      <div class="card-hd"><span class="label">告警时间线</span><span class="card-tag" id="alertTimelineCount">—</span></div>
+      <div class="timeline" id="alertTimeline">
+        <div class="chart-loading">加载中…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- R5：系统基础信息 / 域名&网络 / 留痕总览·AI -->
+  <div class="grid g-3">
+    <div class="card clickable" onclick="openDetail('sysinfo')" data-detail="sysinfo">
+      <div class="card-hd"><span class="label">系统基础信息</span></div>
+      <div class="info-grid" id="sysInfo">
+        <div class="info-label">主机名</div><div class="info-val" id="i-host">—</div>
+        <div class="info-label">操作系统</div><div class="info-val" id="i-os">—</div>
+        <div class="info-label">内核版本</div><div class="info-val" id="i-kernel">—</div>
+        <div class="info-label">架构</div><div class="info-val" id="i-arch">—</div>
+        <div class="info-label">CPU 型号</div><div class="info-val" id="i-cpu">—</div>
+        <div class="info-label">运行时长</div><div class="info-val" id="i-uptime">—</div>
+      </div>
+    </div>
+    <div class="card clickable" onclick="openDetail('netinfo')" data-detail="netinfo">
+      <div class="card-hd"><span class="label">域名 &amp; 网络</span></div>
+      <div class="info-grid" id="netInfo">
+        <div class="info-label">访问域名</div><div class="info-val" id="n-domain">—</div>
+        <div class="info-label">默认网关</div><div class="info-val" id="n-gw">—</div>
+        <div class="info-label">内网 IP</div><div class="info-val" id="n-lan">—</div>
+        <div class="info-label">外网 IP</div><div class="info-val" id="n-wan">—</div>
+        <div class="info-label">SSL 证书</div><div class="info-val" id="n-ssl">—</div>
+      </div>
+    </div>
+    <div class="card clickable" id="aiCard" onclick="openDetail('memotrace')" data-detail="memotrace">
+      <div class="card-hd"><span class="label" id="aiCardTitle">留痕 &amp; AI</span><span class="card-tag" id="aiStatus">—</span></div>
+      <div class="mt-summary" id="mtSummary">
+        <div class="mt-stat"><div class="mt-num" id="mt-msg">—</div><div class="mt-cap">消息</div></div>
+        <div class="mt-stat"><div class="mt-num" id="mt-contact">—</div><div class="mt-cap">联系人</div></div>
+        <div class="mt-stat"><div class="mt-num" id="mt-group">—</div><div class="mt-cap">群聊</div></div>
+      </div>
+      <div class="mt-top5-title">活跃联系人 TOP5</div>
+      <div class="chart mt-top5" id="c-mt-top5"></div>
+      <div class="claw-row" id="clawRow" style="display:none">
+        <div class="claw-cell"><span class="clab">网关</span><span class="cval" id="c-gw">—</span></div>
+        <div class="claw-cell"><span class="clab">绑定</span><span class="cval" id="c-bound">—</span></div>
+        <div class="claw-cell"><span class="clab">模型</span><span class="cval" id="c-model">—</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- R6：通知渠道 + 备份状态（新增） -->
+  <div class="grid g-2">
+    <div class="card clickable" onclick="openDetail('channels')" data-detail="channels">
+      <div class="card-hd"><span class="label">通知渠道</span><span class="card-tag" id="chCount">—</span></div>
+      <div class="ch-grid" id="chGrid">
+        <div class="chart-loading">加载中…</div>
+      </div>
+    </div>
+    <div class="card clickable" onclick="openDetail('backup')" data-detail="backup">
+      <div class="card-hd"><span class="label">备份状态</span><span class="card-tag" id="backupTag">—</span></div>
+      <div class="backup-grid">
+        <div class="backup-row">
+          <div class="bk-head"><span class="bk-ico">&#x1F4E6;</span><span class="bk-name">配置备份</span><span class="bk-cnt" id="bk-cfg-cnt">—</span></div>
+          <div class="bk-line"><span class="bk-key">最近</span><span class="bk-val" id="bk-cfg-time">—</span></div>
+          <div class="bk-line"><span class="bk-key">大小</span><span class="bk-val" id="bk-cfg-size">—</span></div>
+        </div>
+        <div class="backup-row">
+          <div class="bk-head"><span class="bk-ico">&#x1F4AC;</span><span class="bk-name">聊天记录备份</span><span class="bk-cnt" id="bk-chat-cnt">—</span></div>
+          <div class="bk-line"><span class="bk-key">最近</span><span class="bk-val" id="bk-chat-time">—</span></div>
+          <div class="bk-line"><span class="bk-key">大小</span><span class="bk-val" id="bk-chat-size">—</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">资源 5s / 告警 30s / 备份 60s 自动刷新 · 点击任意卡片查看详情</div>
+
+  <!-- 详情抽屉（点击卡片弹出，不离开仪表盘；置于 .dash-proto 内以匹配 CSS 后代选择器） -->
+  <div class="detail-mask" id="detailMask" style="display:none">
+    <div class="detail-drawer" id="detailDrawer" role="dialog" aria-modal="true">
+      <div class="detail-hd">
+        <span class="detail-title" id="detailTitle">详情</span>
+        <button class="detail-close" id="detailClose" title="关闭 (Esc)">&times;</button>
+      </div>
+      <div class="detail-body" id="detailBody"></div>
+    </div>
+  </div>
+
+  <!-- 服务操作模态框（点击服务状态小卡片弹出：启动/停止/重启/详情） -->
+  <div class="svc-mask" id="svcMask" style="display:none">
+    <div class="svc-modal" role="dialog" aria-modal="true">
+      <div class="svc-hd">
+        <div class="svc-title-wrap">
+          <span class="svc-title" id="svcTitle">服务管理</span>
+          <span class="svc-state" id="svcState"></span>
+        </div>
+        <button class="detail-close" id="svcClose" title="关闭 (Esc)">&times;</button>
+      </div>
+      <div class="svc-actions">
+        <button class="svc-btn" data-act="start">启动</button>
+        <button class="svc-btn stop" data-act="stop">停止</button>
+        <button class="svc-btn restart" data-act="restart">重启</button>
+        <button class="svc-btn" data-act="detail">详情</button>
+      </div>
+      <pre class="svc-out" id="svcOut">点击上方按钮执行操作…</pre>
+    </div>
+  </div>
+
+  <!-- 通知渠道详情模态框（点击通知渠道小卡片弹出：脱敏配置 + 跳转配置页） -->
+  <div class="svc-mask" id="chanMask" style="display:none">
+    <div class="svc-modal" role="dialog" aria-modal="true">
+      <div class="svc-hd">
+        <div class="svc-title-wrap">
+          <span class="svc-title" id="chanTitle">通知渠道</span>
+          <span class="svc-state" id="chanState"></span>
+        </div>
+        <button class="detail-close" id="chanClose" title="关闭 (Esc)">&times;</button>
+      </div>
+      <div class="svc-actions">
+        <button class="svc-btn restart" id="chanGoto" title="前往 服务配置 → 通知 编辑该渠道">打开通知配置</button>
+      </div>
+      <div class="chan-body" id="chanBody">加载中…</div>
+    </div>
+  </div>
+</div>
+</section>

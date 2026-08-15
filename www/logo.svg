@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160" width="200" height="160">
+  <!--绿色大椭圆下的小尾巴-->
+  <polygon points="70,92 85,97 65,107"
+  style="fill:#84d845;"/>
+  <!--绿色大椭圆-->
+  <ellipse cx="100" cy="60" rx="50" ry="42" style="fill:#84d845;" />
+  <!--灰色小椭圆下的小尾巴-->
+  <polygon points="150,115 160,110 165,120"
+  style="fill:#f1f2f4;"/>
+  <!--灰色小椭圆-->
+  <ellipse cx="135" cy="85" rx="40" ry="32" style="fill:#f1f2f4;" />
+  <!--两只大眼睛-->
+  <ellipse cx="82" cy="45" rx="5" ry="5" style="fill:#136f1a;" />
+  <ellipse cx="115" cy="45" rx="5" ry="5" style="fill:#136f1a;" />
+  <!--两只小眼睛-->
+  <ellipse cx="120" cy="75" rx="4" ry="4" style="fill:#797d7e;" />
+  <ellipse cx="145" cy="75" rx="4" ry="4" style="fill:#797d7e;" />
+</svg>

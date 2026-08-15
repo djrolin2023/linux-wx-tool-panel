@@ -1,0 +1,32 @@
+{
+  "memotrace_decrypted": {
+    "name": "留痕解密完成通知",
+    "enabled": true,
+    "title": "{机器名}留痕解密完成",
+    "content": "留痕分析(MemoTrace)已完成解密导出。\n对象:{contact_name}\n消息:{msg_count}条 媒体:{media_count}个\n时间:{当前时间}",
+    "throttle_minutes": 0
+  },
+  "ddns_offline": {
+    "name": "DDNS服务异常",
+    "enabled": true,
+    "title": "{机器名}DDNS服务异常",
+    "content": "DDNS-GO 服务异常！\n时间:{当前时间}\n域名解析可能受影响。",
+    "throttle_minutes": 30
+  },
+  "memory_high": {
+    "name": "内存使用率过高",
+    "enabled": true,
+    "title": "{机器名}内存告警",
+    "content": "内存:{memory_percent}% 总量:{memory_total} 已用:{memory_used}\n时间:{当前时间}",
+    "throttle_minutes": 30,
+    "threshold": 90
+  },
+  "cpu_high": {
+    "name": "CPU使用率过高",
+    "enabled": true,
+    "title": "{机器名}CPU告警",
+    "content": "CPU:{cpu_percent}%\n时间:{当前时间}",
+    "throttle_minutes": 30,
+    "threshold": 90
+  }
+}

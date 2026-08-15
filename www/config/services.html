@@ -1,0 +1,54 @@
+<!-- ====== 服务配置（聚合页：左侧竖向菜单 + 右侧面板，仿 demo.html settings 风格） ====== -->
+<section class="content-section" id="section-services" style="display:none">
+  <style>
+    /* 服务配置聚合布局（仿 demo.html .settings-layout） */
+    .settings-layout{display:flex;gap:18px;align-items:flex-start;margin-top:4px;}
+    .settings-nav{display:flex;flex-direction:column;gap:5px;flex:0 0 148px;
+      background:var(--card-bg,#fff);border:1px solid var(--border,#e5e5e5);
+      border-radius:var(--radius,12px);padding:9px;
+      position:sticky;top:calc(var(--header-h,56px) + 12px);}
+    .settings-nav .nav-btn{display:flex;align-items:center;gap:9px;width:100%;
+      text-align:left;border:none;background:transparent;color:var(--text,#191919);
+      padding:9px 11px;border-radius:var(--radius-sm,8px);cursor:pointer;
+      font-size:.83rem;font-weight:600;transition:.16s;}
+    .settings-nav .nav-btn:hover{background:var(--primary-bg,#e8f9ef);color:var(--primary,#07C160);}
+    .settings-nav .nav-btn.active{background:var(--primary,#07C160);color:#fff;
+      box-shadow:0 4px 12px rgba(7,193,96,.28);}
+    .settings-nav .nav-btn .nb-ico{font-size:1.05rem;line-height:1;}
+    .settings-body{flex:1 1 auto;min-width:0;scroll-margin-top:calc(var(--header-h,56px) + 24px);}
+    .settings-body .panel{display:none;}
+    .settings-body .panel.active{display:block;animation:svcFade .22s ease;}
+    @keyframes svcFade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+    .settings-body .panel .svc-pane{display:block;}
+    @media (max-width:780px){
+      .settings-layout{flex-direction:column;}
+      .settings-nav{flex-direction:row;flex-wrap:wrap;flex-basis:auto;width:100%;position:static;}
+    }
+  </style>
+
+  <div class="settings-layout">
+    <nav class="settings-nav" id="svcNav">
+      <button type="button" class="nav-btn active" data-panel="basic"><span class="nb-ico">&#x2699;</span>基础配置</button>
+      <button type="button" class="nav-btn" data-panel="network"><span class="nb-ico">&#x1F310;</span>网络端口</button>
+      <button type="button" class="nav-btn" data-panel="domain"><span class="nb-ico">&#x1F517;</span>域名反代</button>
+      <button type="button" class="nav-btn" data-panel="ssl"><span class="nb-ico">&#x1F512;</span>SSL证书</button>
+      <button type="button" class="nav-btn" data-panel="notify"><span class="nb-ico">&#x1F514;</span>通知配置</button>
+      <button type="button" class="nav-btn" data-panel="ddns"><span class="nb-ico">&#x1F4E1;</span>DDNS</button>
+      <button type="button" class="nav-btn" data-panel="im"><span class="nb-ico">&#x2328;</span>输入法</button>
+    </nav>
+    <div class="settings-body">
+      <div class="panel active" id="panel-basic"><!-- INCLUDE:basic --></div>
+      <div class="panel" id="panel-network"><!-- INCLUDE:network --></div>
+      <div class="panel" id="panel-domain"><!-- INCLUDE:domain --></div>
+      <div class="panel" id="panel-ssl"><!-- INCLUDE:ssl --></div>
+      <div class="panel" id="panel-notify"><!-- INCLUDE:notify --></div>
+      <div class="panel" id="panel-ddns"><!-- INCLUDE:ddns --></div>
+      <div class="panel" id="panel-im">
+        <div class="card"><div class="card-header"><span class="icon">&#x2328;</span>输入法</div>
+          <div class="card-body" id="shurufaBox">
+            <div class="empty-state">点击刷新按钮查看输入法状态</div>
+          </div></div>
+      </div>
+    </div>
+  </div>
+</section>

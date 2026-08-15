@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#07C160">
+<title>Linux 微信运维管理面板</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>
+:root{
+  --green:#07C160;
+  --green-dark:#06AD56;
+  --green-light:#2DC100;
+  --green-bg:#e8f9ef;
+  --green-bg2:#d4f5e2;
+  --text:#191919;
+  --text-secondary:#576b95;
+  --text-muted:#999;
+  --white:#fff;
+  --card-bg:#fff;
+  --border:#e5e5e5;
+  --shadow:0 2px 16px rgba(0,0,0,.08);
+  --shadow-hover:0 6px 32px rgba(7,193,96,.18);
+  --radius:14px;
+  --radius-sm:10px;
+}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+html{font-size:16px;scroll-behavior:smooth}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  background:linear-gradient(180deg,#f5f7fa 0%,#e8edf2 100%);
+  color:var(--text);min-height:100vh;line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ── 顶部 ── */
+.hero{
+  background:linear-gradient(135deg,var(--green) 0%,#07b058 40%,#06a04f 100%);
+  padding:48px 24px 52px;text-align:center;position:relative;overflow:hidden;
+}
+.hero::after{
+  content:"";position:absolute;inset:0;
+  background:radial-gradient(ellipse at 30% 20%,rgba(255,255,255,.12) 0%,transparent 60%),
+             radial-gradient(ellipse at 70% 80%,rgba(255,255,255,.06) 0%,transparent 50%);
+}
+.hero-content{position:relative;z-index:1}
+.hero-logo{width:80px;height:auto;margin-bottom:14px;filter:drop-shadow(0 2px 8px rgba(0,0,0,.12))}
+.hero h1{font-size:2rem;font-weight:700;color:#fff;letter-spacing:2px;margin-bottom:6px}
+.hero .sub{font-size:.9rem;color:rgba(255,255,255,.8);font-weight:400}
+
+/* ── 容器 ── */
+.container{max-width:720px;margin:0 auto;padding:0 16px}
+
+/* ── 快捷入口 ── */
+.section-title{
+  font-size:.82rem;font-weight:600;color:var(--text-secondary);
+  text-align:center;margin:32px 0 14px;
+  text-transform:uppercase;letter-spacing:2px;
+}
+.cards{
+  display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:8px;
+}
+@media(min-width:500px){.cards{grid-template-columns:repeat(4,1fr)}}
+.card{
+  background:var(--card-bg);border-radius:var(--radius);
+  padding:26px 16px 22px;text-align:center;text-decoration:none;color:var(--text);
+  box-shadow:var(--shadow);transition:all .25s ease;
+  border:1.5px solid transparent;
+  display:flex;flex-direction:column;align-items:center;gap:12px;cursor:pointer;
+}
+.card:hover{
+  transform:translateY(-4px);
+  box-shadow:var(--shadow-hover);
+  border-color:var(--green-light);
+}
+.card-icon{
+  width:56px;height:56px;border-radius:var(--radius-sm);
+  display:flex;align-items:center;justify-content:center;font-size:1.6rem;
+}
+.card-title{font-size:.95rem;font-weight:600;color:var(--text)}
+.card-desc{font-size:.75rem;color:var(--text-muted);line-height:1.4}
+
+.c-vnc    .card-icon{background:linear-gradient(135deg,#e8f9ef,#d4f5e2);color:var(--green-dark)}
+.c-config .card-icon{background:linear-gradient(135deg,#fff3e0,#ffe0b2);color:#f57c00}
+.c-ddns   .card-icon{background:linear-gradient(135deg,#e3f2fd,#bbdefb);color:#1976d2}
+.c-ssl    .card-icon{background:linear-gradient(135deg,#fce4ec,#f8bbd0);color:#c62828}
+
+/* ── Footer ── */
+.footer{
+  text-align:center;padding:32px 16px 40px;
+  color:var(--text-muted);font-size:.75rem;
+}
+.footer a{color:var(--green);text-decoration:none}
+.footer a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+
+<!-- ═══ 头部 ═══ -->
+<div class="hero">
+  <div class="hero-content">
+    <img class="hero-logo" src="/logo.svg" alt="WeChat Logo" width="80" height="auto">
+    <h1>Linux 微信运维管理面板</h1>
+    <p class="sub">乾明工作室 · 一站式运维管理</p>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- ═══ 快捷入口 ═══ -->
+  <div class="section-title">快捷入口</div>
+  <div class="cards">
+    <a class="card c-vnc" href="/vnc.html" target="_blank" rel="noopener">
+      <div class="card-icon">🖥️</div>
+      <div class="card-title">远程桌面</div>
+      <div class="card-desc">noVNC 浏览器远程</div>
+    </a>
+    <a class="card c-config" href="/login" target="_blank" rel="noopener">
+      <div class="card-icon">⚙️</div>
+      <div class="card-title">配置中心</div>
+      <div class="card-desc">系统设置管理</div>
+    </a>
+    <a class="card c-ddns" href="/ddns/" target="_blank" rel="noopener">
+      <div class="card-icon">🌐</div>
+      <div class="card-title">DDNS 管理</div>
+      <div class="card-desc">动态域名解析</div>
+    </a>
+    <a class="card c-ssl" href="/login" target="_blank" rel="noopener">
+      <div class="card-icon">🔒</div>
+      <div class="card-title">SSL 证书</div>
+      <div class="card-desc">HTTPS 证书管理</div>
+    </a>
+  </div>
+
+  <!-- ═══ 服务运行状态 ═══ -->
+  <div class="section-title">服务运行状态</div>
+  <div class="status-grid" id="statusGrid">
+    <div class="status-placeholder">加载中...</div>
+  </div>
+
+</div>
+
+<div class="footer">
+  <p>&copy; 乾明工作室 &nbsp;·&nbsp; <a href="https://github.com/djrolin2023/linux-wx-panel" target="_blank" rel="noopener">GitHub 开源项目</a></p>
+</div>
+
+<script>
+/* ═══ 服务状态加载 ═══ */
+(function(){
+var grid = document.getElementById('statusGrid');
+function dot(cls){ return '<span class="s-dot '+cls+'"></span>'; }
+function statusIcon(running){ return running ? '✅' : '❌'; }
+function renderStatus(services){
+  var names = ['memotrace','vnc','novnc','api','heart','openclaw','caddy','ddns','wechat_proc','vnc_port'];
+  var html = '';
+  for(var i=0; i<names.length; i++){
+    var k = names[i];
+    var s = services[k];
+    if(!s) continue;
+    var cls = s.running ? 'online' : 'offline';
+    var detail = s.detail || '';
+    // MemoTrace 特殊状态标签
+    var badges = '';
+    if(k === 'memotrace' && s.running){
+      if(s.mt_mode) badges += '<span class="s-badge s-badge-mode">'+s.mt_mode+'</span>';
+      if(s.mt_msg_count) badges += '<span class="s-badge s-badge-msg">'+s.mt_msg_count+'条消息</span>';
+      if(s.mt_decrypted) badges += '<span class="s-badge s-badge-key">已解密</span>';
+      else if(s.mt_key_count > 0) badges += '<span class="s-badge s-badge-warn">'+s.mt_key_count+'密钥</span>';
+    }
+    if(k === 'wechat_proc' && s.running){
+      badges += '<span class="s-badge s-badge-mode">运行中</span>';
+    }
+    // OpenClaw 特殊状态标签
+    if(k === 'openclaw' && s.installed){
+      if(s.model) badges += '<span class="s-badge s-badge-mode">'+s.model+'</span>';
+      if(s.wechat_bound) badges += '<span class="s-badge s-badge-key">已绑定</span>';
+      else badges += '<span class="s-badge s-badge-warn">未绑定</span>';
+    }
+    html += '<div class="s-card s-card-'+cls+'">'+
+      '<div class="s-card-left">'+dot(cls)+'<div class="s-card-info"><strong>'+s.name+'</strong><small>'+detail+'</small></div></div>'+
+      '<div class="s-card-right">'+statusIcon(s.running)+badges+'</div>'+
+    '</div>';
+  }
+  grid.innerHTML = html || '<div class="status-placeholder">无服务数据</div>';
+}
+
+// 自动刷新
+function poll(){
+  fetch('/api/public_status').then(function(r){return r.json()}).then(function(d){
+    localStorage.setItem('_svc_cache', JSON.stringify({t:Date.now(),d:d}));
+    renderStatus(d);
+  }).catch(function(){
+    // 使用缓存
+    try{
+      var c = JSON.parse(localStorage.getItem('_svc_cache'));
+      if(c && c.d) renderStatus(c.d);
+    }catch(e){}
+  });
+  setTimeout(poll, 15000);
+}
+
+// 先用缓存快速渲染
+try{
+  var c = JSON.parse(localStorage.getItem('_svc_cache'));
+  if(c && c.d && Date.now() - c.t < 60000) renderStatus(c.d);
+}catch(e){}
+poll();
+})();
+</script>
+
+<style>
+.status-grid{display:flex;flex-direction:column;gap:8px;max-width:640px;margin:0 auto 12px}
+.status-placeholder{text-align:center;color:var(--text-muted);font-size:.82rem;padding:20px}
+.s-card{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;
+  background:var(--card-bg);border-radius:var(--radius-sm);
+  box-shadow:0 1px 4px rgba(0,0,0,.04);border-left:3px solid transparent;
+  transition:all .2s ease}
+.s-card-online{border-left-color:var(--green)}
+.s-card-offline{border-left-color:#ff4d4f}
+.s-card-left{display:flex;align-items:center;gap:10px}
+.s-card-info{display:flex;flex-direction:column;gap:2px}
+.s-card-info strong{font-size:.84rem;color:var(--text)}
+.s-card-info small{font-size:.68rem;color:var(--text-muted)}
+.s-card-right{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:.78rem}
+.s-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.s-dot.online{background:var(--green);box-shadow:0 0 6px rgba(7,193,96,.4)}
+.s-dot.offline{background:#ff4d4f;box-shadow:0 0 6px rgba(255,77,79,.3)}
+.s-badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:.62rem;font-weight:600}
+.s-badge-mode{background:#e6f7ff;color:#1890ff;border:1px solid #91d5ff}
+.s-badge-msg{background:#f6ffed;color:#52c41a;border:1px solid #b7eb8f}
+.s-badge-key{background:#f6ffed;color:#52c41a;border:1px solid #95de64}
+.s-badge-warn{background:#fffbe6;color:#fa8c16;border:1px solid #ffe58f}
+</style>
+
+</body>
+</html>

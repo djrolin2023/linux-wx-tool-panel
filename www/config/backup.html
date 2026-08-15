@@ -1,0 +1,42 @@
+<!-- ====== 备份管理 ====== -->
+<section class="content-section" id="section-backup" style="display:none">
+  <!-- 微信聊天记录备份 -->
+  <div class="card"><div class="card-header"><span class="icon">&#x1F4E6;</span>微信聊天记录备份</div>
+  <div class="card-body">
+    <div class="help-text" style="margin-bottom:14px">备份 /wechat/files/ 下所有微信聊天数据文件(.dat)，保存为 zip 压缩包。支持导入导出。</div>
+    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="btn btn-primary" onclick="wechatBackupCreate()">备份聊天记录</button>
+      <button type="button" class="btn btn-default" onclick="document.getElementById('wechatBackupImportInput').click()">导入记录恢复</button>
+      <input type="file" id="wechatBackupImportInput" accept=".zip" style="display:none" onchange="wechatBackupImport(this)">
+      <span style="font-size:.75rem;color:var(--text-muted);margin-left:4px">备份文件格式 .zip，可直接下载/导入</span>
+    </div>
+    <div id="wechatBackupList" style="font-size:.82rem;margin-bottom:0"><div class="empty-state">加载中...</div></div>
+  </div></div>
+
+  <!-- 配置备份 -->
+  <div class="card"><div class="card-header"><span class="icon">&#x2699;</span>配置备份管理</div>
+  <div class="card-body">
+    <div class="help-text" style="margin-bottom:14px">备份包含：基础配置(env.sh)、域名反代(proxy.json)、Caddy 反代配置、通知模板、通知渠道(含API Key/Token)、面板密码、SSL证书、DDNS配置、微信图片解密密钥、OpenClaw AI配置(含API Key)。AES 加密 .bin 格式，需密码才能创建或恢复。</div>
+
+    <!-- 现有设置总览 -->
+    <div class="backup-current-config" id="backupCurrentConfig" style="background:var(--tpl-editor-bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;margin-bottom:14px">
+      <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer" onclick="var c=document.getElementById('backupCurrentDetail');c.style.display=c.style.display==='none'?'block':'none'">
+        <span style="font-weight:600;font-size:.85rem;color:var(--text)">📋 当前配置概览</span>
+        <span style="font-size:.7rem;color:var(--text-muted)">点击展开/收起</span>
+      </div>
+      <div id="backupCurrentDetail" style="margin-top:10px;display:none">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px" id="backupConfigGrid">
+          <div class="empty-state">加载中...</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="btn btn-primary" onclick="backupCreate(this)">创建新备份</button>
+      <button type="button" class="btn btn-default" onclick="document.getElementById('backupImportInput').click()">导入备份恢复</button>
+      <input type="file" id="backupImportInput" accept=".bin" style="display:none" onchange="backupImport(this)">
+      <span style="font-size:.75rem;color:var(--text-muted);margin-left:4px">需要密码才能创建或恢复</span>
+    </div>
+    <div id="backupList" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
+  </div></div>
+</section>

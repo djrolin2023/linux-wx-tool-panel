@@ -1,0 +1,163 @@
+<!-- ====== OpenClaw 小龙虾 ====== -->
+<section class="content-section" id="section-openclaw" style="display:none">
+
+  <!-- 状态概览卡片 -->
+  <div class="card" style="margin-bottom:10px">
+    <div class="card-header"><span class="icon">&#x1F990;</span>OpenClaw 小龙虾 运行状态</div>
+    <div class="card-body" id="openclawStatusCard">
+      <div class="empty-state">加载中...</div>
+    </div>
+  </div>
+
+  <!-- 快捷操作栏 -->
+  <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap" id="openclawActions">
+    <button type="button" class="btn btn-sm btn-primary" onclick="openclawGateway('start')">&#x25B6; 启动</button>
+    <button type="button" class="btn btn-sm btn-danger" onclick="openclawGateway('stop')">&#x25A0; 停止</button>
+    <button type="button" class="btn btn-sm btn-default" onclick="openclawGateway('restart')">&#x21BB; 重启</button>
+    <button type="button" class="btn btn-sm btn-default" onclick="loadOpenclawStatus()">&#x1F504; 刷新</button>
+    <button type="button" class="btn btn-sm btn-default" id="openclawDashboardBtn" disabled onclick="window.open('/chat?session=main','_blank')">管理面板</button>
+  </div>
+
+  <!-- 模型/AI 配置卡片 -->
+  <div class="card" style="margin-bottom:10px">
+    <div class="card-header"><span class="icon">&#x1F9E0;</span>AI 模型配置</div>
+    <div class="card-body">
+      <div style="display:flex;gap:8px" id="modelConfigRow">
+        <div style="flex:1;max-width:200px">
+          <label class="form-label">服务商</label>
+          <select id="openclawProvider" class="form-input" onchange="onProviderChange()">
+            <option value="">-- 选择服务商 --</option>
+            <option value="deepseek">DeepSeek (推荐·便宜)</option>
+            <option value="dashscope">通义千问 (阿里云)</option>
+            <option value="openai">OpenAI</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="openrouter-free">🆓 OpenRouter 免费模型</option>
+            <option value="siliconflow">硅基流动 (SiliconFlow)</option>
+            <option value="siliconflow-free">🆓 硅基流动免费模型</option>
+          </select>
+        </div>
+        <div style="flex:1;max-width:200px">
+          <label class="form-label">模型 ID</label>
+          <input type="text" id="openclawModelId" class="form-input" placeholder="模型 ID" autocomplete="off">
+          <select id="openclawModelIdSelect" class="form-input" style="display:none"></select>
+          <datalist id="freeModelList_datalist"></datalist>
+        </div>
+        <div style="flex:2">
+          <label class="form-label">API Key</label>
+          <div style="display:flex;gap:6px">
+            <input type="password" id="openclawApiKey" class="form-input" placeholder="sk-..." style="flex:1">
+            <button type="button" class="btn btn-sm btn-default" onclick="toggleApiKeyVisibility()" style="white-space:nowrap">&#x1F441;</button>
+          </div>
+        </div>
+        <div style="display:flex;align-items:flex-end;padding-bottom:1px">
+          <button type="button" class="btn btn-sm btn-primary" onclick="saveModelConfig()">&#x2705; 保存并生效</button>
+        </div>
+      </div>
+      <!-- 获取 API Key 指引 -->
+      <div id="providerHelp" style="margin-top:8px;font-size:.76rem;display:none">
+        <div style="background:var(--provider-help-bg);border:1px solid var(--provider-help-border);border-radius:6px;padding:10px">
+          <strong>📖 如何获取 API Key：</strong>
+          <div id="providerHelpContent" style="margin-top:4px;color:var(--text-muted)"></div>
+        </div>
+      </div>
+      <div id="modelConfigStatus" style="margin-top:6px;font-size:.78rem"></div>
+      <!-- 已配置的模型信息 -->
+      <div id="currentModelInfo" style="margin-top:8px;font-size:.78rem;color:var(--text-muted);display:none"></div>
+    </div>
+  </div>
+
+  <!-- 免费模型卡片 -->
+  <div class="card" style="margin-bottom:10px">
+    <div class="card-header"><span class="icon">&#x1F381;</span>免费 AI 模型（无需付费）</div>
+    <div class="card-body" id="freeModelCard">
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-sm btn-default" onclick="loadFreeModels()">&#x1F504; 刷新</button>
+        <button type="button" class="btn btn-sm btn-default" onclick="syncFreeModels()">&#x1F310; 从 OpenRouter 同步</button>
+        <button type="button" class="btn btn-sm btn-default" onclick="toggleAddFreeModel()">&#x2795; 添加模型</button>
+      </div>
+      <!-- 添加模型内联表单（默认隐藏）-->
+      <div id="addFreeModelForm" style="display:none;border:1px solid var(--border);border-radius:6px;padding:10px;margin-bottom:8px;background:var(--bg-light)">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div style="flex:1;min-width:160px">
+            <label style="font-size:.72rem;color:var(--text-muted);display:block;margin-bottom:3px">服务商</label>
+            <input type="text" id="fmProvider" class="form-input" placeholder="openrouter-free" list="fmProviderList" style="width:100%;font-size:.78rem">
+            <datalist id="fmProviderList"></datalist>
+          </div>
+          <div style="flex:1;min-width:160px">
+            <label style="font-size:.72rem;color:var(--text-muted);display:block;margin-bottom:3px">模型 ID</label>
+            <input type="text" id="fmModelId" class="form-input" placeholder="tencent/hy3:free" style="width:100%;font-size:.78rem">
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+          <div style="flex:1;min-width:140px">
+            <label style="font-size:.72rem;color:var(--text-muted);display:block;margin-bottom:3px">显示名</label>
+            <input type="text" id="fmName" class="form-input" placeholder="腾讯 Hy3 (免费)" style="width:100%;font-size:.78rem">
+          </div>
+          <div style="flex:1;min-width:140px">
+            <label style="font-size:.72rem;color:var(--text-muted);display:block;margin-bottom:3px">备注</label>
+            <input type="text" id="fmNote" class="form-input" placeholder="免费" style="width:100%;font-size:.78rem">
+          </div>
+        </div>
+        <div style="margin-top:8px;display:flex;gap:6px">
+          <button type="button" class="btn btn-sm btn-primary" onclick="submitAddFreeModel()">&#x2705; 保存</button>
+          <button type="button" class="btn btn-sm btn-default" onclick="toggleAddFreeModel()">取消</button>
+        </div>
+      </div>
+      <div id="freeModelList" style="font-size:.78rem">
+        <div class="empty-state">点击刷新获取免费模型列表</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 微信绑定卡片 -->
+  <div class="card" style="margin-bottom:10px">
+    <div class="card-header"><span class="icon">&#x1F4F1;</span>微信 ClawBot 绑定</div>
+    <div class="card-body" id="wechatBindCard">
+      <div class="empty-state">加载中...</div>
+    </div>
+  </div>
+
+  <!-- QQ 机器人集成卡片 -->
+  <div class="card" style="margin-bottom:10px">
+    <div class="card-header"><span class="icon">&#x1F47E;</span>QQ 机器人集成</div>
+    <div class="card-body" id="qqbotCard">
+      <div class="empty-state">加载中...</div>
+    </div>
+  </div>
+
+  <!-- 系统信息卡片 -->
+  <div class="card">
+    <div class="card-header"><span class="icon">&#x2139;</span>系统信息 &amp; 日志</div>
+    <div class="card-body">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+        <button type="button" class="btn btn-sm btn-default" onclick="loadOpenclawLogs()">&#x1F4C4; 查看日志</button>
+        <button type="button" class="btn btn-sm btn-default" onclick="loadOpenclawDeps()">&#x1F50D; 依赖检查</button>
+        <button type="button" class="btn btn-sm btn-danger" onclick="resetOpenclawConfig()" style="margin-left:auto">&#x26A0; 重置配置</button>
+      </div>
+      <div id="openclawLogArea" style="display:none;background:#1a1a2e;color:#0f0;padding:10px;border-radius:6px;font-family:monospace;font-size:.72rem;max-height:300px;overflow-y:auto;white-space:pre-wrap;word-break:break-all"></div>
+    </div>
+  </div>
+
+</section>
+
+<!-- OpenRouter Key 填写模态框（跟随主题） -->
+<div class="modal-overlay" id="keyModal" onclick="if(event.target===this)closeKeyModal()">
+<div class="modal-box" style="max-width:520px;width:90%" onclick="event.stopPropagation()">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+    <h4 style="margin:0;color:var(--text)" id="keyModalTitle">填写 OpenRouter API Key</h4>
+    <button class="btn btn-sm btn-default" onclick="closeKeyModal()" style="flex-shrink:0">&#10005;</button>
+  </div>
+  <div style="font-size:.8rem;color:var(--text);margin-bottom:12px;line-height:1.7" id="keyModalDesc"></div>
+  <div style="margin-bottom:10px">
+    <label class="form-label" style="color:var(--text);font-weight:600">API Key</label>
+    <div style="display:flex;gap:6px">
+      <input type="password" id="keyModalInput" class="form-input" placeholder="sk-or-...（留空则复用已保存的 Key）" style="flex:1;color:var(--text);background:var(--placeholder-bg, var(--card-bg))" autocomplete="off">
+      <button type="button" class="btn btn-sm btn-default" onclick="toggleKeyModalVisibility()" style="white-space:nowrap">&#x1F441;</button>
+    </div>
+  </div>
+  <div id="keyModalStatus" style="font-size:.78rem;margin-bottom:8px;color:var(--text)"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button type="button" class="btn btn-sm btn-default" onclick="closeKeyModal()">取消</button>
+    <button type="button" class="btn btn-sm btn-primary" id="keyModalSaveBtn" onclick="submitKeyModal()">&#x2705; 保存并配置</button>
+  </div>
+</div></div>

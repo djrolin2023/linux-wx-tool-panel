@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#07C160">
+<title>Linux 微信运维管理面板</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/admin.css">
+<link rel="stylesheet" href="/css/dashboard_proto.css?v=20260814a">
+</head>
+<body>
+
+<!-- ==================== 侧边栏 ==================== -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-header">
+    <img class="logo" src="/logo.svg" alt="Logo" width="30" height="auto">
+    <div class="title">Linux 微信运维管理<small>V 26.08.11</small></div>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-section"><div class="sec-title">系统监控</div></div>
+    <div class="nav-item active" data-section="dashboard">
+      <span class="nav-icon">&#x1F4CA;</span>仪表盘
+      <span class="nav-badge" id="dashBadge" style="display:none">●</span>
+    </div>
+
+    <div class="nav-section"><div class="sec-title">服务配置</div></div>
+    <div class="nav-item" data-section="services">
+      <span class="nav-icon">&#x2699;</span>服务配置
+    </div>
+
+    <div class="nav-section"><div class="sec-title">AI 智能体</div></div>
+    <div class="nav-item" data-section="openclaw">
+      <span class="nav-icon">&#x1F990;</span>小龙虾
+    </div>
+
+    <div class="nav-section"><div class="sec-title">运维工具</div></div>
+    <div class="nav-item" data-section="tools">
+      <span class="nav-icon">&#x1F6E0;</span>诊断工具
+    </div>
+    <div class="nav-item" id="navMemotrace" data-section="memotrace">
+      <span class="nav-icon">&#x1F4AC;</span>留痕
+    </div>
+    <div class="nav-item" data-section="legal">
+      <span class="nav-icon">&#x2696;</span>维权助手
+    </div>
+
+    <div class="nav-section"><div class="sec-title">系统管理</div></div>
+    <div class="nav-item" data-section="backup">
+      <span class="nav-icon">&#x1F4BE;</span>备份管理
+    </div>
+
+    <div class="nav-section"><div class="sec-title">关于</div></div>
+    <div class="nav-item" data-section="about">
+      <span class="nav-icon">&#x2139;</span>关于系统
+    </div>
+  </nav>
+  <div class="sidebar-footer">
+    <span class="host-info" id="hostnameDisplay" title="主机信息">--</span>
+    <a class="btn-logout" href="/logout">退出</a>
+  </div>
+</aside>
+
+<!-- ==================== 移动端侧边栏遮罩 ==================== -->
+<div class="modal-overlay" id="sidebarOverlay" style="background:rgba(0,0,0,.3);z-index:99"></div>
+
+<!-- ==================== 主区域 ==================== -->
+<div class="main-wrap">
+  <!-- 顶栏 -->
+  <header class="main-header">
+    <div style="display:flex;align-items:center;gap:10px">
+      <button class="mobile-menu-btn" id="mobileMenuBtn" title="菜单">&#9776;</button>
+      <div class="breadcrumb"><span id="breadcrumbTitle">仪表盘</span></div>
+    </div>
+    <div class="header-actions">
+      <div class="theme-picker" title="切换主题">
+        <button class="theme-btn" data-theme="dark" onclick="setTheme('dark')" id="themeDark" title="深色模式">&#x1F31C;</button>
+        <button class="theme-btn" data-theme="light" onclick="setTheme('light')" id="themeLight" title="浅色模式">&#x1F506;</button>
+        <button class="theme-btn" data-theme="auto" onclick="setTheme('auto')" id="themeAuto" title="跟随系统">&#x1F4BB;</button>
+      </div>
+      <button class="header-btn" id="clearCacheBtn" onclick="clearPanelCache()" title="清除浏览器缓存并强制刷新">&#x1F9F9; 清除缓存</button>
+      <span class="time-display" id="timeDisplay">--</span>
+      <a href="/vnc.html" target="_blank">远程桌面</a>
+      <a href="/logout">退出登录</a>
+    </div>
+  </header>
+
+  <!-- 内容区 -->
+  <main class="main-content">
+    <form id="configForm" onsubmit="return false">
+
+<!-- INCLUDE:dashboard -->
+<!-- INCLUDE:overview -->
+<!-- INCLUDE:services -->
+<!-- INCLUDE:tools -->
+<!-- INCLUDE:memotrace -->
+<!-- INCLUDE:openclaw -->
+<!-- INCLUDE:backup -->
+<!-- INCLUDE:about -->
+<!-- INCLUDE:legal -->
+
+    </form>
+
+  </main>
+</div>
+
+<!-- ==================== 弹窗 ==================== -->
+
+<!-- 快捷诊断弹窗 -->
+<div class="modal-overlay" id="cmdModal" onclick="if(event.target===this)closeCmdModal()">
+<div class="modal-box" style="max-width:720px;width:90%" onclick="event.stopPropagation()">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+    <h4 style="margin:0" id="cmdModalTitle">输出</h4>
+    <div style="display:flex;gap:6px">
+      <button class="btn btn-sm btn-default" onclick="quickCmd(lastCmd||'firewall')">刷新</button>
+      <button class="btn btn-sm btn-default" onclick="clearCmd()">清空</button>
+      <button class="btn btn-sm btn-default" onclick="closeCmdModal()">关闭</button>
+    </div>
+  </div>
+  <div style="background:#1a1a2e;color:#0f0;padding:12px;border-radius:8px;font-family:monospace;font-size:.75rem;max-height:500px;overflow-y:auto">
+    <div id="cmdOutputContent" style="white-space:pre-wrap;word-break:break-all;margin:0"></div>
+  </div>
+</div></div>
+
+<!-- 服务管理弹窗 -->
+<div class="modal-overlay svc-modal" id="svcModal" onclick="if(event.target===this)closeSvcModal()">
+<div class="modal-box" onclick="event.stopPropagation()">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
+    <div>
+      <div class="svc-title" id="svcModalTitle">--</div>
+      <div class="svc-sub" id="svcModalSub">--</div>
+    </div>
+    <button class="btn btn-sm btn-default" onclick="closeSvcModal()" style="flex-shrink:0">&#10005;</button>
+  </div>
+  <div id="svcActions"></div>
+  <div class="svc-detail-wrap" id="svcDetailWrap">
+    <div class="svc-detail-box" id="svcDetail"></div>
+  </div>
+</div></div>
+
+<!-- 输入法安装选择弹窗 -->
+<div class="modal-overlay" id="shurufaModal" onclick="if(event.target===this)this.classList.remove('show')">
+<div class="modal-box" onclick="event.stopPropagation()">
+  <h4>选择要安装的输入法</h4>
+  <button class="modal-opt" onclick="startInstall('shurufa_install','fcitx5')"><strong>fcitx5 拼音</strong><small>推荐 · 开源轻量 · Google拼音引擎 · 支持模糊音</small></button>
+  <button class="modal-opt" onclick="startInstall('shurufa_install_sogou','搜狗拼音')"><strong>搜狗拼音</strong><small>词库丰富 · 智能联想 · 需下载安装包</small></button>
+  <button class="modal-cancel" onclick="document.getElementById('shurufaModal').classList.remove('show')">取消</button>
+</div></div>
+
+
+<!-- ==================== 脚本 ==================== -->
+<script src="/js/echarts.min.js" defer></script>
+<script src="/js/chart.umd.min.js" defer></script>
+<script src="/js/admin.js?v=20260811" defer></script>
+<script src="/js/services.js?v=20260807" defer></script>
+<script src="/js/dashboard.js?v=20260815i" defer></script>
+<script src="/js/network.js?v=20260811" defer></script>
+<script src="/js/domain.js?v=20260811" defer></script>
+<script src="/js/ssl.js?v=20260811" defer></script>
+<script src="/js/notify.js?v=20260807" defer></script>
+<script src="/js/ddns.js?v=20260812" defer></script>
+<script src="/js/tools.js?v=20260811" defer></script>
+<script src="/js/backup.js?v=20260807" defer></script>
+<script src="/js/memotrace.js?v=20260809" defer></script>
+<script src="/js/openclaw.js?v=20260815" defer></script>
+<script src="/js/overview.js?v=20260807" defer></script>
+<script src="/js/legal.js?v=20260816" defer></script>
+
+</body>
+</html>
