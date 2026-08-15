@@ -15,7 +15,7 @@ image_aes_key.txt
 # 备份 / 证书 / 运行态配置
 /backup/
 /ssl/
-/config/env.sh
+config/env.sh
 .panel_passwd
 
 # 通知 / DDNS / OpenClaw 配置（含 token / API key / 登录态）
@@ -34,6 +34,11 @@ __pycache__/
 
 # 嵌套 git 仓库（避免 git add 失败）
 **/.git/
+
+# 超大二进制（超 GitHub 100MB 上限，部署时另行提供）
+/package/*.deb
+/program/wechat/wechat
+/program/wechat/RadiumWMPF/runtime/WeChatAppEx
 
 # ===== 通用忽略 =====
 .DS_Store
