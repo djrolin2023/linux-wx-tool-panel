@@ -14,6 +14,15 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/djrolin2023/linux-wx-tool-panel" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.shields.io/badge/GitHub-linux--wx--tool--panel-07C160?logo=github&style=flat-square" alt="GitHub">
+  </a>
+  <a href="https://wanglin.gd.cn" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.shields.io/badge/官网-wanglin.gd.cn-07C160?style=flat-square" alt="官网">
+  </a>
+</p>
+
+<p align="center">
   <a href="#功能总览">功能总览</a> •
   <a href="#核心特性">核心特性</a> •
   <a href="#系统架构">系统架构</a> •
