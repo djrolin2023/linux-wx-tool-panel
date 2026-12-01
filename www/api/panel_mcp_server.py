@@ -144,16 +144,23 @@ def _switch_model(model):
 
 
 def _search_chat(keyword, limit=20):
-    """调用 memotrace 搜索接口按关键词定位聊天记录。"""
-    from urllib.parse import quote
-    url = 'http://127.0.0.1:8091/api/search_messages?keyword=%s' % quote(keyword)
-    data = _http_json(url, timeout=30)
+    """调用 memotrace 搜索接口按关键词定位聊天记录（POST，与面板前端一致）。"""
+    import urllib.request
+    url = 'http://127.0.0.1:8091/api/search_messages'
+    payload = json.dumps({'keywords': [keyword], 'wxids': [], 'num': limit, 'max_len': 500}).encode('utf-8')
+    req = urllib.request.Request(url, data=payload, headers={'Content-Type': 'application/json'}, method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode('utf-8', 'replace'))
+    except Exception as e:
+        return {'count': 0, 'messages': [], 'error': str(e)}
     if isinstance(data, list):
-        return {'count': len(data), 'messages': data[:limit]}
-    if isinstance(data, dict):
-        rows = data.get('results') or data.get('messages') or data.get('data') or []
-        return {'count': len(rows), 'messages': rows[:limit]}
-    return {'count': 0, 'messages': [], 'raw': str(data)[:200]}
+        rows = data
+    elif isinstance(data, dict):
+        rows = data.get('dialogs') or data.get('results') or data.get('messages') or data.get('data') or []
+    else:
+        rows = []
+    return {'count': len(rows), 'messages': rows[:limit]}
 
 
 TOOLS = [
