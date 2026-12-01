@@ -1228,7 +1228,8 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 kws = [k.strip() for k in re.split(r'[,，\s]+', kws) if k.strip()]
             province = post_data.get('province', '').strip() or None
             city = post_data.get('city', '').strip() or None
-            return self.send_json(legal_law_match.match(kws, province, city))
+            town = post_data.get('town', '').strip() or None
+            return self.send_json(legal_law_match.match(kws, province, city, town))
 
         # /api/legal_evidence_list —— 列出已上传的书面证据
         if endpoint == 'legal_evidence_list':
