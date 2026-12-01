@@ -423,7 +423,7 @@ function legalRenderLawMatch(kws, prov, city){
   box.innerHTML = '<h4>⚖ 关键词命中的法律依据（自动匹配）</h4><div class="lm-law">正在匹配…</div>';
   fetch('/api/legal_law_match', {
     method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body: 'keywords=' + encodeURIComponent(kws.join(',')) + '&province=' + encodeURIComponent(prov||'') + '&city=' + encodeURIComponent(city||'')
+    body: 'keywords=' + encodeURIComponent(kws.join(',')) + '&province=' + encodeURIComponent(prov||'') + '&city=' + encodeURIComponent(city||'') + '&town=' + encodeURIComponent((legalCurrent&&legalCurrent.town)||'')
   })
   .then(function(r){ return r.json(); })
   .then(function(d){
@@ -441,6 +441,11 @@ function legalRenderLawMatch(kws, prov, city){
     });
     if(d.area_laws && d.area_laws.length){
       html += '<div class="lm-path">📍 当地补充：' + escHtml(d.area_laws.slice(0,3).join(' ')) + '</div>';
+    }
+    if(d.evidence_checklist && d.evidence_checklist.length){
+      html += '<div class="lm-path"><b>📎 建议准备的证据：</b><ul style="margin:6px 0 0 18px;padding:0">';
+      d.evidence_checklist.forEach(function(ev){ html += '<li style="margin:2px 0">' + escHtml(ev) + '</li>'; });
+      html += '</ul></div>';
     }
     box.innerHTML = html;
   })
