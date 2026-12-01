@@ -461,44 +461,89 @@ def send_test(message="Hello from OpenClaw!"):
     }
 
 
-def ask_ai(prompt, timeout=180, session_key="agent:main:legal-evidence",
-           model="openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"):
-    """本地一次性向 OpenClaw 主 agent 提问并取回文本回复（不投递到聊天频道）。
+def _parse_agent_output(out):
+    """从 openclaw agent --json 输出中提取文本。CLI 常在前方打印日志行。"""
+    import json as _json
+    data = None
+    try:
+        data = _json.loads(out)
+    except Exception:
+        try:
+            data = _json.loads(out[out.index("{"):])
+        except Exception:
+            data = None
+    if data is None:
+        return out.strip() if out.strip() else ""
+    if data.get("status") not in ("ok", "completed", None):
+        return ""
+    payloads = data.get("payloads")
+    if not payloads and isinstance(data.get("result"), dict):
+        payloads = data["result"].get("payloads")
+    text = "\n".join([str(p.get("text", "")) for p in (payloads or []) if isinstance(p, dict)]).strip()
+    if not text:
+        text = str(data.get("finalAssistantVisibleText") or
+                   data.get("finalAssistantRawText") or "").strip()
+    return text
 
-    使用 --local 嵌入式运行（不依赖 gateway 微信登录态），并覆盖为对中文结构化
-    输出支持更好的模型。用于维权助手的证据 AI 梳理等面板内本地调用。使用固定
-    session-key 隔离，避免污染主对话会话。返回值含 success / text / error。
+
+def ask_ai(prompt, timeout=180, session_key="agent:main:legal-evidence", model=None):
+    """一次性向 AI 提问并取回文本回复（维权助手的证据梳理/文书生成用）。
+
+    实现：直接 HTTP 调用模型 OpenAI 兼容 API（不走 OpenClaw CLI）。
+    原因：从 Python 进程 subprocess 启动 openclaw agent 会触发 embedded 本地
+    推理导致长时间卡住，而直接 HTTP 调用秒级返回且稳定。
     """
     import json as _json
+    import urllib.request
     if not prompt or not prompt.strip():
         return {"success": False, "text": "", "error": "prompt 为空"}
-    cmd = ["agent", "--agent", "main", "--session-key", session_key, "--local",
-           "--model", model, "--message", prompt, "--json", "--timeout", str(timeout)]
-    last_err = ""
-    for attempt in range(2):  # 免费模型偶发空响应，重试一次
-        out, err, rc = _run_cli(cmd, timeout=timeout + 30)
-        if rc != 0:
-            last_err = (err or out or "调用失败")[:500]
-            continue
-        try:
-            data = _json.loads(out)
-        except Exception:
-            # 非 JSON 时直接返回原始输出
-            return {"success": True, "text": out, "error": ""}
-        if data.get("status") not in ("ok", "completed", None):
-            last_err = (data.get("error") or "agent 返回异常状态")
-            continue
-        # 兼容两种返回结构：gateway 模式 {result:{payloads:[...]}} 或 --local 模式 {payloads:[...]}
-        payloads = data.get("payloads")
-        if not payloads and isinstance(data.get("result"), dict):
-            payloads = data["result"].get("payloads")
-        payloads = payloads or []
-        text = "\n".join([str(p.get("text", "")) for p in payloads if isinstance(p, dict)]).strip()
-        if len(text) < 8:  # 空响应，重试
-            last_err = "模型返回内容过短，已重试"
-            continue
+
+    try:
+        with open(OPENCLAW_JSON) as _f:
+            cfg = _json.load(_f)
+    except Exception as e:
+        return {"success": False, "text": "", "error": "读取配置失败: %s" % e}
+
+    # 解析 provider/model
+    full = model or cfg.get("agents", {}).get("defaults", {}).get("model", "")
+    provider, model_id = None, None
+    if "/" in full:
+        provider, model_id = full.split("/", 1)
+    pcfg = cfg.get("models", {}).get("providers", {}).get(provider, {})
+    base_url = pcfg.get("baseUrl", "")
+    api_key = pcfg.get("apiKey", "")
+    # 用 provider 里定义的真实模型 id（name 可能是别名）
+    for m in pcfg.get("models", []):
+        if m.get("id") == model_id or m.get("name") == full:
+            model_id = m.get("id", model_id)
+            break
+    if not base_url or not api_key:
+        return {"success": False, "text": "", "error": "模型 provider 未配置: %s" % full}
+
+    url = base_url.rstrip("/") + "/chat/completions"
+    body = _json.dumps({
+        "model": model_id,
+        "messages": [
+            {"role": "system", "content": "你是劳动维权助手，回答简洁专业，使用中文。"},
+            {"role": "user", "content": prompt},
+        ],
+        "max_tokens": 4096,
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers={
+        "Authorization": "Bearer " + api_key,
+        "Content-Type": "application/json",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=min(timeout, 120)) as resp:
+            data = _json.loads(resp.read().decode("utf-8", "replace"))
+        text = (data.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
+        if not text:
+            text = str((data.get("choices") or [{}])[0].get("message", {}).get("reasoning_content", "")).strip()
+        if not text:
+            return {"success": False, "text": "", "error": "模型返回内容为空"}
         return {"success": True, "text": text, "error": ""}
-    return {"success": False, "text": "", "error": last_err or "模型未返回内容"}
+    except Exception as e:
+        return {"success": False, "text": "", "error": str(e)[:300]}
 
 
 def install_deps_check():

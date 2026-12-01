@@ -410,8 +410,41 @@ function legalSearch(){
                        county: (document.getElementById('legalQCounty')||{}).value || '',
                        town: (document.getElementById('legalQTown')||{}).value || '' };
       renderLegalTimeline(rows, kws);
+      legalRenderLawMatch(kws, legalCurrent.prov, legalCurrent.city);
     })
     .catch(function(){ btn.disabled=false; btn.textContent='检索时间线'; showAlert('检索失败','error'); });
+}
+
+// 关键词 → 法律法规确定性匹配（本地库，不依赖大模型）
+function legalRenderLawMatch(kws, prov, city){
+  var box = document.getElementById('legalLawMatch');
+  if(!box) return;
+  box.style.display = 'block';
+  box.innerHTML = '<h4>⚖ 关键词命中的法律依据（自动匹配）</h4><div class="lm-law">正在匹配…</div>';
+  fetch('/api/legal_law_match', {
+    method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body: 'keywords=' + encodeURIComponent(kws.join(',')) + '&province=' + encodeURIComponent(prov||'') + '&city=' + encodeURIComponent(city||'')
+  })
+  .then(function(r){ return r.json(); })
+  .then(function(d){
+    if(!d || !d.hits || !d.hits.length){
+      box.innerHTML = '<h4>⚖ 关键词命中的法律依据（自动匹配）</h4><div class="lm-law">未匹配到相关法条，请尝试「工资/加班/社保/合同/辞退」等关键词，或在第①步查看完整法律依据。</div>';
+      return;
+    }
+    var html = '<h4>⚖ 关键词命中的法律依据（自动匹配）</h4>';
+    d.hits.forEach(function(h){
+      html += '<div style="margin:8px 0"><span class="lm-kw">' + escHtml(h.keyword) + '</span> ';
+      (h.tags||[]).forEach(function(t){ html += '<span class="lm-tag">' + escHtml(t) + '</span>'; });
+      (h.laws||[]).forEach(function(l){ html += '<div class="lm-law">' + escHtml(l) + '</div>'; });
+      if(h.path) html += '<div class="lm-path">➜ 处理路径：' + escHtml(h.path) + '</div>';
+      html += '</div>';
+    });
+    if(d.area_laws && d.area_laws.length){
+      html += '<div class="lm-path">📍 当地补充：' + escHtml(d.area_laws.slice(0,3).join(' ')) + '</div>';
+    }
+    box.innerHTML = html;
+  })
+  .catch(function(){ box.innerHTML = '<h4>⚖ 关键词命中的法律依据</h4><div class="lm-law">匹配服务暂不可用</div>'; });
 }
 
 function selName(wxid){

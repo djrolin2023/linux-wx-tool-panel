@@ -23,6 +23,7 @@ from . import proxy
 from . import ddns
 from . import backup
 from . import openclaw_mgr
+from . import legal_law_match
 
 
 # ── 只读慢接口的进程内短缓存（30s）──
@@ -1219,6 +1220,15 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 if '=' in pair:
                     k, v = pair.split('=', 1)
                     post_data[urllib.parse.unquote(k)] = urllib.parse.unquote(v)
+
+        # /api/legal_law_match —— 关键词 → 法律法规确定性匹配（不依赖大模型）
+        if endpoint == 'legal_law_match':
+            kws = post_data.get('keywords', '')
+            if isinstance(kws, str):
+                kws = [k.strip() for k in re.split(r'[,，\s]+', kws) if k.strip()]
+            province = post_data.get('province', '').strip() or None
+            city = post_data.get('city', '').strip() or None
+            return self.send_json(legal_law_match.match(kws, province, city))
 
         # /api/legal_evidence_list —— 列出已上传的书面证据
         if endpoint == 'legal_evidence_list':

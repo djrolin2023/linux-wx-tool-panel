@@ -98,6 +98,16 @@
   .legal-law .note { color:var(--text-secondary); }
   .legal-export-actions { display:flex; gap:10px; margin-top:12px; }
   .legal-hash { font-family:monospace; font-size:11px; word-break:break-all; color:var(--text-secondary); margin-top:8px; }
+  .legal-law-match { background:var(--input-bg); border:1px solid var(--accent-color); border-radius:8px;
+    padding:12px 14px; margin:10px 0 14px; }
+  .legal-law-match h4 { margin:0 0 8px; font-size:14px; color:var(--accent-color); }
+  .legal-law-match .lm-tag { display:inline-block; font-size:11px; padding:2px 8px; margin:2px 4px 2px 0;
+    border-radius:10px; background:var(--accent-color); color:#fff; }
+  .legal-law-match .lm-law { font-size:12.5px; line-height:1.6; margin:4px 0; padding-left:12px;
+    border-left:2px solid var(--accent-color); }
+  .legal-law-match .lm-path { font-size:12.5px; margin-top:8px; padding:8px 10px;
+    background:rgba(0,0,0,.04); border-radius:6px; }
+  .legal-law-match .lm-kw { font-weight:600; color:var(--text-color); }
   .legal-ai-out { font-size:13.5px; line-height:1.75; color:var(--text-color); background:var(--input-bg);
     border:1px solid var(--border-color); border-radius:8px; padding:14px 16px; }
   .legal-ai-out h3 { font-size:15px; margin:14px 0 6px; color:var(--accent-color); }
@@ -340,6 +350,7 @@
       </select>
       <span class="legal-stat" id="legalVisibleStat"></span>
     </div>
+    <div id="legalLawMatch" class="legal-law-match" style="display:none;"></div>
     <div id="legalTimeline"><div class="legal-empty">尚未检索。选择对方、输入关键词后点击「检索时间线」。</div></div>
     <div class="legal-export-actions" id="legalExportBar" style="display:none;">
       <button class="legal-btn" id="legalExportHtml">导出 HTML（带校验码）</button>
