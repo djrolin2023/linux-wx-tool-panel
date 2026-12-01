@@ -411,7 +411,7 @@ def get_system_monitor():
         # CPU：两次采样 /proc/stat 计算真实瞬时使用率（避免 top 首行平均导致虚高）
         try:
             s1 = _read_cpu_stats()
-            time.sleep(0.5)
+            time.sleep(2)
             s2 = _read_cpu_stats()
             if s1.get('total') and s2.get('total') and s2['total'] > s1['total']:
                 d_total = s2['total'] - s1['total']
@@ -935,7 +935,7 @@ DASHBOARD_SNAPSHOT_DIR = _osp.join(_osp.dirname(_osp.dirname(_osp.abspath(__file
 DASHBOARD_SNAPSHOT_JSON = _osp.join(DASHBOARD_SNAPSHOT_DIR, 'panel_snapshot.json')
 DASHBOARD_SNAPSHOT_DB = _osp.join(DASHBOARD_SNAPSHOT_DIR, 'panel_snapshot.db')
 # 后台定时聚合间隔（秒）
-DASHBOARD_SNAPSHOT_INTERVAL = 30
+DASHBOARD_SNAPSHOT_INTERVAL = 60
 _dashboard_snapshot_cache = {'data': None, 'time': 0}
 
 
@@ -1293,17 +1293,14 @@ def get_dashboard_snapshot(force=False, module=None):
     if force:
         snap = build_dashboard_snapshot(force=True)
     else:
-        # 1) 内存缓存
-        if _dashboard_snapshot_cache['data'] is not None:
+        # 1) 内存缓存必须带 TTL：旧逻辑只要缓存存在就一直返回，导致系统资源和留痕数字永不刷新
+        now = time.time()
+        if (_dashboard_snapshot_cache['data'] is not None and
+                now - _dashboard_snapshot_cache['time'] < DASHBOARD_SNAPSHOT_INTERVAL):
             snap = _dashboard_snapshot_cache['data']
         else:
-            # 2) 数据库（主）：dashboard 表即完整聚合
-            snap = _load_snapshot_from_db('dashboard')
-            if snap is None:
-                # 3) 现场重算
-                snap = build_dashboard_snapshot(force=True)
-            if snap is not None:
-                _dashboard_snapshot_cache = {'data': snap, 'time': time.time()}
+            # 2) 缓存过期后重建（内部会写 SQLite/JSON）
+            snap = build_dashboard_snapshot(force=True)
     if module:
         if isinstance(snap, dict) and module in snap:
             return snap[module]

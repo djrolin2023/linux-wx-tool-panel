@@ -676,8 +676,9 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             auth = base64.b64encode(json.dumps({'user': 'admin', 'time': now, 'long': 1 if remember else 0, 'hash': hash_val}).encode()).decode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
-            # §3.4 加 SameSite=Strict + Secure 防御 CSRF 与明文传输
-            self.send_header('Set-Cookie', f'wxpanel_auth={auth}; Path=/; Max-Age={timeout}; HttpOnly; SameSite=Strict; Secure')
+            # §3.4 加 SameSite=Strict 防御 CSRF；面板存在内网 HTTP 访问场景，
+            # 不强制 Secure，否则浏览器在 http:// 下拒绝存储 cookie 导致登录后立刻被踢回
+            self.send_header('Set-Cookie', f'wxpanel_auth={auth}; Path=/; Max-Age={timeout}; HttpOnly; SameSite=Strict')
             self.end_headers()
             self.wfile.write(json.dumps({'success': True, 'msg': '登录成功'}).encode())
         else:

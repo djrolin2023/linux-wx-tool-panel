@@ -31,7 +31,7 @@ def _parse_openssl(out, info):
                 info['days_left'] = (exp - datetime.now()).days
             except Exception:
                 pass
-        if 'SHA256 Fingerprint=' in line:
+        if 'fingerprint=' in line.lower():
             info['fingerprint'] = line.split('=', 1)[1].strip()
         if 'serial=' in line:
             info['serial'] = line.split('=', 1)[1].strip()
@@ -52,8 +52,8 @@ def get_ssl_info():
     for domain in domains:
         try:
             pipe = subprocess.run(
-                "echo | openssl s_client -connect 127.0.0.1:443 -servername %s "
-                "-noout 2>/dev/null | openssl x509 -noout -subject -issuer "
+                "openssl s_client -connect 127.0.0.1:443 -servername %s "
+                "</dev/null 2>/dev/null | openssl x509 -noout -subject -issuer "
                 "-dates -fingerprint -serial" % domain,
                 shell=True, capture_output=True, text=True, timeout=5)
             out = pipe.stdout.strip()

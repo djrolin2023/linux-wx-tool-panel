@@ -128,7 +128,7 @@ def _hash_password(new_pass):
 def load_panel_password():
     """读取存储串（哈希或旧明文）。文件不存在时不返回弱默认密码。"""
     if os.path.exists(PANEL_PASS_FILE):
-        with open(PANEL_PASS_FILE, 'r') as f:
+        with open(PANEL_PASS_FILE, 'r', errors='ignore') as f:
             return f.read().strip()
     return ''  # 无默认弱密码，必须由安装流程设置
 
@@ -147,7 +147,7 @@ def verify_panel_password(input_pass):
     import hashlib, os as _os
     if not os.path.exists(PANEL_PASS_FILE):
         return False
-    with open(PANEL_PASS_FILE, 'r') as f:
+    with open(PANEL_PASS_FILE, 'r', errors='ignore') as f:
         stored = f.read().strip()
     if not stored:
         return False

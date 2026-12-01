@@ -23,6 +23,24 @@ config/env.sh
 .ddns_go_config.yaml
 /program/openclaw/
 
+# 运行态通知队列 / 节流 / 仪表盘快照（含真实 wxid / 通知内容 / 隐私路径）
+config/.notify_queue.json
+config/.notify_queue.json.bak.*
+config/.notify_throttle.json
+www/config/.notify_throttle.json
+www/config/data/panel_snapshot.db
+www/config/data/panel.db
+www/config/sessions.db
+www/config/env.sh
+
+# 第三方工具目录（含超大 AppImage，超 GitHub 100MB 单文件限制，不入库）
+/program/weflow/
+**/__pycache__/
+
+# 本机专用导出脚本 / 运行下载产物（含 wxid / 登录页 / 大压缩包，不入库）
+tools/wx_export.py
+/downloads/
+
 # Python 缓存
 __pycache__/
 *.py[cod]
