@@ -80,6 +80,85 @@ function refreshMemotraceIframe(){
   }
 }
 
+// ── 增强工具：增量刷新 / 防撤回 / Markdown ──
+var _memotraceSince = {};
+function memotraceSetActionStatus(text, isError){
+  var el = document.getElementById('memotraceActionStatus');
+  if(el){ el.textContent = text || ''; el.style.color = isError ? '#a8071a' : 'var(--text-secondary,#666)'; }
+}
+function memotraceCurrentWxid(){
+  return new Promise(function(resolve, reject){
+    var frame = document.getElementById('memotraceFrame');
+    var match = null;
+    try { match = ((frame && frame.src) || '').match(/\/preview\/([^/?]+)\//); } catch(e){}
+    if(match){ resolve(decodeURIComponent(match[1])); return; }
+    fetch('/memotrace/api/contact_list?t=' + Date.now())
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        var list = (d && d.contacts) || [];
+        if(list.length){ resolve(list[0].wxid); } else { reject(new Error('暂无可分析的联系人')); }
+      })
+      .catch(function(){ reject(new Error('获取联系人失败')); });
+  });
+}
+function memotraceIncrementalRefresh(){
+  memotraceCurrentWxid().then(function(wxid){
+    var since = _memotraceSince[wxid] || 0;
+    memotraceSetActionStatus('正在拉取 ' + wxid + ' 的新消息...');
+    return fetch('/memotrace/api/messages/incremental', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({wxid: wxid, since: since, limit: 200})
+    }).then(function(r){ return r.json(); }).then(function(d){
+      if(d.error) throw new Error(d.error);
+      _memotraceSince[wxid] = d.next_since || since;
+      memotraceSetActionStatus('新增 ' + (d.total || 0) + ' 条，since=' + (d.next_since || since));
+      if(d.recalled && d.recalled.length){
+        var lines = d.recalled.map(function(x){ return x.original_time + ' [' + x.wxid + '] ' + x.original_text; }).slice(0, 10);
+        var msg = '检测到 ' + d.recalled.length + ' 条撤回，已保留原文：\n' + lines.join('\n');
+        if(typeof showPopup === 'function') showPopup(msg, 'info'); else showAlert(msg, 'info');
+      }
+    });
+  }).catch(function(e){
+    memotraceSetActionStatus('失败：' + e.message, true);
+    showAlert(e.message, 'error');
+  });
+}
+function memotraceShowRecalled(){
+  memotraceSetActionStatus('正在读取防撤回快照...');
+  fetch('/memotrace/api/revoke/list?t=' + Date.now())
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(d.error) throw new Error(d.error);
+      var items = d.items || [];
+      var msg;
+      if(!items.length){
+        msg = '暂无撤回快照。先点「增量刷新」拉取消息，之后被撤回的原文会被保留。';
+      } else {
+        msg = '共 ' + items.length + ' 条撤回原文：\n' + items.slice(0, 10).map(function(x){
+          return x.original_time + ' [' + x.wxid + '] ' + x.original_text;
+        }).join('\n');
+      }
+      if(typeof showPopup === 'function') showPopup(msg, 'info'); else showAlert(msg, 'info');
+      memotraceSetActionStatus('防撤回快照 ' + items.length + ' 条');
+    })
+    .catch(function(e){
+      memotraceSetActionStatus('失败：' + e.message, true);
+      showAlert(e.message, 'error');
+    });
+}
+function memotraceExportMarkdown(){
+  memotraceCurrentWxid().then(function(wxid){
+    memotraceSetActionStatus('正在导出 ' + wxid + ' 的 Markdown...');
+    var a = document.createElement('a');
+    a.href = '/memotrace/export/md/' + encodeURIComponent(wxid);
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ memotraceSetActionStatus('Markdown 下载已触发'); }, 500);
+  }).catch(function(e){
+    memotraceSetActionStatus('失败：' + e.message, true);
+    showAlert(e.message, 'error');
+  });
+}
+
 // ---- 微信用户信息：统一从面板快照 memotrace 表读取（单接口后端组装）----
 // 状态读取型数据已收敛到 /api/dashboard_snapshot?module=memotrace 的 wx_info 字段
 var _memotraceInfoTimer = null;
