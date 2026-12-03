@@ -47,6 +47,18 @@ def _monitor_collector():
         time.sleep(10)
 
 
+class PanelHTTPServer(http.server.ThreadingHTTPServer):
+    """面板 API 服务器。
+
+    - request_queue_size：TCPServer 默认 backlog=5，浏览器页面加载时瞬时几十个
+      并发连接会溢出 accept 队列，后到的连接排队/重试，浏览器端表现为请求
+      「挂起」（pending 0 B）甚至 Failed to fetch。扩到 128 消除该瓶颈。
+    - daemon_threads：主进程退出时不等请求线程。
+    """
+    request_queue_size = 128
+    daemon_threads = True
+
+
 def main():
     # 首次运行：创建 DDNS 服务
     if not os.path.exists('/etc/systemd/system/ddns-go.service'):
@@ -60,8 +72,8 @@ def main():
     env = load_env()
     port = int(env.get('API_PORT', '8090'))
     # 并发安全：ThreadingHTTPServer 每请求一线程，避免 5 个并发请求被串行排队（原 HTTPServer 实测线性递增 16s）
-    server = http.server.ThreadingHTTPServer(('0.0.0.0', port), APIHandler)
-    print(f'配置面板API: http://0.0.0.0:{port}')
+    server = PanelHTTPServer(('127.0.0.1', port), APIHandler)
+    print(f'配置面板API: http://127.0.0.1:{port}（公网仅经 Caddy 反代）')
     print(f'登录页面: http://{get_local_ip()}:{port}/login')
     try:
         server.serve_forever()

@@ -60,4 +60,5 @@
     if(hash && panelLoaders[hash]) switchSvcPanel(hash);
     else switchSvcPanel('basic');
   };
+
 })();

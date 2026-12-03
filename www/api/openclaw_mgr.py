@@ -312,6 +312,16 @@ def configure_model(provider, api_key, model_id=None, base_url=None):
         else:
             model_id = model_defaults.get(provider, provider)
 
+    # 切换前自检：模型必须能正确发起工具调用，否则拒绝（失败不留半写入状态）
+    from api.model_guard import validate_model
+    candidate = {
+        'baseUrl': existing.get('baseUrl') or base_url,
+        'apiKey': api_key,
+    }
+    ok, reason = validate_model(candidate, model_id)
+    if not ok:
+        return False, "拒绝切换 %s/%s：%s；当前配置保持不变" % (provider, model_id, reason)
+
     # 写入 auth-profiles.json
     auth = _load_auth_profiles()
     if "profiles" not in auth:

@@ -158,6 +158,18 @@
     </div>
   </div>
 
+  <!-- Memos 笔记统计 -->
+  <div class="grid g-2" style="grid-template-columns:1fr">
+    <div class="card clickable" id="memosCard" onclick="location.href='/memos'">
+      <div class="card-hd"><span class="label">Memos 笔记</span><span class="card-tag" id="memosTag">—</span></div>
+      <div class="mt-summary">
+        <div class="mt-stat"><div class="mt-num" id="memo-total">—</div><div class="mt-cap">笔记</div></div>
+        <div class="mt-stat"><div class="mt-num" id="memo-today">—</div><div class="mt-cap">今日</div></div>
+        <div class="mt-stat"><div class="mt-num" id="memo-month">—</div><div class="mt-cap">本月</div></div>
+      </div>
+    </div>
+  </div>
+
   <!-- R6：通知渠道 + 备份状态（新增） -->
   <div class="grid g-2">
     <div class="card clickable" onclick="openDetail('channels')" data-detail="channels">

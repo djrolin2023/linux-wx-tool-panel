@@ -63,6 +63,12 @@ def save_env_batch(data):
         'NOTIFY_OPENCLAW_ENABLED', 'NOTIFY_MEMOTRACE_ENABLED',
         'NOTIFY_THROTTLE_OPENCLAW', 'NOTIFY_THROTTLE_MEMOTRACE',
         'RDP_USER',
+        # 备份/模型保护等扩展配置：面板保存时必须保留
+        'BACKUP_TRANSPORT', 'BACKUP_REMOTE', 'BACKUP_RCLONE_REMOTE',
+        'BACKUP_WEBDAV_URL', 'BACKUP_WEBDAV_USER', 'BACKUP_WEBDAV_PASS',
+        'BACKUP_GPG_PASSPHRASE', 'BACKUP_ALIYUNPAN_PATH', 'BACKUP_BAIDU_PATH',
+        'BACKUP_RETENTION_DAYS', 'BACKUP_HOUR', 'BACKUP_MINUTE',
+        'MODEL_GUARD_DISABLE',
     ]
     for k, v in data.items():
         if k in known or k.startswith('VNC_') or k.startswith('NOVNC_'):
@@ -114,6 +120,22 @@ def save_env_batch(data):
         f.write(f'LOG_RETENTION_DAYS="{existing.get("LOG_RETENTION_DAYS", "30")}"\n\n')
         f.write('# ---- 微信安装版本 ----\n')
         f.write(f'WECHAT_VERSION="{existing.get("WECHAT_VERSION", "")}"\n')
+        # 保留上面未显式写入的扩展键（BACKUP_* / 端口等），避免面板保存时丢失
+        core_keys = {
+            'VNC_PORT', 'NOVNC_PORT', 'OPENCLAW_PORT', 'MEMOTRACE_PORT', 'VNC_RESOLUTION',
+            'DOMAIN_NAME', 'DOMAIN_ENABLED', 'NGINX_ENABLED', 'NGINX_CONF',
+            'SSL_ENABLED', 'SSL_CERT_FILE', 'SSL_KEY_FILE', 'SSL_AUTO_RENEW',
+            'DDNS_ENABLED', 'DDNS_PORT', 'NOTIFY_ENABLED', 'NOTIFY_TOKEN',
+            'NOTIFY_TITLE', 'NOTIFY_CONTENT', 'SHURUFA_ENABLED', 'VNC_PASSWORD_SET',
+            'RDP_PASSWORD_SET', 'RDP_USER', 'HEARTBEAT_INTERVAL', 'LOG_RETENTION_DAYS',
+            'WECHAT_VERSION',
+        }
+        extra = [(k, v) for k, v in existing.items() if k not in core_keys]
+        if extra:
+            f.write('\n# ---- 扩展配置（面板保留）----\n')
+            for k, v in extra:
+                f.write(f'{k}="{v}"\n')
+    os.chmod(ENV_FILE, 0o600)
     return True
 
 

@@ -1,0 +1,14 @@
+[Unit]
+Description=WeChat Config Panel API
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/wechat/www/config
+ExecStart=/usr/bin/python3 /wechat/www/config/api.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

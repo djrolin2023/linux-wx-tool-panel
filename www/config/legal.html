@@ -360,6 +360,24 @@
     <div class="legal-hash" id="legalHashBox" style="display:none;"></div>
   </div>
 
+  <!-- Memos 云笔记（保存/引用） -->
+  <div class="legal-card" data-step="4">
+    <h3>④·附 Memos 云笔记
+      <span class="legal-stat" id="legalMemosStat">b.wl.gd.cn</span>
+    </h3>
+    <p style="font-size:12.5px;color:var(--text-secondary);margin:0 0 10px">
+      将当前维权工单（争议事实、证据清单、法规匹配、AI 梳理）一键保存到 <b>Memos</b> 长期留档；也可搜索历史笔记并引用到本工单。
+    </p>
+    <div class="legal-upload-row">
+      <button class="legal-btn" id="legalMemoSaveBtn" disabled>保存到 Memos</button>
+      <input class="legal-input" id="legalMemoSearchInput" placeholder="搜索历史笔记（标题/内容）" style="max-width:280px">
+      <button class="legal-btn ghost" id="legalMemoSearchBtn">搜索</button>
+      <button class="legal-btn ghost" id="legalMemoRefreshBtn">刷新列表</button>
+    </div>
+    <div id="legalMemoResult" style="margin-top:10px;display:none;"></div>
+    <div id="legalMemoList" style="margin-top:10px;font-size:12.5px;"></div>
+  </div>
+
   <!-- AI 证据梳理（小龙虾） -->
   <div class="legal-card" data-step="5">
     <h3>⑤ AI 证据梳理

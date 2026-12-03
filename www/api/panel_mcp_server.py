@@ -137,6 +137,19 @@ def _switch_model(model):
     if not target:
         return {'success': False, 'msg': '未找到模型: %s' % model,
                 'available': [x['full'] for x in _list_models()]}
+    # 切换前自检：必须能正确发起工具调用，否则拒绝切换并保留原模型
+    if '/wechat/www' not in sys.path:
+        sys.path.insert(0, '/wechat/www')
+    from api.model_guard import validate_model
+    provider, mid = target.split('/', 1)
+    provider_cfg = cfg.get('models', {}).get('providers', {}).get(provider)
+    ok, reason = validate_model(provider_cfg, mid)
+    if not ok:
+        return {'success': False, 'msg': '拒绝切换 %s：%s；当前模型保持不变' % (target, reason),
+                'available': [x['full'] for x in _list_models()]}
+    # 切换前留一份最后可用配置，便于回滚
+    import shutil
+    shutil.copy2(OPENCLAW_JSON, OPENCLAW_JSON + '.last-good')
     cfg.setdefault('agents', {}).setdefault('defaults', {})['model'] = target
     _save_cfg(cfg)
     return {'success': True, 'model': target,

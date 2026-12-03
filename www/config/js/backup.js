@@ -152,16 +152,17 @@ function renderBackupConfigGrid(grid, envVals, proxyData, sslData, tplData, over
 function loadBackups(){
   var container=document.getElementById('backupList');
   container.innerHTML='<div class="empty-state">加载中...</div>';
-  // 状态读取统一从面板快照 backup 表获取（list = 配置备份列表）
-  getJSON('/api/dashboard_snapshot?module=backup', function(d){
-    var backups=(d&&d.list)||[];
+  // 直接读取备份 API，避免 60 秒快照导致创建/删除后看不到变化
+  getJSON('/api/backup_list?t='+Date.now(), function(d){
+    var backups=(d&&d.backups)||[];
     if(!backups.length){
       container.innerHTML='<div class="empty-state">暂无备份，点击上方按钮创建</div>';
       return;
     }
-    var html='<div class="table-wrap"><table class="data-table"><thead><tr><th>备份时间</th><th>文件名</th><th>大小</th><th class="actions-cell">操作</th></tr></thead><tbody>';
+    var html='<div class="table-wrap"><table class="data-table"><thead><tr><th style="width:32px"><input type="checkbox" id="bkCfgAll" onchange="bkCfgToggleAll(this.checked)"></th><th>备份时间</th><th>文件名</th><th>大小</th><th class="actions-cell">操作</th></tr></thead><tbody>';
     backups.forEach(function(b){
       html+='<tr>'+
+        '<td><input type="checkbox" class="bkCfgItem" value="'+escapeJs(b.name)+'"></td>'+
         '<td>'+b.time+'</td>'+
         '<td style="font-family:monospace;font-size:.78rem">'+b.label+'</td>'+
         '<td>'+b.size_str+'</td>'+
@@ -241,16 +242,17 @@ function backupImport(input){
 function loadWechatBackups(){
   var container=document.getElementById('wechatBackupList');
   container.innerHTML='<div class="empty-state">加载中...</div>';
-  // 状态读取统一从面板快照 backup 表获取（chat_list = 聊天记录备份列表）
-  getJSON('/api/dashboard_snapshot?module=backup', function(d){
-    var backups=(d&&d.chat_list)||[];
+  // 直接读取聊天备份 API，创建 MemoTrace 备份后立即可见
+  getJSON('/api/chat_backup_list?t='+Date.now(), function(d){
+    var backups=(d&&d.backups)||[];
     if(!backups.length){
       container.innerHTML='<div class="empty-state">暂无聊天记录备份，点击上方按钮创建</div>';
       return;
     }
-    var html='<div class="table-wrap"><table class="data-table"><thead><tr><th>备份时间</th><th>文件名</th><th>大小</th><th class="actions-cell">操作</th></tr></thead><tbody>';
+    var html='<div class="table-wrap"><table class="data-table"><thead><tr><th style="width:32px"><input type="checkbox" id="bkChatAll" onchange="bkChatToggleAll(this.checked)"></th><th>备份时间</th><th>文件名</th><th>大小</th><th class="actions-cell">操作</th></tr></thead><tbody>';
     backups.forEach(function(b){
       html+='<tr>'+
+        '<td><input type="checkbox" class="bkChatItem" value="'+escapeJs(b.name)+'"></td>'+
         '<td>'+b.time+'</td>'+
         '<td style="font-family:monospace;font-size:.78rem">'+b.label+'</td>'+
         '<td>'+b.size_str+'</td>'+
@@ -266,13 +268,26 @@ function loadWechatBackups(){
 }
 
 function wechatBackupCreate(){
-  var btn=event.target;btn.disabled=true;var orig=btn.textContent;btn.textContent='打包中...';
+  var btn=(typeof event!=='undefined'&&event.target)?event.target:null;
+  var orig=btn?btn.textContent:'';
+  if(btn){btn.disabled=true;btn.textContent='打包中...';}
   showAlert('正在备份聊天记录...','info');
   fetch('/api/chat_backup_create?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    btn.disabled=false;btn.textContent=orig;
+    if(btn){btn.disabled=false;btn.textContent=orig;}
     showAlert(d.msg||'完成',d.success?'success':'error');
     if(d.success)loadWechatBackups();
-  }).catch(function(e){btn.disabled=false;btn.textContent=orig;showAlert('备份失败: '+e.message,'error')});
+  }).catch(function(e){if(btn){btn.disabled=false;btn.textContent=orig;}showAlert('备份失败: '+e.message,'error')});
+}
+
+function memotraceBackupCreate(){
+  var btn=(typeof event!=='undefined'&&event.target)?event.target:null;
+  if(btn){btn.disabled=true;btn.textContent='打包中...';}
+  showAlert('正在备份 MemoTrace 留痕数据...','info');
+  fetch('/api/memotrace_backup_create?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(btn){btn.disabled=false;btn.textContent='备份留痕数据';}
+    showAlert(d.msg||'完成',d.success?'success':'error');
+    if(typeof loadWechatBackups==='function')loadWechatBackups();
+  }).catch(function(e){if(btn){btn.disabled=false;btn.textContent='备份留痕数据';}showAlert('备份失败: '+e.message,'error')});
 }
 
 function wechatBackupDownload(name){
@@ -280,14 +295,18 @@ function wechatBackupDownload(name){
 }
 
 function wechatBackupRestore(name){
-  if(!confirm('确定要恢复聊天记录备份 '+name+' 吗？\n\n恢复前会自动备份当前记录。'))return;
-  var btn=event.target;btn.disabled=true;
-  showAlert('正在恢复聊天记录...','info');
+  var isMemo=String(name).indexOf('memotrace_backup_')===0;
+  var tip=isMemo?('确定要恢复 MemoTrace 备份 '+name+' 吗？\n\n仅恢复留痕数据与密钥，不会清空聊天记录。')
+                :('确定要恢复聊天记录备份 '+name+' 吗？\n\n恢复前会自动备份当前记录。');
+  if(!confirm(tip))return;
+  var btn=(typeof event!=='undefined'&&event.target)?event.target:null;
+  if(btn)btn.disabled=true;
+  showAlert(isMemo?'正在恢复 MemoTrace 数据...':'正在恢复聊天记录...','info');
   fetch('/api/chat_backup_restore?name='+encodeURIComponent(name)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    btn.disabled=false;
+    if(btn)btn.disabled=false;
     showAlert(d.msg||'完成',d.success?'success':'error');
     if(d.success)loadWechatBackups();
-  }).catch(function(){btn.disabled=false;showAlert('恢复失败','error')});
+  }).catch(function(){if(btn)btn.disabled=false;showAlert('恢复失败','error')});
 }
 
 function wechatBackupDelete(name){
@@ -309,4 +328,111 @@ function wechatBackupImport(input){
     if(d.success)loadWechatBackups();
   }).catch(function(){showAlert('导入失败','error')});
   input.value='';
+}
+
+// ── 备份恢复页：本地 / 异地 TAB ──
+function backupTab(tab){
+  var local=document.getElementById('bkPaneLocal');
+  var remote=document.getElementById('bkPaneRemote');
+  var tl=document.getElementById('bkTabLocal');
+  var tr=document.getElementById('bkTabRemote');
+  if(local)local.style.display=tab==='remote'?'none':'block';
+  if(remote)remote.style.display=tab==='remote'?'block':'none';
+  if(tl)tl.className='btn '+(tab==='remote'?'btn-default':'btn-primary')+' btn-sm';
+  if(tr)tr.className='btn '+(tab==='remote'?'btn-primary':'btn-default')+' btn-sm';
+  if(tab==='remote')loadRemoteBackups();
+}
+function rbEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function loadRemoteBackups(){
+  var list=document.getElementById('remoteBackupList');
+  if(list)list.innerHTML='<div class="empty-state">加载中...</div>';
+  fetch('/api/remote_backup?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(d.need_login){window.location.href='/login';return}
+    var remoteNames={}, localNames={};
+    (d.items||[]).forEach(function(x){remoteNames[x.name]=x});
+    (d.local||[]).forEach(function(x){localNames[x.name]=x});
+    var names=Object.keys(remoteNames).concat(Object.keys(localNames).filter(function(n){return !remoteNames[n]}));
+    names.sort().reverse();
+    if(!names.length){
+      if(list)list.innerHTML='<div class="empty-state">'+(d.success?'暂无异地备份':'读取失败：'+rbEsc(d.output||'未知错误'))+'</div>';
+      return;
+    }
+    var html='<div class="table-wrap"><table class="data-table"><thead><tr><th style="width:32px"><input type="checkbox" id="remoteBkAll" onchange="remoteBkToggleAll(this.checked)"></th><th>备份时间</th><th>文件名</th><th>位置</th><th class="actions-cell">操作</th></tr></thead><tbody>';
+    names.forEach(function(n){
+      var r=remoteNames[n], l=localNames[n];
+      var where=(r&&l)?'网盘 + 本机':(r?'网盘':'本机');
+      var enc=((r&&r.encrypted)||(l&&l.encrypted))?' 🔒':'';
+      html+='<tr><td><input type="checkbox" class="remoteBkItem" value="'+escapeJs(n)+'"></td><td>'+rbEsc((r||l).time)+'</td><td style="font-family:monospace;font-size:.76rem">'+rbEsc(n)+enc+'</td>'+
+        '<td>'+where+'</td><td class="actions-cell">'+
+        '<button class="btn btn-default btn-sm" onclick="remoteFetch(\''+escapeJs(n)+'\')">拉取到本机</button> '+
+        '<button class="btn btn-primary btn-sm" onclick="remoteRestore(\''+escapeJs(n)+'\')">恢复</button></td></tr>';
+    });
+    html+='</tbody></table></div>';
+    if(list)list.innerHTML=html;
+  }).catch(function(e){if(list)list.innerHTML='<div class="empty-state" style="color:var(--danger)">加载失败: '+rbEsc(e.message)+'</div>'});
+}
+function remoteFetch(name){
+  if(typeof mtNotice==='function')mtNotice('正在拉取 '+name+' ...','info');else showAlert('正在拉取...','info');
+  fetch('/api/remote_backup?action=fetch&name='+encodeURIComponent(name)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(typeof mtModal==='function')mtModal('拉取结果',d.output||'无输出',null,{okText:'关闭'});
+    else showAlert(d.output||'完成',d.success?'success':'error');
+    if(d.success)loadRemoteBackups();
+  }).catch(function(e){showAlert('拉取失败: '+e.message,'error')});
+}
+function remoteRestore(name){
+  var token='RESTORE:'+name;
+  var msg='将用备份 '+name+' 覆盖当前配置。\n\n恢复前会自动快照现有文件到 /wechat/backup/remote_restore_before_*。\n请输入确认令牌（区分大小写）：';
+  function doIt(t){
+    if(!t)return;
+    if(typeof mtNotice==='function')mtNotice('正在恢复，请稍候...','info');else showAlert('正在恢复...','info');
+    var fd=new FormData();fd.append('name',name);fd.append('token',t);
+    fetch('/api/remote_backup/restore?t='+Date.now(),{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(d){
+      if(typeof mtModal==='function')mtModal('异地恢复结果',d.output||'无输出',null,{okText:'关闭'});
+      else showAlert(d.output||'完成',d.success?'success':'error');
+      if(d.success){loadRemoteBackups();if(typeof loadConfig==='function')loadConfig()}
+    }).catch(function(e){showAlert('恢复失败: '+e.message,'error')});
+  }
+  if(typeof mtPrompt==='function')mtPrompt('高危操作：异地恢复',msg,token,doIt);
+  else{var t=prompt(msg,token);if(t)doIt(t)}
+}
+function bkCfgToggleAll(on){document.querySelectorAll('.bkCfgItem').forEach(function(cb){cb.checked=on})}
+function bkChatToggleAll(on){document.querySelectorAll('.bkChatItem').forEach(function(cb){cb.checked=on})}
+function remoteBkToggleAll(on){document.querySelectorAll('.remoteBkItem').forEach(function(cb){cb.checked=on})}
+function bkCfgDeleteSelected(){
+  var names=[];document.querySelectorAll('.bkCfgItem').forEach(function(cb){if(cb.checked)names.push(cb.value)});
+  if(!names.length){showAlert('请先勾选要删除的备份','error');return}
+  mtConfirm('批量删除配置备份','确认删除选中的 '+names.length+' 个配置备份？此操作不可撤销。',function(){
+    var done=0,fail=0;
+    names.forEach(function(n){
+      fetch('/api/backup_delete?name='+encodeURIComponent(n)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+        d.success?done++:fail++;
+        if(done+fail===names.length){showAlert('已删除 '+done+' 个'+(fail?'，失败 '+fail+' 个':''),fail?'error':'success');loadBackups()}
+      }).catch(function(){fail++;if(done+fail===names.length)loadBackups()});
+    });
+  });
+}
+function bkChatDeleteSelected(){
+  var names=[];document.querySelectorAll('.bkChatItem').forEach(function(cb){if(cb.checked)names.push(cb.value)});
+  if(!names.length){showAlert('请先勾选要删除的备份','error');return}
+  mtConfirm('批量删除聊天记录备份','确认删除选中的 '+names.length+' 个备份？此操作不可撤销。',function(){
+    var done=0,fail=0;
+    names.forEach(function(n){
+      fetch('/api/chat_backup_delete?name='+encodeURIComponent(n)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+        d.success?done++:fail++;
+        if(done+fail===names.length){showAlert('已删除 '+done+' 个'+(fail?'，失败 '+fail+' 个':''),fail?'error':'success');loadWechatBackups()}
+      }).catch(function(){fail++;if(done+fail===names.length)loadWechatBackups()});
+    });
+  });
+}
+function remoteDeleteSelected(){
+  var names=[];document.querySelectorAll('.remoteBkItem').forEach(function(cb){if(cb.checked)names.push(cb.value)});
+  if(!names.length){mtNotice('请先勾选要删除的备份','error');return}
+  mtConfirm('批量删除备份','确认删除选中的 '+names.length+' 个备份？\n本机副本与远程备份都会删除，此操作不可撤销。',function(){
+    if(typeof mtNotice==='function')mtNotice('正在删除 '+names.length+' 个备份...','info');
+    fetch('/api/remote_backup?action=delete&names='+encodeURIComponent(names.join(','))+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+      if(typeof mtModal==='function')mtModal('批量删除结果',d.output||'无输出',null,{okText:'关闭'});
+      else showAlert(d.output||'完成',d.success?'success':'error');
+      loadRemoteBackups();
+    }).catch(function(e){showAlert('删除失败: '+e.message,'error')});
+  });
 }

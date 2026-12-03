@@ -16,7 +16,7 @@
 (function () {
   'use strict';
 
-  var REFRESH_MS = 5000;          // 资源 & 服务
+  var REFRESH_MS = 10000;         // 资源 & 服务（后端 60s 后台自动刷新快照，10s 轮询足够）
   var SLOW_MS = 30000;            // 告警队列
   var SLOWER_MS = 60000;         // 备份 & 留痕概览
   var MAX_LOCAL = 60;            // 本地累积点数（5min）
@@ -111,14 +111,15 @@
   }
   function debounce(fn, ms) { var t; return function () { var a = arguments, s = this; clearTimeout(t); t = setTimeout(function () { fn.apply(s, a); }, ms); }; }
 
-  function getJSON(url, cb) {
+  function getJSON(url, cb, errCb) {
     var _settled = false;
     var _done = function (d) { if (!_settled) { _settled = true; cb(d); } };
+    var _fail = function (e) { if (!_settled) { _settled = true; if (typeof errCb === 'function') errCb(e); else cb(null); } };
     // 15 秒超时兜底：避免 fetch 卡死时 UI 永远停在「加载中」
-    var _timer = setTimeout(function () { _done(null); }, 15000);
+    var _timer = setTimeout(function () { _fail(new Error('timeout')); }, 15000);
     fetch(url, { cache: 'no-store' })
-      .then(function (r) { clearTimeout(_timer); return r.ok ? r.json() : null; })
-      .then(function (d) { _done(d); }).catch(function () { clearTimeout(_timer); _done(null); });
+      .then(function (r) { clearTimeout(_timer); return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); })
+      .then(function (d) { _done(d); }).catch(function (e) { clearTimeout(_timer); _fail(e); });
   }
   // 暴露到全局：其他页面脚本（openclaw.js/memotrace.js 等）为独立全局作用域，需复用此函数
   window.getJSON = getJSON;
@@ -659,6 +660,9 @@
       lastMtOverview = mt.overview || {};
       lastClaw = claw;
       renderAiCard(svc, lastMtOverview, claw);
+
+      // Memos 笔记卡片（内部 60s 节流，避免高频打 Memos API）
+      renderMemosStats();
 
       // 应用磁盘：apps_disk 为纯数组，包装成 renderAppDisk 期望的 {apps,total_bytes}
       var appArr = sys.apps_disk || [];
@@ -1263,6 +1267,31 @@
   window.openDetail = openDetail;   // 供卡片 onclick 调用
   window.openResCell = openResCell; // 供系统资源概览格子 onclick 调用
 
+  // ── Memos 笔记统计卡片（60s 节流） ──
+  var _memosLastFetch = 0;
+  function renderMemosStats(force){
+    var now = Date.now();
+    if(!force && now - _memosLastFetch < 60000) return;
+    _memosLastFetch = now;
+    var total = $('memo-total'), today = $('memo-today'), month = $('memo-month'), tag = $('memosTag');
+    fetch('/api/memos_stats?t=' + now)
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); })
+      .then(function (d) {
+        if(!total) return;
+        if(!d || !d.success){
+          total.textContent = '—'; today.textContent = '—'; month.textContent = '—';
+          if(tag){ tag.textContent = (d && d.error && d.error.indexOf('未配置') !== -1) ? '未配置' : '离线'; tag.className = 'card-tag red'; }
+          return;
+        }
+        total.textContent = d.total; today.textContent = d.today; month.textContent = d.month;
+        if(tag){ tag.textContent = '已接入'; tag.className = 'card-tag green'; }
+      })
+      .catch(function () {
+        if(tag){ tag.textContent = '离线'; tag.className = 'card-tag red'; }
+      });
+  }
+  window.renderMemosStats = renderMemosStats;
+
   // 全局兼容桩：admin.js 初始化会调用 window.loadStatus() 渲染服务状态网格，
   // 缺失会导致 Promise.all 抛 ReferenceError 使二级页面白屏。这里复用本仪表盘的 refresh()。
   window.loadStatus = function () { try { refresh(); } catch (e) {} };
@@ -1280,6 +1309,15 @@
     // 旧代码 3 个 interval 全调 loadSnapshot，导致 /api/dashboard_snapshot 被狂打）
     refresh();
     timer = setInterval(refresh, REFRESH_MS);
+    // 页面切后台暂停轮询、回前台立即刷新（避免长时间挂后台累计数千次无效请求）
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        if (timer) { clearInterval(timer); timer = null; }
+      } else {
+        refresh();
+        if (!timer) timer = setInterval(refresh, REFRESH_MS);
+      }
+    });
     _startUptimeTicker();
     function resizeAll() {
       Object.keys(charts).forEach(function (k) { var c = charts[k]; if (c && c.resize) c.resize(); });

@@ -51,7 +51,7 @@ function saveProxyOnly(btn){
   }).catch(function(e){btn.disabled=false;btn.textContent=orig;showAlert('网络错误','error')});
 }
 
-function saveAll(){
+function saveAll(btn){
   var pd=collectProxy();
   var parts=[];
   if(pd)parts.push('proxy_data='+encodeURIComponent(JSON.stringify(pd)));
@@ -66,7 +66,8 @@ function saveAll(){
   if(data.DOMAIN_NAME) data.DOMAIN_NAME=data.DOMAIN_NAME.replace(/^https?:\/\//,'');
   for(var k in data)parts.push(encodeURIComponent(k)+'='+encodeURIComponent(data[k]));
 
-  var btn=event.target;if(!btn)btn=(typeof event!=='undefined'&&event)?event.target:null;if(!btn)return;btn.disabled=true;var orig=btn.textContent;btn.textContent='保存并应用...';
+  if(!btn||!btn.tagName)btn=(typeof window.event!=='undefined'&&window.event)?window.event.target:null;
+  if(!btn||!btn.tagName)return;btn.disabled=true;var orig=btn.textContent;btn.textContent='保存并应用...';
   fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:parts.join('&')})
   .then(function(r){if(r.status===401){window.location.href='/login';throw new Error('expired')}return r.json()})
   .then(function(d){btn.disabled=false;btn.textContent=orig;

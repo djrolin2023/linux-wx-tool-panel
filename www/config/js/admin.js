@@ -59,7 +59,7 @@ var sectionToPath = {
   'dashboard':'/', 'services':'/services', 'basic':'/basic', 'network':'/network', 'domain':'/domain',
   'ssl':'/ssl', 'notify':'/notify', 'ddns':'/ddns', 'openclaw':'/openclaw',
   'tools':'/diagnostic', 'memotrace':'/memotrace',
-  'backup':'/backup', 'about':'/about', 'legal':'/legal'
+  'backup':'/backup', 'about':'/about', 'legal':'/legal', 'memos':'/memos'
 };
 var pathToSection = {};
 Object.keys(sectionToPath).forEach(function(sec){
@@ -295,11 +295,12 @@ function switchSection(section, skipPush){
     case 'memotrace':
       loadMemotrace();
       break;
-    case 'backup': loadBackups();loadWechatBackups();loadBackupCurrentConfig();break;
+    case 'backup': loadBackups();loadWechatBackups();loadBackupCurrentConfig();if(typeof loadBackupConfig==='function')loadBackupConfig();if(typeof sysSchedRefresh==='function')sysSchedRefresh();if(typeof backupTab==='function')backupTab('local');if(typeof loadRemoteBackups==='function')loadRemoteBackups();break;
     case 'overview': loadOverview();break;
     case 'openclaw': loadOpenclaw();break;
     case 'about': break;
     case 'legal': loadLegal(); break;
+    case 'memos': if(typeof loadMemosPage==='function') loadMemosPage(); break;
   }
 }
 

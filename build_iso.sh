@@ -241,7 +241,7 @@ case "$1" in
     sleep 1
 
     # 启动 VNC
-    tightvncserver :${DISPLAY_NUM} -geometry 1920x1080 -depth 24 -localhost no
+    tightvncserver :${DISPLAY_NUM} -geometry 1920x1080 -depth 24 -localhost
     sleep 2
 
     # 启动 XFCE 桌面

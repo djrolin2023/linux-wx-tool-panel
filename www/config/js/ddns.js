@@ -81,7 +81,10 @@ function loadDDNSConfig(){
       var oc=sw.getAttribute('onchange');
       sw.removeAttribute('onchange');
       sw.checked=!!d.enabled;
-      toggleDDNS();
+      // 只同步显隐，绝不调 toggleDDNS()——它会在开关为开时再次调 loadDDNSConfig()，
+      // 形成「回调→toggleDDNS→loadDDNSConfig→回调」死循环（65 次/秒请求风暴）
+      var area=document.getElementById('ddnsConfigArea');
+      if(area) area.style.display=sw.checked?'block':'none';
       if(oc) sw.setAttribute('onchange', oc);
     }
     toggleIpMode('ipv4');toggleIpMode('ipv6');

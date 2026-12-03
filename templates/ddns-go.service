@@ -1,0 +1,12 @@
+[Unit]
+Description=DDNS-GO Service
+After=network.target
+
+[Service]
+ExecStart=__DDNS_DIR__/ddns-go -l :__DDNS_PORT__ -f 300
+WorkingDirectory=__DDNS_DIR__
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -25,6 +25,53 @@ IMAGE_KEY_FILE = "/wechat/image_aes_key.txt"
 CADDY_FILE = "/etc/caddy/Caddyfile"
 
 
+def _safe_extract(zf, root, prefix=None):
+    """安全解压：逐条校验目标路径，可选只解压指定前缀下的成员。"""
+    root_abs = os.path.abspath(root)
+    for member in zf.namelist():
+        if prefix and not (member.startswith(prefix) or member == 'image_aes_key.txt'):
+            continue
+        dest = os.path.abspath(os.path.join(root, member))
+        if not (dest == root_abs or dest.startswith(root_abs + os.sep)):
+            raise ValueError('备份包含非法路径: %s' % member)
+        if member.endswith('/'):
+            os.makedirs(dest, exist_ok=True)
+            continue
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with zf.open(member) as src, open(dest, 'wb') as out:
+            out.write(src.read())
+
+
+def _snapshot_memotrace(zf):
+    if os.path.isdir(MEMOTRACE_DATA):
+        for root, _, files in os.walk(MEMOTRACE_DATA):
+            if 'decrypted_cache' in root:
+                continue
+            for file in files:
+                full = os.path.join(root, file)
+                zf.write(full, os.path.relpath(full, WECHAT_ROOT))
+    for key_name in MEMOTRACE_KEY_FILES:
+        key_path = os.path.join(MEMOTRACE_DIR, key_name)
+        if os.path.exists(key_path):
+            zf.write(key_path, os.path.relpath(key_path, WECHAT_ROOT))
+    if os.path.exists(IMAGE_KEY_FILE):
+        zf.write(IMAGE_KEY_FILE, os.path.relpath(IMAGE_KEY_FILE, WECHAT_ROOT))
+
+
+def _snapshot_config_files(file_map):
+    ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+    root = os.path.join(BACKUP_DIR, f'config_restore_before_{ts}')
+    targets = set(file_map.values())
+    targets.update(os.path.join(SSL_DIR, n) for n in ('full.crt', 'private.key'))
+    for target in targets:
+        if not os.path.isfile(target):
+            continue
+        dest = os.path.join(root, os.path.relpath(target, WECHAT_ROOT))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy2(target, dest)
+    return root
+
+
 # ========== 加密工具 ==========
 def backup_derive_key(password, salt=None):
     if salt is None:
@@ -186,6 +233,10 @@ def backup_import_restore(file_data, password):
         configs = data.get('configs', {})
         if not configs:
             return False, '备份中没有配置数据'
+        try:
+            snapshot_root = _snapshot_config_files(file_map)
+        except Exception:
+            snapshot_root = ''
         restored = []
         for key, content in configs.items():
             if key in file_map:
@@ -207,7 +258,11 @@ def backup_import_restore(file_data, password):
                 restored.append(ssl_name)
         if not restored:
             return False, '备份中没有可恢复的配置文件'
-        return True, f'已恢复 {len(restored)} 个文件: {", ".join(restored)}'
+        msg = f'已恢复 {len(restored)} 个文件: {", ".join(restored)}'
+        if snapshot_root:
+            msg += f'；恢复前快照: {snapshot_root}'
+        msg += '；请重启相关服务使配置生效'
+        return True, msg
     except json.JSONDecodeError:
         return False, '备份数据格式错误'
     except Exception as e:
@@ -219,12 +274,13 @@ def chat_backup_list():
     os.makedirs(CHAT_BACKUP_DIR, exist_ok=True)
     files = []
     for f in sorted(os.listdir(CHAT_BACKUP_DIR), reverse=True):
-        if f.endswith('.zip') and f.startswith('wechat_backup_'):
+        if f.endswith('.zip') and (f.startswith('wechat_backup_') or f.startswith('memotrace_backup_')):
             fpath = os.path.join(CHAT_BACKUP_DIR, f)
             stat = os.stat(fpath)
             files.append({
                 'name': f,
                 'label': f[:-4],
+                'kind': 'memotrace' if f.startswith('memotrace_backup_') else 'chat',
                 'size': stat.st_size,
                 'size_str': f'{stat.st_size / 1024:.1f} KB' if stat.st_size < 1024 * 1024 * 1024
                 else f'{stat.st_size / (1024 * 1024 * 1024):.1f} GB',
@@ -264,6 +320,48 @@ def chat_backup_create():
         return False, f'备份失败: {str(e)}'
 
 
+MEMOTRACE_DIR = '/wechat/www/memotrace'
+MEMOTRACE_DATA = os.path.join(MEMOTRACE_DIR, 'data')
+MEMOTRACE_KEY_FILES = ['db_key.txt', 'all_keys.json']
+
+
+def memotrace_backup_create():
+    """备份 MemoTrace 分析结果、密钥与导出数据（不含原始微信数据库）。"""
+    os.makedirs(CHAT_BACKUP_DIR, exist_ok=True)
+    if not os.path.isdir(MEMOTRACE_DATA):
+        return False, 'MemoTrace 数据目录不存在'
+    ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+    fname = f'memotrace_backup_{ts}.zip'
+    fpath = os.path.join(CHAT_BACKUP_DIR, fname)
+    count = 0
+    try:
+        import zipfile
+        with zipfile.ZipFile(fpath, 'w', zipfile.ZIP_DEFLATED) as zf:
+            for root, _, files in os.walk(MEMOTRACE_DATA):
+                # 跳过解密缓存（体积大且可重建）
+                if 'decrypted_cache' in root:
+                    continue
+                for file in files:
+                    full = os.path.join(root, file)
+                    zf.write(full, os.path.relpath(full, WECHAT_ROOT))
+                    count += 1
+            for key_name in MEMOTRACE_KEY_FILES:
+                key_path = os.path.join(MEMOTRACE_DIR, key_name)
+                if os.path.exists(key_path):
+                    zf.write(key_path, os.path.relpath(key_path, WECHAT_ROOT))
+                    count += 1
+            if os.path.exists(IMAGE_KEY_FILE):
+                zf.write(IMAGE_KEY_FILE, os.path.relpath(IMAGE_KEY_FILE, WECHAT_ROOT))
+                count += 1
+        size = os.path.getsize(fpath)
+        return True, f'备份成功: {fname} ({size / 1024 / 1024:.1f} MB, {count} 个文件)'
+    except Exception as e:
+        if os.path.exists(fpath):
+            try: os.remove(fpath)
+            except Exception: pass
+        return False, f'备份失败: {str(e)}'
+
+
 def chat_backup_delete(name):
     fname = os.path.basename(name)
     fpath = os.path.join(CHAT_BACKUP_DIR, fname)
@@ -273,8 +371,34 @@ def chat_backup_delete(name):
     return False, '备份文件不存在'
 
 
+def memotrace_backup_restore(name):
+    """只恢复 MemoTrace 数据与密钥，不清空微信聊天记录。"""
+    import zipfile
+    fname = os.path.basename(name)
+    if not fname.startswith('memotrace_backup_') or not fname.endswith('.zip'):
+        return False, '不是 MemoTrace 备份包'
+    fpath = os.path.join(CHAT_BACKUP_DIR, fname)
+    if not os.path.isfile(fpath):
+        return False, '备份文件不存在'
+    ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+    auto_bk = os.path.join(CHAT_BACKUP_DIR, f'memotrace_backup_before_restore_{ts}.zip')
+    try:
+        with zipfile.ZipFile(auto_bk, 'w', zipfile.ZIP_DEFLATED) as zf:
+            _snapshot_memotrace(zf)
+    except Exception as e:
+        return False, f'自动备份当前 MemoTrace 数据失败: {str(e)}'
+    try:
+        with zipfile.ZipFile(fpath, 'r') as zf:
+            _safe_extract(zf, WECHAT_ROOT, prefix='www/memotrace/')
+        return True, f'MemoTrace 恢复完成（已快照到 {os.path.basename(auto_bk)}）'
+    except Exception as e:
+        return False, f'恢复失败: {str(e)}'
+
+
 def chat_backup_restore(name):
     fname = os.path.basename(name)
+    if fname.startswith('memotrace_backup_'):
+        return False, 'MemoTrace 备份需使用专用恢复入口，避免清空聊天记录'
     fpath = os.path.join(CHAT_BACKUP_DIR, fname)
     if not os.path.exists(fpath) or not fname.endswith('.zip'):
         return False, '备份文件不存在'
@@ -300,18 +424,7 @@ def chat_backup_restore(name):
                 shutil.rmtree(item_path)
 
         with zipfile.ZipFile(fpath, 'r') as zf:
-            root_abs = os.path.abspath(WECHAT_ROOT)
-            for member in zf.namelist():
-                # Zip Slip 防护：逐条校验解压目标仍落在 WECHAT_ROOT 内
-                dest = os.path.abspath(os.path.join(WECHAT_ROOT, member))
-                if not (dest == root_abs or dest.startswith(root_abs + os.sep)):
-                    return False, f'备份包含非法路径，已拒绝解压: {member}'
-                if member.endswith('/'):
-                    os.makedirs(dest, exist_ok=True)
-                else:
-                    os.makedirs(os.path.dirname(dest), exist_ok=True)
-                    with zf.open(member) as src, open(dest, 'wb') as out:
-                        out.write(src.read())
+            _safe_extract(zf, WECHAT_ROOT)
 
         return True, f'恢复完成 (已自动备份当前记录到 {auto_bk})'
     except Exception as e:
@@ -348,7 +461,7 @@ def chat_backup_import(file_data):
                 shutil.rmtree(item_path)
 
         with zipfile.ZipFile(import_bk, 'r') as zf:
-            zf.extractall(WECHAT_ROOT)
+            _safe_extract(zf, WECHAT_ROOT)
 
         return True, f'导入成功: {os.path.basename(import_bk)}'
     except zipfile.BadZipFile:

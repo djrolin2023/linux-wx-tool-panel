@@ -2,7 +2,7 @@
 # ============================================
 # 乾明Linux微信运维管理面板 - 一键安装脚本
 # 作者：乾明工作室 | https://wanglin.gd.cn
-# 版本：1.0.0
+# 版本：1.0.2
 # ============================================
 set -e
 
@@ -112,6 +112,9 @@ main() {
         exit 1
     fi
 
+    # 日志目录必须先于首次日志写入创建（否则 set -e 下 tee/重定向失败直接退出）
+    mkdir -p "$WECHAT_ROOT" "$LOG_DIR"
+
     detect_os_type
     log_info "检测到系统: ${OS_NAME}"
     log_info "主机名: $(hostname)"
@@ -147,7 +150,7 @@ main() {
     echo -e "\n${CYAN}========================================${NC}"
     echo -e "${YELLOW}  步骤5: 安装微信客户端${NC}"
     echo -e "${CYAN}========================================${NC}"
-    install_wechat_client
+    install_wechat_client || log_warn "微信客户端安装未完成（见上方提示），安装继续"
 
     # 步骤6: 设置noVNC
     echo -e "\n${CYAN}========================================${NC}"
@@ -261,10 +264,13 @@ install_system_deps() {
     apt-get install -y --no-install-recommends xfce4 xfce4-goodies >> "$INSTALL_LOG" 2>&1
 
     log_info "安装Web相关..."
-    apt-get install -y python3 python3-pip nginx >> "$INSTALL_LOG" 2>&1
+    apt-get install -y python3 python3-pip caddy >> "$INSTALL_LOG" 2>&1
 
     log_info "安装websockify..."
-    pip3 install websockify >> "$INSTALL_LOG" 2>&1
+    pip3 install websockify >> "$INSTALL_LOG" 2>&1 \
+        || pip3 install --break-system-packages websockify >> "$INSTALL_LOG" 2>&1 \
+        || apt-get install -y websockify >> "$INSTALL_LOG" 2>&1 \
+        || log_warn "websockify 安装失败，noVNC 可能不可用（详见日志）"
 
     log_info "系统依赖安装完成"
 }
@@ -316,8 +322,16 @@ WECHAT_URL="https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.de
 WECHAT_CHECK_URL="https://linux.weixin.qq.com/"
 DEFAULT_VNC_PORT=5901; DEFAULT_NOVNC_PORT=6080
 DEFAULT_API_PORT=8090; DEFAULT_DDNS_PORT=9876
-DEFAULT_RESOLUTION="1920x1080"; VERSION="1.0.0"
+DEFAULT_RESOLUTION="1920x1080"; VERSION="1.0.2"
 CONSTANTS_EOF
+
+    # 统一来源：/wechat/templates/wechat-start.sh（VNC+XFCE+微信，仅本机监听）
+    if [ -f "$WECHAT_ROOT/templates/wechat-start.sh" ]; then
+        cp "$WECHAT_ROOT/templates/wechat-start.sh" /usr/local/bin/wechat-start
+        chmod +x /usr/local/bin/wechat-start
+    else
+        log_warn "模板缺失: $WECHAT_ROOT/templates/wechat-start.sh"
+    fi
 
     log_info "核心脚本部署完成"
 }
@@ -349,10 +363,10 @@ setup_vnc_password() {
 
     mkdir -p "$VNC_DIR/.vnc" /root/.vnc
     echo "$p1" | vncpasswd -f > "$VNC_DIR/.vnc/passwd" 2>/dev/null || {
-        # fallback: 使用python生成
-        python3 -c "
-import hashlib, struct
-pw = '$p1'
+        # fallback: 使用python生成（经环境变量传参，避免密码含引号时注入报错）
+        VNC_PW="$p1" python3 -c "
+import os
+pw = os.environ.get('VNC_PW', '')
 result = bytearray(8)
 result[:len(pw)] = pw.encode()[:8]
 key = bytes([23,82,107,6,35,78,88,7])
@@ -381,16 +395,20 @@ install_wechat_client() {
 
     if [ ! -f "$deb_file" ]; then
         log_info "下载微信安装包..."
-        wget -O "$deb_file" "$(source "$ENV_FILE" 2>/dev/null; echo "${WECHAT_URL:-https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb}")" >> "$INSTALL_LOG" 2>&1
-        if [ $? -ne 0 ]; then
-            log_error "下载失败，请检查网络"
+        local wechat_url="$(source "$ENV_FILE" 2>/dev/null; echo "${WECHAT_URL:-https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb}")"
+        if ! wget -O "$deb_file" "$wechat_url" >> "$INSTALL_LOG" 2>&1; then
+            log_error "下载失败，请检查网络（详见日志: $INSTALL_LOG）"
+            rm -f "$deb_file"
             return 1
         fi
     fi
 
     log_info "安装微信..."
-    dpkg -i "$deb_file" >> "$INSTALL_LOG" 2>&1
-    apt-get install -f -y >> "$INSTALL_LOG" 2>&1
+    if ! dpkg -i "$deb_file" >> "$INSTALL_LOG" 2>&1; then
+        log_info "检测到依赖缺失，尝试 apt-get -f 自动修复..."
+        apt-get install -f -y >> "$INSTALL_LOG" 2>&1
+        dpkg -i "$deb_file" >> "$INSTALL_LOG" 2>&1 || { log_error "微信客户端安装失败（详见日志）"; return 1; }
+    fi
 
     # 记录版本
     local ver=$(dpkg -l wechat 2>/dev/null | grep wechat | awk '{print $3}')
@@ -407,32 +425,26 @@ setup_novnc() {
         log_info "克隆noVNC..."
         cd /tmp
         rm -rf novnc-clone
-        git clone https://github.com/novnc/noVNC.git novnc-clone >> "$INSTALL_LOG" 2>&1
-        cp -r novnc-clone/* "$NOVNC_DIR/"
+        if git clone --depth 1 https://github.com/novnc/noVNC.git novnc-clone >> "$INSTALL_LOG" 2>&1; then
+            cp -r novnc-clone/* "$NOVNC_DIR/"
+        else
+            log_warn "noVNC 克隆失败，请检查网络后手动执行: git clone https://github.com/novnc/noVNC.git $NOVNC_DIR"
+        fi
         rm -rf novnc-clone
+        cd - >/dev/null
     fi
 
-    # 创建novnc-start脚本
-    cat > "$NOVNC_START_BIN" << 'NOVNCSCRIPT'
-#!/bin/bash
-source /wechat/config/env.sh 2>/dev/null
-VNC_PORT="${VNC_PORT:-5901}"
-NOVNC_PORT="${NOVNC_PORT:-6080}"
-NOVNC_DIR="/wechat/program/noVNC"
-LOG_DIR="/wechat/logs"
-
-# 杀掉旧进程
-pkill -f "novnc_proxy.*$NOVNC_PORT" 2>/dev/null
-pkill -f "websockify.*$NOVNC_PORT" 2>/dev/null
-sleep 1
-
-cd "$NOVNC_DIR"
-if [ -f "$NOVNC_DIR/utils/novnc_proxy" ]; then
-    nohup python3 "$NOVNC_DIR/utils/novnc_proxy" --listen "$NOVNC_PORT" --vnc "localhost:$VNC_PORT" --web "$NOVNC_DIR" >> "$LOG_DIR/novnc.log" 2>&1 &
-fi
-echo "noVNC已启动: http://$(ip -4 addr show scope global 2>/dev/null | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -1):$NOVNC_PORT/vnc.html"
-NOVNCSCRIPT
-    chmod +x "$NOVNC_START_BIN"
+    # noVNC 启动脚本以 /wechat/templates/start-novnc.sh 为唯一来源（含 127.0.0.1 绑定）
+    local tpl="$WECHAT_ROOT/templates/start-novnc.sh"
+    if [ -f "$tpl" ]; then
+        mkdir -p "$WECHAT_ROOT/program"
+        cp "$tpl" "$WECHAT_ROOT/program/start-novnc.sh"
+        chmod +x "$WECHAT_ROOT/program/start-novnc.sh"
+        printf '#!/bin/bash\nexec /bin/bash /wechat/program/start-novnc.sh "$@"\n' > "$NOVNC_START_BIN"
+        chmod +x "$NOVNC_START_BIN"
+    else
+        log_warn "模板缺失: $tpl（noVNC 启动脚本未生成）"
+    fi
 
     log_info "noVNC配置完成"
 }
@@ -454,10 +466,15 @@ setup_shurufa() {
             }
         fi
         if [ -f "$sogou_deb" ] && [ -s "$sogou_deb" ]; then
-            dpkg -i "$sogou_deb" >> "$INSTALL_LOG" 2>&1
-            apt-get install -f -y >> "$INSTALL_LOG" 2>&1
-            save_env_val "SHURUFA_ENABLED" "true"
-            log_info "搜狗输入法安装完成"
+            if ! dpkg -i "$sogou_deb" >> "$INSTALL_LOG" 2>&1; then
+                log_info "检测到依赖缺失，尝试 apt-get -f 自动修复..."
+                apt-get install -f -y >> "$INSTALL_LOG" 2>&1
+                dpkg -i "$sogou_deb" >> "$INSTALL_LOG" 2>&1 || log_warn "搜狗输入法安装失败，可稍后手动安装"
+            fi
+            if dpkg -s sogoupinyin &>/dev/null; then
+                save_env_val "SHURUFA_ENABLED" "true"
+                log_info "搜狗输入法安装完成"
+            fi
         fi
     else
         save_env_val "SHURUFA_ENABLED" "false"
@@ -476,9 +493,9 @@ setup_domain() {
             save_env_val "DOMAIN_NAME" "$domain_name"
             save_env_val "DOMAIN_ENABLED" "true"
 
-            if confirm "是否配置Nginx反向代理？"; then
+            if confirm "是否配置 Caddy 反向代理（自动 HTTPS）？"; then
                 save_env_val "NGINX_ENABLED" "true"
-                setup_nginx_proxy "$domain_name"
+                setup_caddy_proxy "$domain_name"
             fi
             log_info "域名配置完成: $domain_name"
         fi
@@ -487,67 +504,22 @@ setup_domain() {
     fi
 }
 
-setup_nginx_proxy() {
+setup_caddy_proxy() {
     local domain="$1"
-    local novnc_port="${NOVNC_PORT:-6080}"
-    local api_port="${API_PORT:-8090}"
-    local conf_file="/etc/nginx/conf.d/wechat.conf"
-
-    cat > "$conf_file" << NGINX_EOF
-server {
-    listen 80;
-    server_name ${domain};
-    
-    # 配置面板
-    location / {
-        proxy_pass http://127.0.0.1:${api_port};
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-    }
-    
-    # noVNC WebSocket
-    location /websockify {
-        proxy_pass http://127.0.0.1:${novnc_port};
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host \$host;
-    }
-}
-
-# SSL配置（如需HTTPS取消注释）
-# server {
-#     listen 443 ssl http2;
-#     server_name ${domain};
-#     ssl_certificate /wechat/ssl/full.crt;
-#     ssl_certificate_key /wechat/ssl/private.key;
-#     
-#     location / {
-#         proxy_pass http://127.0.0.1:${api_port};
-#         proxy_http_version 1.1;
-#         proxy_set_header Upgrade \$http_upgrade;
-#         proxy_set_header Connection "upgrade";
-#         proxy_set_header Host \$host;
-#         proxy_set_header X-Real-IP \$remote_addr;
-#     }
-#     
-#     location /websockify {
-#         proxy_pass http://127.0.0.1:${novnc_port};
-#         proxy_http_version 1.1;
-#         proxy_set_header Upgrade \$http_upgrade;
-#         proxy_set_header Connection "upgrade";
-#     }
-# }
-NGINX_EOF
-
-    nginx -t >> "$INSTALL_LOG" 2>&1 && systemctl reload nginx >> "$INSTALL_LOG" 2>&1
-    save_env_val "NGINX_CONF" "$conf_file"
-    log_info "Nginx反向代理配置完成"
+    # Caddyfile 唯一来源：/wechat/www/api/proxy.py（与面板"域名/代理"设置共用）
+    if python3 - "$domain" >> "$INSTALL_LOG" 2>&1 <<'PY'
+import sys
+sys.path.insert(0, '/wechat/www')
+from api.proxy import apply_domain_config
+ok, msg = apply_domain_config({'DOMAIN_ENABLED': 'true', 'DOMAIN_NAME': sys.argv[1]})
+print('Caddy apply:', ok, msg)
+sys.exit(0 if ok else 1)
+PY
+    then
+        log_info "Caddy 反向代理配置完成（自动 HTTPS）"
+    else
+        log_warn "Caddy 反向代理配置失败，请查看日志: $INSTALL_LOG"
+    fi
 }
 
 # ============================================
@@ -615,31 +587,26 @@ setup_ddns() {
 
         if [ -n "$ddns_url" ]; then
             cd /tmp
-            wget -O ddns-go.tar.gz "$ddns_url" >> "$INSTALL_LOG" 2>&1
-            tar -xzf ddns-go.tar.gz -C "$DDNS_DIR/" >> "$INSTALL_LOG" 2>&1
+            if wget -O ddns-go.tar.gz "$ddns_url" >> "$INSTALL_LOG" 2>&1; then
+                tar -xzf ddns-go.tar.gz -C "$DDNS_DIR/" >> "$INSTALL_LOG" 2>&1
+                chmod +x "$DDNS_DIR/ddns-go"
+
+                # 创建systemd服务（模板化）
+                if [ -f "$WECHAT_ROOT/templates/ddns-go.service" ]; then
+                    sed -e "s|__DDNS_DIR__|$DDNS_DIR|g" -e "s|__DDNS_PORT__|$ddns_port|g" \
+                        "$WECHAT_ROOT/templates/ddns-go.service" > /etc/systemd/system/ddns-go.service
+                else
+                    log_warn "DDNS-GO 服务模板缺失"
+                fi
+                systemctl daemon-reload
+                systemctl enable ddns-go 2>/dev/null
+                systemctl start ddns-go 2>/dev/null
+
+                log_info "DDNS-GO安装完成，管理面板: http://$(get_local_ip):${ddns_port}"
+            else
+                log_warn "DDNS-GO 下载失败，请检查网络后手动安装（详见日志）"
+            fi
             rm -f ddns-go.tar.gz
-            chmod +x "$DDNS_DIR/ddns-go"
-
-            # 创建systemd服务
-            cat > /etc/systemd/system/ddns-go.service << DDNS_SVC
-[Unit]
-Description=DDNS-GO Service
-After=network.target
-
-[Service]
-ExecStart=$DDNS_DIR/ddns-go -l :${ddns_port} -f 300
-WorkingDirectory=$DDNS_DIR
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-DDNS_SVC
-            systemctl daemon-reload
-            systemctl enable ddns-go 2>/dev/null
-            systemctl start ddns-go 2>/dev/null
-
-            log_info "DDNS-GO安装完成，管理面板: http://$(get_local_ip):${ddns_port}"
         else
             log_warn "不支持的架构: $arch"
         fi
@@ -683,73 +650,18 @@ setup_notification() {
 # 创建systemd服务
 # ============================================
 create_systemd_services() {
-    # 获取分辨率
-    local resolution="${VNC_RESOLUTION:-1920x1080}"
-
-    # VNC服务
-    cat > /etc/systemd/system/wechat-vnc.service << VNC_SVC
-[Unit]
-Description=Linux WeChat VNC Service
-After=network.target
-
-[Service]
-Type=forking
-User=root
-Environment="USER=root"
-Environment="HOME=/root"
-ExecStartPre=/bin/sleep 2
-ExecStart=/usr/local/bin/novnc-start
-ExecStop=/bin/bash -c 'vncserver -kill :1 2>/dev/null; pkill -f novnc_proxy 2>/dev/null'
-ExecReload=/bin/systemctl restart wechat-vnc.service
-Restart=always
-RestartSec=15
-StandardOutput=append:/wechat/logs/wechat.log
-StandardError=append:/wechat/logs/wechat.log
-
-[Install]
-WantedBy=multi-user.target
-VNC_SVC
-
-    # 心跳监控服务
-    cat > /etc/systemd/system/wechat-heart.service << HEART_SVC
-[Unit]
-Description=Linux WeChat Heartbeat Monitor
-After=wechat-vnc.service
-
-[Service]
-Type=simple
-User=root
-ExecStart=/usr/local/bin/wechat heartbeat
-Restart=always
-RestartSec=10
-StandardOutput=append:/wechat/logs/heartbeat.log
-StandardError=append:/wechat/logs/heartbeat.log
-
-[Install]
-WantedBy=multi-user.target
-WECHAT_HEART_SVC
-HEART_SVC
-
-    # API配置面板服务
-    cat > /etc/systemd/system/wechat-api.service << API_SVC
-[Unit]
-Description=Linux WeChat Config API Service
-After=network.target
-
-[Service]
-Type=simple
-User=root
-WorkingDirectory=/wechat/config
-ExecStart=/usr/bin/python3 /wechat/config/api.py
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-API_SVC
-
+    # 唯一来源：/wechat/templates/*.service（与现役部署一致）
+    local tpl_dir="$WECHAT_ROOT/templates"
+    local svc
+    for svc in wechat-vnc wechat-heart wechat-api wechat-novnc wechat-memotrace; do
+        if [ -f "$tpl_dir/$svc.service" ]; then
+            cp "$tpl_dir/$svc.service" "/etc/systemd/system/$svc.service"
+        else
+            log_warn "服务模板缺失: $tpl_dir/$svc.service"
+        fi
+    done
     systemctl daemon-reload
-    log_info "系统服务创建完成"
+    log_info "系统服务创建完成（模板: $tpl_dir）"
 }
 
 # ============================================
@@ -779,9 +691,10 @@ setup_system_optimizations() {
 }
 LOGROTATE
 
-    # 防火墙一键放行
+    # 防火墙一键放行（必须先放行 SSH 22，再 enable，否则会锁死远程会话）
     log_info "配置防火墙..."
     if command -v ufw &>/dev/null; then
+        ufw allow 22/tcp 2>/dev/null
         ufw allow ${VNC_PORT}/tcp 2>/dev/null
         ufw allow ${NOVNC_PORT}/tcp 2>/dev/null
         ufw allow 80/tcp 2>/dev/null
@@ -789,21 +702,22 @@ LOGROTATE
         ufw allow ${API_PORT}/tcp 2>/dev/null
         ufw allow ${DDNS_PORT}/tcp 2>/dev/null
         ufw --force enable 2>/dev/null
-        log_info "UFW防火墙已配置"
+        log_info "UFW防火墙已配置（已放行 SSH/22）"
     elif command -v firewall-cmd &>/dev/null; then
+        firewall-cmd --permanent --add-port=22/tcp 2>/dev/null
         firewall-cmd --permanent --add-port=${VNC_PORT}/tcp 2>/dev/null
         firewall-cmd --permanent --add-port=${NOVNC_PORT}/tcp 2>/dev/null
         firewall-cmd --permanent --add-port=80/tcp 2>/dev/null
         firewall-cmd --permanent --add-port=443/tcp 2>/dev/null
         firewall-cmd --permanent --add-port=8090/tcp 2>/dev/null
         firewall-cmd --reload 2>/dev/null
-        log_info "FirewallD已配置"
+        log_info "FirewallD已配置（已放行 SSH/22）"
     elif command -v iptables &>/dev/null; then
-        for port in ${VNC_PORT} ${NOVNC_PORT} 80 443 ${API_PORT} ${DDNS_PORT}; do
+        for port in 22 ${VNC_PORT} ${NOVNC_PORT} 80 443 ${API_PORT} ${DDNS_PORT}; do
             iptables -C INPUT -p tcp --dport $port -j ACCEPT 2>/dev/null || \
             iptables -I INPUT -p tcp --dport $port -j ACCEPT 2>/dev/null
         done
-        log_info "iptables已配置"
+        log_info "iptables已配置（已放行 SSH/22）"
     fi
 
     log_info "系统优化完成"
@@ -838,9 +752,11 @@ start_all_services() {
 
     # 启动VNC
     if command -v tightvncserver &>/dev/null; then
-        tightvncserver :$display -geometry "$resolution" -depth 24 -localhost no >> "$LOG_DIR/wechat.log" 2>&1
+        tightvncserver :$display -geometry "$resolution" -depth 24 -localhost >> "$LOG_DIR/wechat.log" 2>&1 \
+            || log_warn "tightvncserver 启动失败（详见日志）"
     elif command -v vncserver &>/dev/null; then
-        vncserver :$display -geometry "$resolution" -depth 24 -localhost no >> "$LOG_DIR/wechat.log" 2>&1
+        vncserver :$display -geometry "$resolution" -depth 24 -localhost >> "$LOG_DIR/wechat.log" 2>&1 \
+            || log_warn "vncserver 启动失败（详见日志）"
     fi
     sleep 3
 
@@ -868,13 +784,11 @@ start_all_services() {
         sleep 2
     fi
 
-    # 启动noVNC
+    # 启动noVNC（统一模板，含 127.0.0.1 绑定）
     log_info "启动noVNC..."
-    cd "$NOVNC_DIR"
-    pkill -f "novnc_proxy" 2>/dev/null || true
-    sleep 1
-    if [ -f "$NOVNC_DIR/utils/novnc_proxy" ]; then
-        nohup python3 "$NOVNC_DIR/utils/novnc_proxy" --listen "$novnc_port" --vnc "localhost:$vnc_port" --web "$NOVNC_DIR" >> "$LOG_DIR/novnc.log" 2>&1 &
+    pkill -f "websockify.*$novnc_port" 2>/dev/null || true
+    if [ -f "$WECHAT_ROOT/program/start-novnc.sh" ]; then
+        nohup /bin/bash "$WECHAT_ROOT/program/start-novnc.sh" >> "$LOG_DIR/novnc.log" 2>&1 &
     fi
 
     # 启用systemd服务
@@ -883,6 +797,8 @@ start_all_services() {
     systemctl enable wechat-vnc.service 2>/dev/null || true
     systemctl enable wechat-heart.service 2>/dev/null || true
     systemctl enable wechat-api.service 2>/dev/null || true
+    systemctl enable wechat-novnc.service 2>/dev/null || true
+    systemctl enable wechat-memotrace.service 2>/dev/null || true
     systemctl start wechat-api 2>/dev/null || true
 
     # 启动心跳
