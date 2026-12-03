@@ -556,6 +556,7 @@ function bkUpdateRemoteDirBtn(t){
       var ok=!!(d&&d.authorized);
       btn.style.display=ok?'':'none';btn.disabled=!ok;
       btn.title=ok?'':('请先完成 '+BK_INSTALL_LABEL[t]+' 网页授权');
+      if(ok)bkAutoFillDirs(t);
     }).catch(function(){btn.style.display='none';btn.disabled=true});
   }else{
     btn.style.display='';btn.disabled=false;btn.title='';
@@ -694,6 +695,7 @@ function bkCloudAuthFlow(t, body, foot, close){
         if(log)log.textContent=p.output||'';
         if(p.done){
           clearInterval(timer);
+          bkUpdateRemoteDirBtn(t);
           bkRenderCloudStatus();
           if(p.authorized){
             if(log)log.textContent+='\n\n✅ 授权成功！窗口将在 2 秒后自动关闭。';
@@ -758,6 +760,13 @@ function bkFillDirSelect(t,dirs,current,basePath){
   });
   sel.innerHTML=opts.map(function(o){return '<option value="'+diagEsc(o[0])+'">'+diagEsc(o[1])+'</option>'}).join('');
   if(old)sel.value=old;
+}
+function bkAutoFillDirs(t){
+  var sel=document.getElementById(BK_PATH_FIELD[t]);if(!sel||sel.tagName!=='SELECT')return;
+  var current=sel.value||'';
+  fetch('/api/remote_dir?action=list&path='+encodeURIComponent(bkPathFromInput(t,current))+bkDirQuery(t)+'&t='+Date.now())
+    .then(function(r){return r.json()}).then(function(d){if(d.success)bkFillDirSelect(t,d.dirs,current,d.path||'/')})
+    .catch(function(){});
 }
 function remoteDirBrowse(){
   var sel=document.getElementById('bkTransport');
