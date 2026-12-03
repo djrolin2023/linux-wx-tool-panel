@@ -436,3 +436,19 @@ function remoteDeleteSelected(){
     }).catch(function(e){showAlert('删除失败: '+e.message,'error')});
   });
 }
+function remoteBackupCreate(btn){
+  var orig=btn?btn.textContent:'';
+  if(btn){btn.disabled=true;btn.textContent='备份中...';}
+  function done(){if(btn){btn.disabled=false;btn.textContent=orig;}}
+  if(typeof backupConfigSave!=='function'){done();showAlert('保存配置函数未加载','error');return}
+  if(typeof mtNotice==='function')mtNotice('正在创建并上传异地备份...','info');
+  Promise.resolve(backupConfigSave()).then(function(s){
+    if(!s||!s.success)throw new Error((s&&s.msg)||'配置保存失败');
+    return fetch('/api/remote_backup?action=create&t='+Date.now()).then(function(r){return r.json()});
+  }).then(function(d){
+    done();
+    if(typeof mtModal==='function')mtModal('异地备份结果',d.output||'无输出',null,{okText:'关闭'});
+    else showAlert(d.output||'完成',d.success?'success':'error');
+    loadRemoteBackups();
+  }).catch(function(e){done();showAlert('异地备份失败: '+(e&&e.message?e.message:e),'error')});
+}

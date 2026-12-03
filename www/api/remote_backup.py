@@ -114,16 +114,45 @@ def list_remote():
             'output': '共 %d 个异地备份' % len(items)}
 
 
+AUTO_DIR = '/wechat/backup/auto'
+REQUIRED_ENV = {
+    'scp': 'BACKUP_REMOTE', 'rclone': 'BACKUP_RCLONE_REMOTE',
+    'webdav': 'BACKUP_WEBDAV_URL', 'aliyunpan': 'BACKUP_ALIYUNPAN_PATH',
+    'bypy': 'BACKUP_BAIDU_PATH',
+}
+
+
 def local_auto_list():
-    os.makedirs('/wechat/backup/auto', exist_ok=True)
+    os.makedirs(AUTO_DIR, exist_ok=True)
     items = []
-    for n in os.listdir('/wechat/backup/auto'):
+    for n in os.listdir(AUTO_DIR):
         info = _name_info(n)
         if info:
-            info['size'] = os.path.getsize(os.path.join('/wechat/backup/auto', n))
+            info['size'] = os.path.getsize(os.path.join(AUTO_DIR, n))
             items.append(info)
     items.sort(key=lambda x: x['name'], reverse=True)
     return {'success': True, 'items': items}
+
+
+def create():
+    """创建本地自动备份并立即上传异地；成功以脚本日志中的异地完成标记为准。"""
+    env = cfg.load_env()
+    transport = env.get('BACKUP_TRANSPORT', 'scp')
+    need = REQUIRED_ENV.get(transport)
+    if need and not (env.get(need) or '').strip():
+        return {'success': False, 'output': '未配置 %s，无法异地备份' % need}
+    os.makedirs(AUTO_DIR, exist_ok=True)
+    before = set(os.listdir(AUTO_DIR))
+    ok, out = _run(['bash', '/wechat/lib/backup.sh'], timeout=600)
+    after = set(os.listdir(AUTO_DIR))
+    fresh = sorted(after - before, reverse=True)
+    name = fresh[0] if fresh else ''
+    uploaded = '异地备份完成' in out
+    msg = out[-4000:] or '备份脚本无输出'
+    if not uploaded:
+        msg += '\n\n本地备份已生成，但异地上传未成功；请检查配置、授权后重试。'
+    return {'success': bool(ok and uploaded), 'output': msg.strip(),
+            'name': name, 'local': local_auto_list().get('items', [])}
 
 
 def fetch(name):
