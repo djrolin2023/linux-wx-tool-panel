@@ -76,24 +76,24 @@
         <div id="bkHelp" style="font-size:.78rem;line-height:1.8;background:var(--bg-secondary);padding:10px 12px;border-radius:8px;margin-bottom:10px;white-space:pre-wrap"></div>
 
         <div id="bkFields_scp" class="bkFields" style="display:grid;gap:8px">
-          <input type="text" id="bkScp" placeholder="SCP 目标：root@服务器IP:/备份目录" style="font-size:.8rem;padding:6px 8px">
+          <select id="bkScp" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">SCP 目标（浏览远程目录选择）</option></select>
         </div>
         <div id="bkFields_rclone" class="bkFields" style="display:none;grid-template-columns:1fr;gap:8px">
-          <input type="text" id="bkRclone" placeholder="rclone 远程：remote:备份目录" style="font-size:.8rem;padding:6px 8px">
+          <select id="bkRclone" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">rclone 远程目录（浏览远程目录选择）</option></select>
         </div>
         <div id="bkFields_webdav" class="bkFields" style="display:none;gap:8px">
-          <input type="text" id="bkWdavUrl" placeholder="WebDAV 地址：https://网盘/目录" style="font-size:.8rem;padding:6px 8px">
+          <select id="bkWdavUrl" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">WebDAV 目录（浏览远程目录选择）</option></select>
           <div style="display:flex;gap:8px">
             <input type="text" id="bkWdavUser" placeholder="WebDAV 用户名" style="flex:1;font-size:.8rem;padding:6px 8px">
             <input type="password" id="bkWdavPass" placeholder="WebDAV 密码" style="flex:1;font-size:.8rem;padding:6px 8px">
           </div>
         </div>
         <div id="bkFields_aliyunpan" class="bkFields" style="display:none;gap:8px">
-          <input type="text" id="bkAliyun" placeholder="阿里云盘远程目录（如 /wechat-backup）" style="width:100%;font-size:.8rem;padding:6px 8px">
+          <select id="bkAliyun" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">阿里云盘远程目录（授权后浏览选择）</option></select>
           <div id="bkCloudLine_aliyunpan" onclick="bkCloudModal('aliyunpan')" style="font-size:.76rem;color:var(--text-muted);cursor:pointer">正在检查安装状态...</div>
         </div>
         <div id="bkFields_bypy" class="bkFields" style="display:none;gap:8px">
-          <input type="text" id="bkBaidu" placeholder="百度网盘远程目录（如 /wechat-backup）" style="width:100%;font-size:.8rem;padding:6px 8px">
+          <select id="bkBaidu" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">百度网盘远程目录（授权后浏览选择）</option></select>
           <div id="bkCloudLine_bypy" onclick="bkCloudModal('bypy')" style="font-size:.76rem;color:var(--text-muted);cursor:pointer">正在检查安装状态...</div>
         </div>
         <div style="display:flex;gap:8px;margin-top:10px">
@@ -103,7 +103,7 @@
         <div class="btn-group" style="margin-top:10px">
           <button class="btn btn-primary btn-sm" onclick="backupConfigSave()">保存配置</button>
           <button class="btn btn-default btn-sm" onclick="backupConfigTest()">测试连接</button>
-          <button class="btn btn-default btn-sm" onclick="remoteDirBrowse()">浏览远程目录</button>
+          <button class="btn btn-default btn-sm" id="bkRemoteDirBtn" onclick="remoteDirBrowse()">浏览远程目录</button>
           <button class="btn btn-default btn-sm" onclick="loadBackupConfig()">重新读取</button>
         </div>
         <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">密码/口令读回显示为圆点，不改就保留圆点直接保存。</div>
@@ -148,6 +148,7 @@
           只恢复白名单内的配置与状态文件，不覆盖运维脚本；恢复后建议重启相关服务使配置生效。
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <button class="btn btn-primary btn-sm" onclick="remoteBackupCreate(this)">立即异地备份</button>
           <button class="btn btn-default btn-sm" onclick="loadRemoteBackups()">刷新备份列表</button>
           <button class="btn btn-danger btn-sm" onclick="remoteDeleteSelected()">删除所选</button>
         </div>

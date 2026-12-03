@@ -535,10 +535,32 @@ var BK_HELP={
   scp:'① 在备份服务器把本机 /root/.ssh/id_ed25519.pub 内容追加到 ~/.ssh/authorized_keys\n② 上方填 root@服务器IP:/备份目录\n③ 点「测试连接」验证免密登录',
   rclone:'本机已安装 rclone。\n① SSH 执行 rclone config → n → 选择 WebDAV / S3 / SFTP / OneDrive 等 → 命名为 remote\n② 上方填 remote:备份目录\n③ 适合自建网盘、MinIO/OSS 等',
   webdav:'① 填写 WebDAV 完整地址（含目录）、账号、密码\n② 点「测试连接」验证可访问\n③ 适用于任何支持 WebDAV 标准的网盘服务',
-  aliyunpan:'① 点击下方状态行「安装阿里云盘 CLI」文字 → 弹出状态框 → 点「立即安装」（已装则不显示该文字）\n② SSH 执行 aliyunpan login，用手机阿里云盘 App 扫码\n③ 上方填远程目录 /wechat-backup\n④ 点「测试连接」确认已登录',
-  bypy:'① 点击下方状态行「安装百度网盘 CLI(bypy)」文字 → 弹出状态框 → 点「立即安装」（已装则不显示该文字）\n② SSH 执行 bypy info，按提示打开链接用百度账号授权\n③ 上方填远程目录 /wechat-backup\n④ 点「测试连接」确认已授权'
+  aliyunpan:'① 点击下方状态行完成安装并「网页授权」\n② 授权成功后「浏览远程目录」按钮才出现\n③ 在下拉框选择远程目录（如 /wechat-backup）',
+  bypy:'① 点击下方状态行完成安装并「网页授权」\n② 授权成功后「浏览远程目录」按钮才出现\n③ 在下拉框选择远程目录（如 /wechat-backup）'
 };
 var BK_INSTALL_LABEL={aliyunpan:'阿里云盘 CLI',bypy:'百度网盘 CLI(bypy)'};
+function bkSetValue(id,value){
+  var el=document.getElementById(id);if(!el)return;
+  value=value||'';
+  if(el.tagName==='SELECT'){
+    var found=false;
+    Array.prototype.forEach.call(el.options,function(op){if(op.value===value)found=true});
+    if(!found&&value){var op=document.createElement('option');op.value=value;op.textContent=value;el.appendChild(op)}
+  }
+  el.value=value;
+}
+function bkUpdateRemoteDirBtn(t){
+  var btn=document.getElementById('bkRemoteDirBtn');if(!btn)return;
+  if(t==='aliyunpan'||t==='bypy'){
+    fetch('/api/cloud_auth?action=status&provider='+t+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+      var ok=!!(d&&d.authorized);
+      btn.style.display=ok?'':'none';btn.disabled=!ok;
+      btn.title=ok?'':('请先完成 '+BK_INSTALL_LABEL[t]+' 网页授权');
+    }).catch(function(){btn.style.display='none';btn.disabled=true});
+  }else{
+    btn.style.display='';btn.disabled=false;btn.title='';
+  }
+}
 function bkCloudStatus(cb){
   sysTool('installer','status','',function(d){
     var out=(d&&d.output)||'';
@@ -555,6 +577,7 @@ function bkRenderCloudStatus(){
     var eb=document.getElementById('bkCloudLine_bypy');
     if(ea)ea.innerHTML=s.aliyun?'<span style="color:var(--success)">✓ 已安装</span>':bkCloudLink('aliyunpan');
     if(eb)eb.innerHTML=s.baidu?'<span style="color:var(--success)">✓ 已安装</span>':bkCloudLink('bypy');
+    var sel=document.getElementById('bkTransport');if(sel)bkUpdateRemoteDirBtn(sel.value);
   });
 }
 function bkCloudModal(t){
@@ -723,6 +746,19 @@ function bkDirQuery(t){
   else if(t==='bypy')q+='&baidu='+encodeURIComponent(val('bkBaidu'));
   return q;
 }
+function bkFillDirSelect(t,dirs,current,basePath){
+  var id=BK_PATH_FIELD[t],sel=document.getElementById(id);if(!sel||sel.tagName!=='SELECT')return;
+  var old=sel.value||current||'',seen={},opts=[];
+  if(old){opts.push([old,old]);seen[old]=1}
+  var base=String(basePath||'').replace(/\/$/,'');
+  (dirs||[]).forEach(function(d){
+    var rel=(base&&base!=='/'?base+'/':'')+d;
+    var full=bkPathToInput(t,current||old,rel);
+    if(!seen[full]){opts.push([full,rel]);seen[full]=1}
+  });
+  sel.innerHTML=opts.map(function(o){return '<option value="'+diagEsc(o[0])+'">'+diagEsc(o[1])+'</option>'}).join('');
+  if(old)sel.value=old;
+}
 function remoteDirBrowse(){
   var sel=document.getElementById('bkTransport');
   var t=sel?sel.value:'scp';
@@ -773,6 +809,7 @@ function remoteDirBrowse(){
       if(d.need_login){window.location.href='/login';return}
       if(!d.success){body.textContent='获取失败：'+(d.output||'未知错误');return}
       state.path=d.path||'';state.dirs=d.dirs||[];render();
+      bkFillDirSelect(t,state.dirs,current,state.path);
     }).catch(function(e){body.textContent='请求失败：'+e.message});
   }
   window._bkDirLoad=load;load(state.path);
@@ -806,7 +843,7 @@ function bkSelect(t){
   document.querySelectorAll('.bkFields').forEach(function(d){d.style.display='none'});
   var box=document.getElementById('bkFields_'+t);if(box)box.style.display='grid';
   var help=document.getElementById('bkHelp');if(help)help.textContent=BK_HELP[t]||'';
-  if(t==='aliyunpan'||t==='bypy')bkRenderCloudStatus();
+  if(t==='aliyunpan'||t==='bypy')bkRenderCloudStatus();else bkUpdateRemoteDirBtn(t);
 }
 function loadBackupConfig(){
   fetch('/api/backup_config?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
@@ -816,7 +853,7 @@ function loadBackupConfig(){
       bkWdavUrl:c.BACKUP_WEBDAV_URL,bkWdavUser:c.BACKUP_WEBDAV_USER,bkWdavPass:c.BACKUP_WEBDAV_PASS,
       bkAliyun:c.BACKUP_ALIYUNPAN_PATH,bkBaidu:c.BACKUP_BAIDU_PATH,
       bkPassphrase:c.BACKUP_GPG_PASSPHRASE,bkRetention:c.BACKUP_RETENTION_DAYS};
-    Object.keys(map).forEach(function(id){var el=document.getElementById(id);if(el)el.value=map[id]||''});
+    Object.keys(map).forEach(function(id){bkSetValue(id,map[id]||'')});
     bkSelect(c.BACKUP_TRANSPORT||'scp');
     bkRenderCloudStatus();
   }).catch(function(e){mtNotice('读取备份配置失败: '+(e&&e.message?e.message:e),'error')});
@@ -834,11 +871,16 @@ function backupConfigSave(){
     BACKUP_GPG_PASSPHRASE:document.getElementById('bkPassphrase').value.trim(),
     BACKUP_RETENTION_DAYS:document.getElementById('bkRetention').value.trim()
   };
-  fetch('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+  return fetch('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
     .then(function(r){return r.json()}).then(function(d){
       mtNotice(d.msg||'保存完成', d.success?'success':'error');
       loadBackupConfig();
-    }).catch(function(e){mtNotice('保存失败: '+(e&&e.message?e.message:e),'error')});
+      return d;
+    }).catch(function(e){
+      var msg='保存失败: '+(e&&e.message?e.message:e);
+      mtNotice(msg,'error');
+      return {success:false,msg:msg};
+    });
 }
 function backupConfigTest(){
   fetch('/api/backup_config?action=test&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
@@ -855,7 +897,7 @@ function loadTools(){
   sysDiskScan();
 }
 
-function diagEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function diagEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function diagCard(title, value, sub, level){
   level=level||'ok';
   var color=level==='danger'?'#f5222d':(level==='warn'?'#fa8c16':'#52c41a');

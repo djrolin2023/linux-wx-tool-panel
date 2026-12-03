@@ -1125,6 +1125,8 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             return self.send_json(backup_config.get())
         if endpoint == 'remote_backup':
             action = params.get('action', [''])[0]
+            if action == 'create':
+                return self.send_json(remote_backup.create())
             if action == 'fetch':
                 return self.send_json(remote_backup.fetch(params.get('name', [''])[0]))
             if action == 'delete':
