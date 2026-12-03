@@ -96,8 +96,14 @@ def list_dirs(path='', overrides=None):
         dirs = list(dict.fromkeys(dirs))
     elif t == 'aliyunpan':
         ok, out = _run(['aliyunpan', 'ls', full])
-        dirs = [line.split()[-1] for line in out.splitlines()
-                if line.strip() and not line.startswith('总') and not line.startswith('文件')]
+        dirs = []
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) < 4 or not parts[0].isdigit():
+                continue
+            name = parts[-1]
+            if name.endswith('/'):
+                dirs.append(name.rstrip('/'))
     elif t == 'bypy':
         ok, out = _run(['bypy', 'list', full])
         dirs = [os.path.basename(line.strip()) for line in out.splitlines() if line.strip()]
