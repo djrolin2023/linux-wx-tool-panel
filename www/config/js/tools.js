@@ -560,6 +560,7 @@ function bkUpdateRemoteDirBtn(t){
     }).catch(function(){btn.style.display='none';btn.disabled=true});
   }else{
     btn.style.display='';btn.disabled=false;btn.title='';
+    bkAutoFillDirs(t);
   }
 }
 function bkCloudStatus(cb){
@@ -892,9 +893,16 @@ function backupConfigSave(){
     });
 }
 function backupConfigTest(){
-  fetch('/api/backup_config?action=test&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  var sel=document.getElementById('bkTransport'),t=sel?sel.value:'scp';
+  return fetch('/api/backup_config?action=test&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     mtModal('备份连通性测试', d.output||'无输出', null, {okText:'关闭'});
-  }).catch(function(e){mtNotice('测试失败: '+(e&&e.message?e.message:e),'error')});
+    if(d.success)bkAutoFillDirs(t);
+    return d;
+  }).catch(function(e){
+    var msg='测试失败: '+(e&&e.message?e.message:e);
+    mtNotice(msg,'error');
+    return {success:false,msg:msg};
+  });
 }
 
 // 页面切入「诊断工具」时渲染卡片网格

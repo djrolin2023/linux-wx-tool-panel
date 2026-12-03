@@ -89,7 +89,15 @@ def list_dirs(path='', overrides=None):
                                 env.get('BACKUP_WEBDAV_USER', ''),
                                 env.get('BACKUP_WEBDAV_PASS', ''), timeout=25)
         dirs = []
-        for href in re.findall(r'<[dD]:href>([^<]+)</[dD]:href>', out):
+        responses = re.findall(r'<[dD]:response\b.*?</[dD]:response>', out, re.S)
+        for resp in responses or [out]:
+            hm = re.search(r'<[dD]:href>([^<]+)</[dD]:href>', resp)
+            if not hm:
+                continue
+            href = hm.group(1)
+            is_dir = bool(re.search(r'<[dD]:resourcetype>\s*<[dD]:collection\s*/>', resp)) or href.endswith('/')
+            if not is_dir:
+                continue
             name = os.path.basename(href.rstrip('/'))
             if name and not name.startswith('?'):
                 dirs.append(name)
