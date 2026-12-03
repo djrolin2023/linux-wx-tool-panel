@@ -32,5 +32,5 @@ if [ "$ready" -ne 1 ]; then
     exit 1
 fi
 
-echo "[novnc] starting websockify on :${NOVNC_PORT} -> localhost:${VNC_PORT}"
-exec python3 -m websockify --web /wechat/program/noVNC "${NOVNC_PORT}" "localhost:${VNC_PORT}"
+echo "[novnc] starting websockify on 127.0.0.1:${NOVNC_PORT} -> localhost:${VNC_PORT}"
+exec python3 -m websockify --web /wechat/program/noVNC "127.0.0.1:${NOVNC_PORT}" "localhost:${VNC_PORT}"

@@ -373,12 +373,20 @@ def generate_caddy_config(proxy_rules):
         '# 而是经域名 DNS 直连（3389 经防火墙重定向）。如需经 Caddy 统一入口需 caddy-l4 模块。',
     ]
     lines = rdp_note + ['{', '\temail postmaster@' + (main_domains[0] if main_domains else 'example.com'), '}']
-    # 静态数据目录规则：/config/data/* 由 Caddy 直接提供（绕过 8090 登录校验），
-    # 供前端 legal 等地区联动 JSON 使用。必须置于兜底反代之前，且固化进生成逻辑以免被 panel 重写覆盖。
+    # 静态数据目录规则：只允许前端 legal 地区联动需要的两个 JSON 绕过登录直出；
+    # 其余 /config/data/*（含 panel_snapshot.db、快照 JSON）一律落回 8090 登录校验。
+    # 必须置于兜底反代之前，且固化进生成逻辑以免被 panel 重写覆盖。
     data_block = [
-        '\thandle /config/data/* {',
+        '\thandle /config/data/legal_laws.json {',
         '\t\troot * /wechat/www',
         '\t\tfile_server',
+        '\t}',
+        '\thandle /config/data/legal_regions.json {',
+        '\t\troot * /wechat/www',
+        '\t\tfile_server',
+        '\t}',
+        '\thandle /config/data/* {',
+        '\t\trespond 404',
         '\t}',
         '',
     ]

@@ -1,5 +1,10 @@
 <!-- ====== 备份管理 ====== -->
 <section class="content-section" id="section-backup" style="display:none">
+  <div style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:8px">
+    <button type="button" id="bkTabLocal" class="btn btn-primary btn-sm" onclick="backupTab('local')">本地备份</button>
+    <button type="button" id="bkTabRemote" class="btn btn-default btn-sm" onclick="backupTab('remote')">异地备份</button>
+  </div>
+  <div id="bkPaneLocal">
   <!-- 微信聊天记录备份 -->
   <div class="card"><div class="card-header"><span class="icon">&#x1F4E6;</span>微信聊天记录备份</div>
   <div class="card-body">
@@ -7,10 +12,18 @@
     <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">
       <button type="button" class="btn btn-primary" onclick="wechatBackupCreate()">备份聊天记录</button>
       <button type="button" class="btn btn-default" onclick="document.getElementById('wechatBackupImportInput').click()">导入记录恢复</button>
+      <button type="button" class="btn btn-danger" onclick="bkChatDeleteSelected()">删除所选</button>
       <input type="file" id="wechatBackupImportInput" accept=".zip" style="display:none" onchange="wechatBackupImport(this)">
       <span style="font-size:.75rem;color:var(--text-muted);margin-left:4px">备份文件格式 .zip，可直接下载/导入</span>
     </div>
     <div id="wechatBackupList" style="font-size:.82rem;margin-bottom:0"><div class="empty-state">加载中...</div></div>
+  </div></div>
+
+  <!-- MemoTrace 数据备份 -->
+  <div class="card"><div class="card-header"><span class="icon">&#x1F4C0;</span>MemoTrace 留痕数据备份</div>
+  <div class="card-body">
+    <div class="help-text" style="margin-bottom:14px">备份聊天分析数据、解密密钥、图片密钥与导出记录（不含原始 .dat 数据库，体积较大时请耐心等待）。</div>
+    <button type="button" class="btn btn-primary" onclick="memotraceBackupCreate()">备份留痕数据</button>
   </div></div>
 
   <!-- 配置备份 -->
@@ -34,9 +47,112 @@
     <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">
       <button type="button" class="btn btn-primary" onclick="backupCreate(this)">创建新备份</button>
       <button type="button" class="btn btn-default" onclick="document.getElementById('backupImportInput').click()">导入备份恢复</button>
+      <button type="button" class="btn btn-danger" onclick="bkCfgDeleteSelected()">删除所选</button>
       <input type="file" id="backupImportInput" accept=".bin" style="display:none" onchange="backupImport(this)">
       <span style="font-size:.75rem;color:var(--text-muted);margin-left:4px">需要密码才能创建或恢复</span>
     </div>
     <div id="backupList" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
   </div></div>
+  </div><!-- /bkPaneLocal -->
+
+  <div id="bkPaneRemote" style="display:none">
+    <!-- 异地备份配置（由工具箱移入） -->
+    <div class="card">
+      <div class="card-header"><span class="icon">&#x2601;</span>异地备份配置
+        <span class="diag-header-hint">选一种方式 → 看教程 → 填字段 → 保存 / 测试</span>
+      </div>
+      <div class="card-body">
+        <div id="bkProviders" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px">
+          <button type="button" class="btn btn-default bkProvider" data-t="scp" onclick="bkSelect('scp')">SSH / SCP<br><small>自有服务器</small></button>
+          <button type="button" class="btn btn-default bkProvider" data-t="rclone" onclick="bkSelect('rclone')">rclone<br><small>WebDAV/S3/网盘</small></button>
+          <button type="button" class="btn btn-default bkProvider" data-t="webdav" onclick="bkSelect('webdav')">WebDAV<br><small>标准 WebDAV</small></button>
+          <button type="button" class="btn btn-default bkProvider" data-t="aliyunpan" onclick="bkSelect('aliyunpan')">阿里云盘<br><small>扫码登录</small></button>
+          <button type="button" class="btn btn-default bkProvider" data-t="bypy" onclick="bkSelect('bypy')">百度网盘<br><small>OAuth 授权</small></button>
+        </div>
+        <select id="bkTransport" style="display:none">
+          <option value="scp">scp</option><option value="rclone">rclone</option><option value="webdav">webdav</option>
+          <option value="aliyunpan">aliyunpan</option><option value="bypy">bypy</option>
+        </select>
+        <div id="bkHelp" style="font-size:.78rem;line-height:1.8;background:var(--bg-secondary);padding:10px 12px;border-radius:8px;margin-bottom:10px;white-space:pre-wrap"></div>
+
+        <div id="bkFields_scp" class="bkFields" style="display:grid;gap:8px">
+          <input type="text" id="bkScp" placeholder="SCP 目标：root@服务器IP:/备份目录" style="font-size:.8rem;padding:6px 8px">
+        </div>
+        <div id="bkFields_rclone" class="bkFields" style="display:none;grid-template-columns:1fr;gap:8px">
+          <input type="text" id="bkRclone" placeholder="rclone 远程：remote:备份目录" style="font-size:.8rem;padding:6px 8px">
+        </div>
+        <div id="bkFields_webdav" class="bkFields" style="display:none;gap:8px">
+          <input type="text" id="bkWdavUrl" placeholder="WebDAV 地址：https://网盘/目录" style="font-size:.8rem;padding:6px 8px">
+          <div style="display:flex;gap:8px">
+            <input type="text" id="bkWdavUser" placeholder="WebDAV 用户名" style="flex:1;font-size:.8rem;padding:6px 8px">
+            <input type="password" id="bkWdavPass" placeholder="WebDAV 密码" style="flex:1;font-size:.8rem;padding:6px 8px">
+          </div>
+        </div>
+        <div id="bkFields_aliyunpan" class="bkFields" style="display:none;gap:8px">
+          <input type="text" id="bkAliyun" placeholder="阿里云盘远程目录（如 /wechat-backup）" style="width:100%;font-size:.8rem;padding:6px 8px">
+          <div id="bkCloudLine_aliyunpan" onclick="bkCloudModal('aliyunpan')" style="font-size:.76rem;color:var(--text-muted);cursor:pointer">正在检查安装状态...</div>
+        </div>
+        <div id="bkFields_bypy" class="bkFields" style="display:none;gap:8px">
+          <input type="text" id="bkBaidu" placeholder="百度网盘远程目录（如 /wechat-backup）" style="width:100%;font-size:.8rem;padding:6px 8px">
+          <div id="bkCloudLine_bypy" onclick="bkCloudModal('bypy')" style="font-size:.76rem;color:var(--text-muted);cursor:pointer">正在检查安装状态...</div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <input type="password" id="bkPassphrase" placeholder="加密口令（留空不加密）" style="flex:1;font-size:.8rem;padding:6px 8px">
+          <input type="number" id="bkRetention" placeholder="保留天数" min="1" style="width:110px;font-size:.8rem;padding:6px 8px">
+        </div>
+        <div class="btn-group" style="margin-top:10px">
+          <button class="btn btn-primary btn-sm" onclick="backupConfigSave()">保存配置</button>
+          <button class="btn btn-default btn-sm" onclick="backupConfigTest()">测试连接</button>
+          <button class="btn btn-default btn-sm" onclick="remoteDirBrowse()">浏览远程目录</button>
+          <button class="btn btn-default btn-sm" onclick="loadBackupConfig()">重新读取</button>
+        </div>
+        <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">密码/口令读回显示为圆点，不改就保留圆点直接保存。</div>
+        <div style="margin-top:10px;padding:10px 12px;background:var(--bg-secondary);border-radius:8px;font-size:.74rem;line-height:1.8;color:var(--text-muted)">
+          <b style="color:var(--text)">备份包内容：</b><br>
+          · 面板与系统配置：env.sh、memotrace.json、通知/代理配置、面板快照库、Caddyfile、各 systemd 服务定义<br>
+          · OpenClaw：openclaw.json、授权凭据、执行审批、credentials、状态库 openclaw.sqlite（在线备份）<br>
+          · MemoTrace 解密密钥：db_key.txt、all_keys.json<br>
+          · 运维脚本：install.sh、build_iso.sh、lib/*.sh、templates/*<br>
+          · <b>不包含</b>：微信原始数据库、留痕导出的聊天记录与媒体（体积大）<br>
+          · 本地始终保留 /wechat/backup/auto/（默认30天）；选好异地方式后才上传，填了口令则 AES256 加密。
+        </div>
+      </div>
+    </div>
+
+    <!-- 自动备份时间（由工具箱移入） -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-header"><span class="icon">&#x23F0;</span>自动备份时间
+        <span class="diag-header-hint">每日执行一次关键配置备份</span>
+      </div>
+      <div class="card-body">
+        <div id="sysSchedOut" style="font-size:.8rem;margin-bottom:8px">加载中...</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <span style="font-size:.8rem">每天</span>
+          <input type="number" id="sysSchedHour" min="0" max="23" placeholder="时" style="width:70px;font-size:.8rem;padding:6px">
+          <span style="font-size:.8rem">:</span>
+          <input type="number" id="sysSchedMinute" min="0" max="59" placeholder="分" style="width:70px;font-size:.8rem;padding:6px">
+          <button class="btn btn-default btn-sm" onclick="sysSchedRefresh()">查看</button>
+          <button class="btn btn-primary btn-sm" onclick="sysSchedApply()">应用时间</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 异地备份恢复 -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-header"><span class="icon">&#x1F504;</span>异地备份恢复
+        <span class="diag-header-hint">备份包同时留在网盘和本机，可任选其一恢复</span>
+      </div>
+      <div class="card-body">
+        <div style="font-size:.76rem;line-height:1.8;color:var(--text-muted);background:var(--bg-secondary);padding:10px 12px;border-radius:8px;margin-bottom:10px">
+          恢复会覆盖当前配置，但会先把现有文件快照到 <code>/wechat/backup/remote_restore_before_*</code>。
+          只恢复白名单内的配置与状态文件，不覆盖运维脚本；恢复后建议重启相关服务使配置生效。
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <button class="btn btn-default btn-sm" onclick="loadRemoteBackups()">刷新备份列表</button>
+          <button class="btn btn-danger btn-sm" onclick="remoteDeleteSelected()">删除所选</button>
+        </div>
+        <div id="remoteBackupList" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
+      </div>
+    </div>
+  </div>
 </section>

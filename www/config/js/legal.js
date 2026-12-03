@@ -258,6 +258,12 @@ function bindLegalEvents(){
   document.getElementById('legalCopy').addEventListener('click', legalCopyText);
   document.getElementById('legalAiBtn').addEventListener('click', legalAiSummarize);
   document.getElementById('legalAiCopy').addEventListener('click', legalCopyAi);
+  var memoSave = document.getElementById('legalMemoSaveBtn');
+  if(memoSave) memoSave.addEventListener('click', legalMemoSave);
+  var memoSearch = document.getElementById('legalMemoSearchBtn');
+  if(memoSearch) memoSearch.addEventListener('click', legalMemoSearch);
+  var memoRefresh = document.getElementById('legalMemoRefreshBtn');
+  if(memoRefresh) memoRefresh.addEventListener('click', function(){ legalMemoSearch(true); });
   document.getElementById('legalDocBtn').addEventListener('click', legalGenerateDoc);
   document.getElementById('legalDocCopy').addEventListener('click', legalCopyDoc);
   var docType = document.getElementById('legalDocType');
@@ -411,6 +417,8 @@ function legalSearch(){
                        town: (document.getElementById('legalQTown')||{}).value || '' };
       renderLegalTimeline(rows, kws);
       legalRenderLawMatch(kws, legalCurrent.prov, legalCurrent.city);
+      var memoBtn = document.getElementById('legalMemoSaveBtn');
+      if(memoBtn) memoBtn.disabled = !rows.length;
     })
     .catch(function(){ btn.disabled=false; btn.textContent='检索时间线'; showAlert('检索失败','error'); });
 }
@@ -942,7 +950,8 @@ function legalDelEvidence(id){
 }
 
 function legalLoadEvidence(){
-  fetch('/api/legal_evidence_list')
+  // 后端仅在 POST 分支注册该端点（GET 会落到 handle_cmd 返回未知命令）
+  fetch('/api/legal_evidence_list', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})
     .then(function(r){ return r.json(); })
     .then(function(d){ legalEvidenceList = (d.files||[]); renderLegalEvidenceList(); })
     .catch(function(){ legalEvidenceList = []; });
@@ -1563,3 +1572,139 @@ function legalDpPick(y, mo, d){
   var val = y + '-' + String(mo + 1).padStart(2,'0') + '-' + String(d).padStart(2,'0');
   legalDpPickStr(val);
 }
+
+/* ==================== Memos 云笔记 ==================== */
+function legalMemoStatus(){
+  return fetch('/api/memos_status').then(function(r){ return r.json(); });
+}
+
+function legalMemoBuildContent(){
+  var lines = [];
+  var now = new Date().toLocaleString('zh-CN');
+  lines.push('# 维权工单 · ' + now);
+  lines.push('');
+  lines.push('对方当事人：' + (legalCurrent.name || '—'));
+  lines.push('检索关键词：' + (legalCurrent.keyword || '—'));
+  lines.push('命中聊天记录：' + (legalCurrent.rows ? legalCurrent.rows.length : 0) + ' 条');
+  if(legalCurrent.dispute) lines.push('争议类型：' + legalCurrent.dispute);
+  if(legalCurrent.prov || legalCurrent.city || legalCurrent.county){
+    lines.push('地区：' + [legalCurrent.prov, legalCurrent.city, legalCurrent.county, legalCurrent.town]
+      .filter(Boolean).join(' '));
+  }
+  var rel = document.getElementById('legalRelation');
+  if(rel && rel.value) lines.push('与单位关系：' + rel.value);
+  lines.push('');
+  if(legalCurrent.rows && legalCurrent.rows.length){
+    lines.push('## 聊天证据时间线');
+    legalCurrent.rows.forEach(function(r){
+      var dir = (r.is_send==1||r.is_send===true) ? '我方' : (r.contact||r.wxid||'对方');
+      lines.push('- [' + (r.time||'') + '] ' + dir + '：' + (r.text||'').replace(/\s+/g,' ').slice(0,500));
+    });
+    lines.push('');
+  }
+  if(legalEvidenceList.length){
+    lines.push('## 书面证据清单');
+    legalEvidenceList.forEach(function(e, i){
+      lines.push((i+1) + '. ' + e.filename + (e.note?('（'+e.note+'）'):'') +
+        ' · ' + legalFmtSize(e.size) + ' · SHA256:' + e.sha256);
+    });
+    lines.push('');
+  }
+  var lawBox = document.getElementById('legalLawMatch');
+  if(lawBox && lawBox.textContent && lawBox.style.display !== 'none'){
+    lines.push('## 法规匹配');
+    lines.push(lawBox.textContent.replace(/\s+/g,' ').slice(0,2000));
+    lines.push('');
+  }
+  var ai = document.getElementById('legalAiResult');
+  if(ai && ai.textContent && ai.style.display !== 'none'){
+    lines.push('## AI 证据梳理（仅供参考）');
+    lines.push(ai.textContent.replace(/\s+/g,' ').slice(0,4000));
+    lines.push('');
+  }
+  lines.push('---');
+  lines.push('由 乾明Linux微信运维管理面板 · 维权助手 保存到 Memos');
+  return lines.join('\n');
+}
+
+function legalMemoSave(){
+  var btn = document.getElementById('legalMemoSaveBtn');
+  if(!btn || btn.disabled) return;
+  if(!legalCurrent.rows || !legalCurrent.rows.length){
+    showAlert('请先检索时间线，再保存到 Memos','error'); return;
+  }
+  var content = legalMemoBuildContent();
+  btn.disabled = true; var orig = btn.textContent; btn.textContent = '保存中...';
+  fetch('/api/memos_create', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({content: content})
+  }).then(function(r){ return r.json(); }).then(function(d){
+    btn.disabled = false; btn.textContent = orig;
+    if(d.success){
+      showAlert('已保存到 Memos 云笔记','success');
+      legalMemoSearch(true);
+    } else {
+      showAlert('保存失败: ' + (d.error||'未知错误'),'error');
+    }
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = orig;
+    showAlert('请求失败: ' + (e && e.message ? e.message : e),'error');
+  });
+}
+
+function legalMemoSearch(refresh){
+  var input = document.getElementById('legalMemoSearchInput');
+  var box = document.getElementById('legalMemoList');
+  var kw = (input && !refresh) ? input.value.trim() : '';
+  if(box) box.innerHTML = '<span style="color:var(--text-secondary)">加载中...</span>';
+  fetch('/api/memos_list?limit=50&keyword=' + encodeURIComponent(kw))
+    .then(function(r){ return r.json(); }).then(function(d){
+      if(!box) return;
+      if(!d.success){
+        box.innerHTML = '<span style="color:var(--danger)">加载失败: '+escHtml(d.error||'')+'</span>';
+        return;
+      }
+      var list = d.memos || [];
+      if(!list.length){
+        box.innerHTML = '<span style="color:var(--text-secondary)">'+(kw?'未找到匹配的 Memos 笔记':'暂无 Memos 笔记')+'</span>';
+        return;
+      }
+      window._legalMemoCache = list;
+      box.innerHTML = list.map(function(m, i){
+        var short = (m.snippet || m.content || '').replace(/\s+/g,' ').slice(0,120);
+        var time = (m.create_time || '').replace('T',' ').slice(0,16);
+        return '<div class="legal-msg" style="align-items:center">'
+          + '<span class="tm">'+escHtml(time)+'</span>'
+          + '<span class="tx">'+escHtml(short)+'</span>'
+          + '<button class="legal-btn ghost" style="padding:3px 8px;font-size:11px" onclick="legalMemoQuote('+i+')">引用</button>'
+          + '<button class="legal-btn ghost" style="padding:3px 8px;font-size:11px" onclick="legalMemoDelete('+i+')">删除</button>'
+          + '</div>';
+      }).join('');
+    }).catch(function(e){
+      if(box) box.innerHTML = '<span style="color:var(--danger)">请求失败: '+escHtml(e && e.message ? e.message : e)+'</span>';
+    });
+}
+
+function legalMemoQuote(index){
+  var item = (window._legalMemoCache || [])[index];
+  if(!item) return;
+  var ta = document.getElementById('legalMemoResult');
+  if(!ta) return;
+  ta.style.display = 'block';
+  ta.innerHTML = '<div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:6px">引用内容（可复制）：</div>'
+    + '<textarea class="legal-input" style="width:100%;min-height:120px" readonly>'+escHtml(item.content||'')+'</textarea>';
+}
+
+function legalMemoDelete(index){
+  var item = (window._legalMemoCache || [])[index];
+  var name = item ? item.name : '';
+  if(!name || !confirm('确定删除这条 Memos 笔记吗？')) return;
+  fetch('/api/memos_delete', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name: name})
+  }).then(function(r){ return r.json(); }).then(function(d){
+    showAlert(d.success?'已删除':'删除失败: '+(d.error||''), d.success?'success':'error');
+    legalMemoSearch(true);
+  }).catch(function(e){ showAlert('请求失败: '+e.message,'error'); });
+}
+

@@ -1,0 +1,18 @@
+[Unit]
+Description=WeChat VNC Service
+After=network.target wechat-firstboot.service
+
+[Service]
+Type=forking
+User=root
+Environment=HOME=/root
+ExecStartPre=/bin/sleep 3
+ExecStart=/usr/local/bin/wechat-start start
+ExecStop=/usr/local/bin/wechat-start stop
+Restart=on-failure
+RestartSec=15
+StandardOutput=append:/wechat/logs/wechat.log
+StandardError=append:/wechat/logs/wechat.log
+
+[Install]
+WantedBy=multi-user.target

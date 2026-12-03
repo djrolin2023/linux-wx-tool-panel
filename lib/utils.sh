@@ -277,9 +277,9 @@ XSTARTUP
     
     # 启动VNC
     if command -v tightvncserver &>/dev/null; then
-        tightvncserver :$display -geometry "$resolution" -depth 24 >> "$WECHAT_LOG" 2>&1
+        tightvncserver :$display -geometry "$resolution" -depth 24 -localhost >> "$WECHAT_LOG" 2>&1
     elif command -v vncserver &>/dev/null; then
-        vncserver :$display -geometry "$resolution" -depth 24 -localhost no >> "$WECHAT_LOG" 2>&1
+        vncserver :$display -geometry "$resolution" -depth 24 -localhost >> "$WECHAT_LOG" 2>&1
     fi
     
     sleep 2
@@ -345,11 +345,10 @@ novnc_start() {
     pkill -f "websockify.*$novnc_port" 2>/dev/null
     sleep 1
     
-    cd "$NOVNC_DIR"
-    if [ -f "$NOVNC_DIR/utils/novnc_proxy" ]; then
-        nohup python3 "$NOVNC_DIR/utils/novnc_proxy" --listen "$novnc_port" --vnc "localhost:$vnc_port" --web "$NOVNC_DIR" >> "$NOVNC_LOG" 2>&1 &
-    elif [ -f "$NOVNC_DIR/utils/launch.sh" ]; then
-        nohup bash "$NOVNC_DIR/utils/launch.sh" --listen "$novnc_port" --vnc "localhost:$vnc_port" >> "$NOVNC_LOG" 2>&1 &
+    if [ -f /wechat/templates/start-novnc.sh ]; then
+        nohup /bin/bash /wechat/templates/start-novnc.sh >> "$NOVNC_LOG" 2>&1 &
+    elif [ -f "$NOVNC_DIR/utils/novnc_proxy" ]; then
+        nohup python3 "$NOVNC_DIR/utils/novnc_proxy" --listen "127.0.0.1:$novnc_port" --vnc "localhost:$vnc_port" --web "$NOVNC_DIR" >> "$NOVNC_LOG" 2>&1 &
     fi
     
     sleep 2

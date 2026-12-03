@@ -11,6 +11,10 @@ image_aes_key.txt
 
 # 运行态数据目录
 /data/
+/www/data/
+/www/config/data/panel_snapshot.json
+/config/secrets/
+/config/memos.json
 
 # 备份 / 证书 / 运行态配置
 /backup/

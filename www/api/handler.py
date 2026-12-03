@@ -10,8 +10,10 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 import urllib.parse
+from collections import deque
 from datetime import datetime
 
 from . import config as cfg
@@ -20,10 +22,16 @@ from . import monitor
 from . import notification
 from . import ssl
 from . import proxy
+from . import system_tools
+from . import backup_config
 from . import ddns
 from . import backup
+from . import remote_backup
+from . import cloud_auth
+from . import remote_dir
 from . import openclaw_mgr
 from . import legal_law_match
+from . import memos
 
 
 # ── 只读慢接口的进程内短缓存（30s）──
@@ -108,6 +116,33 @@ _secure_sensitive_files()
 
 
 class APIHandler(http.server.BaseHTTPRequestHandler):
+    # P1-4：每 IP 滑动窗口限流（默认 120 次/分钟），防前端死循环或恶意刷接口。
+    # 后端只绑 127.0.0.1，X-Forwarded-For 由 Caddy 追加，无法被公网客户端伪造。
+    _rate_bucket = {}
+    _rate_lock = threading.Lock()
+    _RATE_MAX = int(os.environ.get('PANEL_RATE_MAX', '120'))
+    _RATE_WINDOW = 60
+
+    def _rate_client_ip(self):
+        xff = self.headers.get('X-Forwarded-For', '')
+        return (xff.split(',')[0].strip() if xff else self.client_address[0]) or 'unknown'
+
+    def _rate_limit_ok(self):
+        now = time.time()
+        client = self._rate_client_ip()
+        with self._rate_lock:
+            bucket = self._rate_bucket.setdefault(client, deque())
+            while bucket and now - bucket[0] > self._RATE_WINDOW:
+                bucket.popleft()
+            if len(bucket) >= self._RATE_MAX:
+                return False
+            bucket.append(now)
+            if len(self._rate_bucket) > 2000:
+                for ip in list(self._rate_bucket)[:500]:
+                    if not self._rate_bucket[ip]:
+                        del self._rate_bucket[ip]
+        return True
+
     def log_message(self, format, *args):
         pass
 
@@ -127,6 +162,24 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             return data_bytes, False
 
+    def _cors_allowed(self, origin):
+        """仅允许同源或本机回环来源，避免任意 HTTPS 站点被误放行。"""
+        if not origin:
+            return False
+        try:
+            parsed = urllib.parse.urlparse(origin)
+        except Exception:
+            return False
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+            return False
+        raw_host = self.headers.get('Host', '').strip()
+        if raw_host.startswith('[') and ']' in raw_host:
+            host = raw_host[1:raw_host.index(']')]
+        else:
+            host = raw_host.split(':', 1)[0]
+        allow = {'localhost', '127.0.0.1', '::1', host}
+        return parsed.hostname in allow
+
     def send_json(self, data, code=200):
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
         body, gzipped = self._gzip_body(body, 'application/json')
@@ -134,8 +187,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         # §3.5 CORS 收窄：仅同源/本地回环来源，避免任意站点跨域读取
         origin = self.headers.get('Origin')
-        if origin and (any(s in origin for s in ('.localhost', 'localhost', '127.0.0.1', '::1', '0.0.0.0'))
-                       or origin.startswith('http://127.') or origin.startswith('https://')):
+        if self._cors_allowed(origin):
             self.send_header('Access-Control-Allow-Origin', origin)
         if gzipped:
             self.send_header('Content-Encoding', 'gzip')
@@ -201,8 +253,19 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         html = html.replace('{{REASON}}', reason)
         self.send_html(html)
 
+    def _safe_config_file(self, url_path):
+        """把 /js/xxx 映射到配置目录，并拒绝 ../ 逃逸。失败返回空串。"""
+        try:
+            base = os.path.realpath(cfg.CONFIG_DIR)
+            target = os.path.realpath(os.path.join(base, urllib.parse.unquote(url_path).lstrip('/')))
+            if target == base or target.startswith(base + os.sep):
+                return target
+        except Exception:
+            pass
+        return ''
+
     def send_file(self, filepath, content_type):
-        if os.path.exists(filepath):
+        if filepath and os.path.isfile(filepath):
             with open(filepath, 'rb') as f:
                 body = f.read()
             # 仅文本类内容压缩（JS/CSS/HTML/SVG/JSON），图片/zip 等二进制一律不压缩
@@ -270,6 +333,11 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         params = self.get_query()
         action = params.get('action', [''])[0]
 
+        # P1-4：所有请求统一限流（含登录页/静态资源/API），超限返回 429
+        if not self._rate_limit_ok():
+            self.send_json({'error': '请求过于频繁，请稍后再试', 'rate_limited': True}, 429)
+            return
+
         # ── 公开路径 (无需登录) ──
         # 入口：未登录跳登录页，已登录显示仪表盘（/）
         if path in ['', '/', '/index.html'] and method == 'GET':
@@ -287,11 +355,11 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 return self.send_file(logo_path, 'image/svg+xml')
             return self.send_json({'error': 'Not found'}, 404)
 
-        # 管理员后台静态资源
+        # 管理员后台静态资源（规范化后必须仍在配置目录内，防路径遍历）
         if path.startswith('/css/') and method == 'GET':
-            return self.send_file(f'{cfg.CONFIG_DIR}/{path[1:]}', 'text/css; charset=utf-8')
+            return self.send_file(self._safe_config_file(path), 'text/css; charset=utf-8')
         if path.startswith('/js/') and method == 'GET':
-            return self.send_file(f'{cfg.CONFIG_DIR}/{path[1:]}', 'application/javascript; charset=utf-8')
+            return self.send_file(self._safe_config_file(path), 'application/javascript; charset=utf-8')
 
         # VNC 远程桌面 - 重定向到 noVNC 服务端口
         if path in ['/vnc.html', '/vnc_lite.html'] and method == 'GET':
@@ -371,7 +439,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         # 已知 section 列表：每个左侧菜单项对应一个一级路径
         CONFIG_SECTIONS = {
             'services', 'basic', 'network', 'domain', 'ssl', 'notify', 'ddns',
-            'openclaw', 'diagnostic', 'memotrace', 'backup', 'about', 'legal',
+            'openclaw', 'diagnostic', 'memotrace', 'backup', 'about', 'legal', 'memos',
         }
         # /<section> 一级路径：均返回配置页面（由前端 JS 按 pathname 渲染对应 section）
         if method == 'GET' and (path in ['', '/', '/index.html'] or (path.startswith('/') and path[1:] in CONFIG_SECTIONS)):
@@ -407,8 +475,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(200)
         origin = self.headers.get('Origin')
-        if origin and (any(s in origin for s in ('.localhost', 'localhost', '127.0.0.1', '::1', '0.0.0.0'))
-                       or origin.startswith('http://127.') or origin.startswith('https://')):
+        if self._cors_allowed(origin):
             self.send_header('Access-Control-Allow-Origin', origin)
         self.send_header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type,Authorization,Cookie')
@@ -721,7 +788,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             'var _map={"/basic":"basic","/network":"network","/domain":"domain","/ssl":"ssl",'
             '"/notify":"notify","/ddns":"ddns","/openclaw":"openclaw","/diagnostic":"tools",'
             '"/memotrace":"memotrace","/backup":"backup","/about":"about","/legal":"legal",'
-            '"/tools":"tools","/memotrace-page":"memotrace"};'
+            '"/memos":"memos","/tools":"tools","/memotrace-page":"memotrace"};'
             'var _p=location.pathname||"/";if(_p.length>1&&_p.charAt(_p.length-1)==="/")_p=_p.slice(0,-1);'
             'var _sec=_map[_p]||"dashboard";'
             # 同步打到 <html>，CSS 首帧即据此隐藏非当前 section，避免先闪仪表盘
@@ -757,6 +824,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             'html[data-section="backup"] #section-backup{display:block!important}'
             'html[data-section="about"] #section-about{display:block!important}'
             'html[data-section="legal"] #section-legal{display:block!important}'
+            'html[data-section="memos"] #section-memos{display:block!important}'
             '</style>'
         )
         html = html.replace('</head>',
@@ -779,11 +847,24 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
         self.send_html(html)
 
     # ========== API GET 处理 ==========
+    # 单模块快照的 1 秒响应缓存：前端任何失控轮询（如死循环调用）
+    # 在这里被吸收，每模块每秒最多真正查询一次，其余毫秒级返回缓存
+    _module_resp_cache = {}
+
     def handle_api_get(self, endpoint, params):
         if endpoint == 'dashboard_snapshot':
             # 统一仪表盘快照（数据库为主、JSON为辅）；所有页面状态读取型数据统一来源
             force = params.get('refresh', ['0'])[0] in ('1', 'true', 'yes')
             module = params.get('module', [''])[0] or None
+            if module and not force:
+                now = time.time()
+                key = 'm_' + module
+                cached = self._module_resp_cache.get(key)
+                if cached and now - cached[0] < 1.0:
+                    return self.send_json(cached[1])
+                snap = monitor.get_dashboard_snapshot(force=False, module=module)
+                self._module_resp_cache[key] = (now, snap)
+                return self.send_json(snap)
             return self.send_json(monitor.get_dashboard_snapshot(force=force, module=module))
         if endpoint == 'status':
             # 30s 进程内缓存：服务状态涉及多次 subprocess(systemctl/ps)，
@@ -799,6 +880,16 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
         # ── UI 主题偏好（服务端持久化）──
         if endpoint == 'theme':
             return self.send_json({'theme': cfg.load_ui_theme()})
+        if endpoint == 'memos_status':
+            return self.send_json(memos.status())
+        if endpoint == 'memos_config':
+            return self.send_json(memos.get_config())
+        if endpoint == 'memos_stats':
+            return self.send_json(memos.stats())
+        if endpoint == 'memos_list':
+            keyword = params.get('keyword', [''])[0]
+            limit = params.get('limit', ['50'])[0]
+            return self.send_json(memos.list_memos(keyword=keyword, limit=limit))
         if endpoint == 'memotrace_info':
             return self.send_json(monitor.get_memotrace_detail())
         if endpoint == 'memotrace_overview':
@@ -963,22 +1054,9 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             return self.send_json({'success': ok, 'msg': msg})
         if endpoint == 'notify' or params.get('action', [''])[0] == 'notify':
             event_id = params.get('event', ['wechat_offline'])[0]
-            # 手动推送：监控类模板用服务器真实读数，并标记为测试，避免与真实告警混淆
-            nkw = {}
-            if event_id in ('cpu_high', 'memory_high', 'disk_high'):
-                nkw = _real_metric_kwargs()
-            elif event_id == 'ssl_expiring':
-                nkw = {'ssl_days_left': '15', 'ssl_domain': 'wx.wl.gd.cn', 'ssl_expire_date': '2026-08-01'}
-            elif event_id == 'openclaw_model_changed':
-                nkw = {'old_model': 'openrouter/旧模型', 'new_model': 'openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'}
-            elif event_id == 'memotrace_decrypted':
-                nkw = {'contact_name': '文件传输助手', 'msg_count': '1280', 'media_count': '42'}
-            elif event_id == 'backup_done':
-                nkw = {'backup_file': 'wechat_backup_20260809_120000.bin',
-                       'backup_size': '12.3 KB',
-                       'file_count': '12',
-                       'backup_items': '• env.sh\n• proxy.json\n• templates.json\n• full.crt\n• private.key\n• ddns.toml\n• notify_channels.json\n• openclaw.json'}
-            ok, msg = notification.send_notification_v2(event_id, is_test=True, **nkw)
+            # 手动推送统一走 _build_test_kwargs，避免与 POST 测试端点不一致
+            ok, msg = notification.send_notification_v2(event_id, is_test=True,
+                                                        **_build_test_kwargs(event_id))
             return self.send_json({'success': ok, 'msg': msg})
         if endpoint == 'proxy':
             return self.send_json(proxy.load_proxy_rules())
@@ -1036,6 +1114,58 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
         if endpoint == 'action':
             action = params.get('action', [''])[0]
             return self.handle_cmd(action, params)
+        if endpoint == 'sys_tool':
+            tool = params.get('tool', [''])[0]
+            mode = params.get('mode', [''])[0]
+            args = params.get('args', [''])[0]
+            return self.send_json(system_tools.run(tool, mode, args))
+        if endpoint == 'backup_config':
+            if params.get('action', [''])[0] == 'test':
+                return self.send_json(backup_config.test())
+            return self.send_json(backup_config.get())
+        if endpoint == 'remote_backup':
+            action = params.get('action', [''])[0]
+            if action == 'fetch':
+                return self.send_json(remote_backup.fetch(params.get('name', [''])[0]))
+            if action == 'delete':
+                names = params.get('names', [''])[0]
+                if names:
+                    return self.send_json(remote_backup.delete_many(
+                        [n for n in names.split(',') if n]))
+                return self.send_json(remote_backup.delete(params.get('name', [''])[0]))
+            res = remote_backup.list_remote()
+            res['local'] = remote_backup.local_auto_list().get('items', [])
+            return self.send_json(res)
+        if endpoint == 'remote_dir':
+            action = params.get('action', [''])[0]
+            path = params.get('path', [''])[0]
+            override_map = {
+                'BACKUP_TRANSPORT': 'transport', 'BACKUP_REMOTE': 'remote',
+                'BACKUP_RCLONE_REMOTE': 'rclone', 'BACKUP_WEBDAV_URL': 'webdav_url',
+                'BACKUP_WEBDAV_USER': 'webdav_user', 'BACKUP_ALIYUNPAN_PATH': 'aliyun',
+                'BACKUP_BAIDU_PATH': 'baidu',
+            }
+            overrides = {}
+            for key, qname in override_map.items():
+                val = params.get(qname, [''])[0]
+                if val:
+                    overrides[key] = val
+            if action == 'list':
+                return self.send_json(remote_dir.list_dirs(path, overrides))
+            if action == 'create':
+                return self.send_json(remote_dir.create_dir(path, params.get('name', [''])[0], overrides))
+            return self.send_json(remote_dir.root_path(overrides))
+        if endpoint == 'cloud_auth':
+            action = params.get('action', [''])[0]
+            provider = params.get('provider', [''])[0]
+            sid = params.get('sid', [''])[0]
+            if action == 'start':
+                return self.send_json(cloud_auth.start(provider))
+            if action == 'poll':
+                return self.send_json(cloud_auth.poll(sid))
+            if action == 'cancel':
+                return self.send_json(cloud_auth.cancel(sid))
+            return self.send_json(cloud_auth.auth_status(provider))
         if endpoint == 'backup_list':
             return self.send_json({'success': True, 'backups': backup.backup_list()})
         if endpoint == 'backup_create':
@@ -1065,13 +1195,19 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
         if endpoint == 'chat_backup_create':
             ok, msg = backup.chat_backup_create()
             return self.send_json({'success': ok, 'msg': msg, 'backups': backup.chat_backup_list() if ok else []})
+        if endpoint == 'memotrace_backup_create':
+            ok, msg = backup.memotrace_backup_create()
+            return self.send_json({'success': ok, 'msg': msg, 'backups': backup.chat_backup_list() if ok else []})
         if endpoint == 'chat_backup_delete':
             name = params.get('name', [''])[0]
             ok, msg = backup.chat_backup_delete(name)
             return self.send_json({'success': ok, 'msg': msg, 'backups': backup.chat_backup_list() if ok else []})
         if endpoint == 'chat_backup_restore':
             name = params.get('name', [''])[0]
-            ok, msg = backup.chat_backup_restore(name)
+            if os.path.basename(name).startswith('memotrace_backup_'):
+                ok, msg = backup.memotrace_backup_restore(name)
+            else:
+                ok, msg = backup.chat_backup_restore(name)
             return self.send_json({'success': ok, 'msg': msg, 'backups': backup.chat_backup_list() if ok else []})
         if endpoint == 'chat_backup_download':
             name = params.get('name', [''])[0]
@@ -1188,7 +1324,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 command = f'netstat -tlnp 2>/dev/null | grep -E "(:{vnc_p}|:{novnc_p}|:{ddns_p}|:{oc_p}|:{mt_p}|80|443) "'
             output = utils.run_command(command)
             diag_cmds = {'port_check', 'process_check', 'disk_check', 'memory_check', 'network_check', 'systemctl_status', 'firewall', 'restart_all', 'log_vnc', 'log_wechat', 'log_heartbeat', 'log_novnc', 'rdp_check', 'openclaw_check', 'memotrace_check'}
-            if cmd in diag_cmds:
+            if cmd in diag_cmds and params.get('raw', [''])[0] != '1':
                 output = utils.format_to_table(cmd, output)
             return self.send_json({'success': True, 'output': output, 'msg': '命令执行完成'})
         return self.send_json({'success': False, 'msg': f'未知命令: {cmd}', 'output': ''})
@@ -1216,10 +1352,18 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                     post_data[item.name] = item.value
         else:
             body = self.read_body().decode('utf-8', 'ignore')
-            for pair in body.split('&'):
-                if '=' in pair:
-                    k, v = pair.split('=', 1)
-                    post_data[urllib.parse.unquote(k)] = urllib.parse.unquote(v)
+            if 'application/json' in content_type and body.strip().startswith('{'):
+                try:
+                    incoming = json.loads(body)
+                    if isinstance(incoming, dict):
+                        post_data.update(incoming)
+                except Exception:
+                    pass
+            else:
+                for pair in body.split('&'):
+                    if '=' in pair:
+                        k, v = pair.split('=', 1)
+                        post_data[urllib.parse.unquote(k)] = urllib.parse.unquote(v)
 
         # /api/legal_law_match —— 关键词 → 法律法规确定性匹配（不依赖大模型）
         if endpoint == 'legal_law_match':
@@ -1230,6 +1374,21 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             city = post_data.get('city', '').strip() or None
             town = post_data.get('town', '').strip() or None
             return self.send_json(legal_law_match.match(kws, province, city, town))
+
+        # /api/memos_config_save —— 保存 Memos 接入配置
+        if endpoint == 'memos_config_save':
+            return self.send_json(memos.save_config(post_data))
+        # /api/memos_test —— 测试 Memos 连接
+        if endpoint == 'memos_test':
+            return self.send_json(memos.test_connection())
+        # /api/memos_create —— 保存笔记到 Memos
+        if endpoint == 'memos_create':
+            content = post_data.get('content', '')
+            visibility = post_data.get('visibility', 'PRIVATE')
+            return self.send_json(memos.create_memo(content, visibility))
+        # /api/memos_delete —— 删除 Memos 笔记
+        if endpoint == 'memos_delete':
+            return self.send_json(memos.delete_memo(post_data.get('name', '')))
 
         # /api/legal_evidence_list —— 列出已上传的书面证据
         if endpoint == 'legal_evidence_list':
@@ -1432,6 +1591,9 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                     else:
                         post_data[k] = 'false'
 
+            # 保存前的 env 快照：用于计算本次真正改动的字段（必须在 save_env_batch 之前读取）
+            _prev_env = cfg.load_env()
+
             password_changed = False
             if 'panel_password' in post_data and post_data['panel_password']:
                 # 提交了新的面板密码字段即视为变更（已哈希存储，无需与明文比对）
@@ -1474,37 +1636,8 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 ok, dm = proxy.apply_domain_config(config)
                 domain_msg = f' | {dm}'
 
-            # 后台异步任务：DDNS启动、通知发送（不阻塞保存响应）
-            from threading import Thread
-            ddns_enabled = config.get('DDNS_ENABLED', 'false') == 'true'
-            domain_name = config.get('DOMAIN_NAME', '')
-
-            def _bg_tasks():
-                if ddns_enabled:
-                    subprocess.run(['systemctl', 'start', 'ddns-go'], timeout=5)
-                    subprocess.run(['systemctl', 'enable', 'ddns-go'], timeout=5)
-                    # 注：域名列表不再由通用保存同步覆盖，避免冲掉用户在「DDNS 配置」页填写的域名。
-                    # DDNS 域名以专用 /api/ddns_config 保存为准（单一数据源）。
-                    # 注意：保存配置不等于微信掉线，原先这里无条件发 wechat_offline 会导致误报，已移除。
-                    # 微信掉线通知统一由 heartbeat.sh 的状态机基于真实进程判定发出。
-                if password_changed:
-                    notification.send_notification_v2('password_change')
-                if vnc_ok:
-                    notification.send_notification_v2('rdp_vnc_password_change', pwd_type='VNC 直连')
-                if rdp_ok:
-                    notification.send_notification_v2('rdp_vnc_password_change', pwd_type='RDP 登录')
-                # 配置保存回执（替代原先误报的 wechat_offline）：基于真实进程状态告知微信在线情况
-                try:
-                    import subprocess as _sp
-                    _down = _sp.run(['pgrep', '-f', '/wechat/program/wechat/wechat'],
-                                    timeout=3, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL).returncode != 0
-                    _wx_state = '在线' if not _down else '未运行'
-                except Exception:
-                    _wx_state = '未知'
-                notification.send_notification_v2('config_saved', 微信状态=_wx_state, 保存内容=_summary or '全部配置')
-            Thread(target=_bg_tasks, daemon=True).start()
-
-            # 组装保存摘要：明确告知用户本次保存了哪些配置，避免只显示「配置已保存」
+            # 组装保存摘要（必须在启动后台线程之前完成，消除竞态）：
+            # 对比保存前的 env 快照，得出本次真正改动的字段，避免无信息量的「全部配置」回执
             _saved_parts = []
             if 'proxy_data' in post_data:
                 _saved_parts.append('代理规则' if proxy_msg == ' | 代理规则已保存' else '代理规则(失败)')
@@ -1516,8 +1649,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 _saved_parts.append('RDP 用户')
             if password_changed:
                 _saved_parts.append('面板密码')
-            # 其余业务字段（域名/开关/端口等，排除已单列的敏感/代理项）
-            # 仅当值与 env.sh 中已存的值不同，才视为「本次改动」，避免未改动的字段也被算作已保存
+            # 其余业务字段（域名/开关/端口等）：与保存前快照对比，值真正变化的才计入
             _special_keys = {'proxy_data', 'VNC_PASSWORD', 'RDP_PASSWORD', 'RDP_USER', 'panel_password'}
             _biz_cn = {
                 'DOMAIN_NAME': '域名', 'DOMAIN_ENABLED': '域名开关', 'SSL_ENABLED': 'SSL',
@@ -1528,38 +1660,66 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 'NOVNC_PORT': 'noVNC端口', 'VNC_RESOLUTION': 'VNC分辨率',
                 'RDP_ENABLE': 'RDP开关', 'VNC_ENABLE': 'VNC开关', 'WEB_PORT': 'Web端口',
             }
-            _old_cfg = config if 'config' in dir() else cfg.load_env()
             _biz_saved = []
             for k, v in post_data.items():
-                if k in _special_keys:
+                if k in _special_keys or k in ('endpoint', 'action'):
                     continue
-                if k in ('endpoint', 'action'):
+                _old_v = _prev_env.get(k)
+                if _old_v == v or (not _old_v and not v):
                     continue
-                # 与旧值对比：未改动（值相同或旧值本就为空且新值也为空）不计入
-                _old_v = _old_cfg.get(k)
-                if _old_v == v:
-                    continue
-                # 旧值为空且新值也为空视为无改动
-                if not _old_v and not v:
-                    continue
-                if k in _biz_cn:
-                    _biz_saved.append(_biz_cn[k])
+                _name = _biz_cn.get(k, k)
+                # 敏感字段只提示「已修改」，不回显新旧值
+                if any(s in k.upper() for s in ('PASSWORD', 'SECRET', 'TOKEN', 'KEY')):
+                    _biz_saved.append(_name + '(已修改)')
                 else:
-                    _biz_saved.append(k)
+                    _biz_saved.append('%s: %s→%s' % (_name, _old_v if _old_v else '空', v if v else '空'))
             if _biz_saved:
                 _saved_parts.append('基础设置(' + '、'.join(_biz_saved) + ')')
-            # 域名配置：仅当本次真正重新应用了域名（DOMAIN_ENABLED 开启且存在 DOMAIN_NAME 字段）才提示，
-            # 否则即使开关开着，未改动也不应算作「本次保存」
+            # 域名配置：仅当本次真正重新应用了域名且值有变化才提示
             if domain_msg and ('DOMAIN_NAME' in post_data or 'DOMAIN_ENABLED' in post_data):
-                # 仅当域名或开关与旧值不同才算本次改动
                 _domain_changed = (
-                    post_data.get('DOMAIN_NAME', _old_cfg.get('DOMAIN_NAME', '')) != _old_cfg.get('DOMAIN_NAME', '')
-                    or post_data.get('DOMAIN_ENABLED', _old_cfg.get('DOMAIN_ENABLED', '')) != _old_cfg.get('DOMAIN_ENABLED', '')
+                    post_data.get('DOMAIN_NAME', _prev_env.get('DOMAIN_NAME', '')) != _prev_env.get('DOMAIN_NAME', '')
+                    or post_data.get('DOMAIN_ENABLED', _prev_env.get('DOMAIN_ENABLED', '')) != _prev_env.get('DOMAIN_ENABLED', '')
                 )
                 if _domain_changed:
                     _saved_parts.append('域名配置')
             _summary = '（' + '、'.join(_saved_parts) + '）' if _saved_parts else ''
-            return self.send_json({'success': True, 'msg': '配置已保存' + _summary})
+
+            # 后台异步任务：DDNS启动、通知发送（不阻塞保存响应）
+            from threading import Thread
+            ddns_enabled = config.get('DDNS_ENABLED', 'false') == 'true'
+            domain_name = config.get('DOMAIN_NAME', '')
+
+            def _bg_tasks():
+                if ddns_enabled:
+                    subprocess.run(['systemctl', 'start', 'ddns-go'], timeout=5)
+                    subprocess.run(['systemctl', 'enable', 'ddns-go'], timeout=5)
+                    # 注：域名列表不再由通用保存同步覆盖，避免冲掉用户在「DDNS 配置」页填写的域名。
+                    # DDNS 域名以专用 /api/ddns_config 保存为准（单一数据源）。
+                    # 微信掉线通知统一由 heartbeat.sh 的状态机基于真实进程判定发出。
+                if password_changed:
+                    notification.send_notification_v2('password_change')
+                if vnc_ok:
+                    notification.send_notification_v2('rdp_vnc_password_change', pwd_type='VNC 直连')
+                if rdp_ok:
+                    notification.send_notification_v2('rdp_vnc_password_change', pwd_type='RDP 登录')
+                # 配置保存回执：只在有实际改动时发送；无改动不打扰。
+                # 摘要作为参数传入，避免线程内引用尚未赋值的外层变量。
+                if not _summary:
+                    return
+                try:
+                    import subprocess as _sp
+                    _down = _sp.run(['pgrep', '-f', '/wechat/program/wechat/wechat'],
+                                    timeout=3, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL).returncode != 0
+                    _wx_state = '在线' if not _down else '未运行'
+                except Exception:
+                    _wx_state = '未知'
+                notification.send_notification_v2('config_saved', 微信状态=_wx_state, 保存内容=_summary)
+            Thread(target=_bg_tasks, daemon=True).start()
+
+            return self.send_json({'success': True,
+                                   'msg': ('配置已保存' + _summary) if _summary
+                                   else '配置已保存（本次无实际变更，未发送通知回执）'})
 
         # 证书改由 Caddy 自动管理，不再接收手动上传
         if endpoint == 'upload' and params.get('action', [''])[0] == 'upload_ssl':
@@ -1599,6 +1759,17 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             if sig not in ('9', '15', '2'):
                 return self.send_json({'success': False, 'msg': '信号不合法'}, 400)
             return self.send_json(monitor.kill_process(pid, sig))
+
+        if endpoint == 'backup_config':
+            return self.send_json(backup_config.save(post_data))
+
+        if endpoint == 'remote_backup/restore':
+            return self.send_json(remote_backup.restore(post_data.get('name', ''),
+                                                        post_data.get('token', '')))
+
+        if endpoint == 'cloud_auth/submit':
+            return self.send_json(cloud_auth.submit(post_data.get('sid', ''),
+                                                    post_data.get('code', '')))
 
         # ── OpenClaw 小龙虾 POST ──
         if endpoint == 'openclaw/model':

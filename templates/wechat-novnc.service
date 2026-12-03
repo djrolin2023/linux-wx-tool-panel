@@ -1,0 +1,17 @@
+[Unit]
+Description=WeChat noVNC Web Service
+After=wechat-vnc.service
+Requires=wechat-vnc.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/bin/bash /wechat/program/start-novnc.sh
+ExecStop=/bin/bash -c 'pkill -f "websockify.*8060"; pkill -f "websockify.*${NOVNC_PORT:-8060}"'
+Restart=always
+RestartSec=10
+StandardOutput=append:/wechat/logs/novnc.log
+StandardError=append:/wechat/logs/novnc.log
+
+[Install]
+WantedBy=multi-user.target

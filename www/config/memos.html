@@ -1,0 +1,240 @@
+<!-- ==================== Memos 笔记（TAB：原生界面 / 连接设置） ==================== -->
+<style>
+  #section-memos .memo-tabs{display:flex;align-items:center;gap:8px;padding:10px 16px 0;border-bottom:1px solid rgba(128,128,128,.18);background:var(--card-bg,transparent)}
+  #section-memos .memo-tab{border:none;background:none;color:var(--text-secondary,#888);font-size:.92rem;padding:9px 16px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+  #section-memos .memo-tab.active{color:#1677ff;border-bottom-color:#1677ff;font-weight:600}
+  #section-memos .memo-tab-alert{margin-left:14px;font-size:.8rem;color:#faad14;background:rgba(250,173,20,.12);border:1px solid rgba(250,173,20,.4);border-radius:6px;padding:4px 10px}
+  #section-memos .memo-frame-box{height:calc(100vh - 142px)}
+  #section-memos .memo-frame-box iframe{width:100%;height:100%;border:0;background:#fff}
+  #section-memos .memo-center{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:14px;text-align:center;padding:20px}
+  #section-memos .memo-cfg-body{padding:16px;max-width:760px}
+</style>
+<div class="content-section" id="section-memos" style="display:none">
+  <!-- TAB 栏 -->
+  <div class="memo-tabs">
+    <button type="button" class="memo-tab active" id="memoTabNotes" onclick="switchMemoTab('notes')">📝 笔记</button>
+    <button type="button" class="memo-tab" id="memoTabSettings" onclick="switchMemoTab('settings')">⚙ 设置</button>
+    <div class="memo-tab-alert" id="memoSetupAlert" style="display:none">⚠ 尚未配置 Memos，请先在「设置」中填写服务地址与凭据</div>
+  </div>
+
+  <!-- ── TAB 1：Memos 原生界面 ── -->
+  <div id="memoPaneNotes" style="display:none">
+    <div class="memo-frame-box" id="memoFrameBox">
+      <div class="memo-center" id="memoEmbedLoading">
+        <div style="font-size:2.2rem">📝</div>
+        <div style="color:var(--text-secondary,#888);font-size:.92rem">正在加载 Memos 笔记...</div>
+      </div>
+      <div class="memo-center" id="memoEmbedGuide" style="display:none">
+        <div style="font-size:2.6rem">📝</div>
+        <div style="font-size:1.05rem;font-weight:600">尚未配置 Memos 笔记服务</div>
+        <div style="color:var(--text-secondary,#888);font-size:.9rem;max-width:420px">
+          请切换到「⚙ 设置」填写服务地址与访问令牌（或账号密码），保存并测试通过后即可使用 Memos 原生界面。
+        </div>
+        <button type="button" class="btn btn-primary" onclick="switchMemoTab('settings')">去设置</button>
+      </div>
+      <iframe id="memoEmbedFrame" style="display:none" allow="clipboard-write; clipboard-read; microphone; camera; fullscreen"
+              referrerpolicy="no-referrer-when-downgrade" title="Memos 笔记"></iframe>
+    </div>
+  </div>
+
+  <!-- ── TAB 2：连接设置 ── -->
+  <div id="memoPaneSettings" style="display:none">
+    <div class="memo-cfg-body">
+      <div class="help-text" style="margin-bottom:12px">
+        接入 Memos 笔记服务，供本页与「牛马护权」保存工单/证据与检索历史笔记。
+        认证方式二选一：<b>访问令牌</b>（Memos 设置 → 我的资源 → Personal Access Token）或<b>账号密码</b>。
+        凭据保存在服务器本地（600 权限），已配置的令牌仅显示脱敏值。
+      </div>
+      <div class="form-row" style="margin-bottom:10px">
+        <label style="display:block;margin-bottom:4px;font-size:.82rem">服务地址</label>
+        <input type="text" id="memosBaseUrl" class="input" placeholder="https://your-memos.example.com" style="width:100%;max-width:420px">
+      </div>
+      <div class="form-row" style="margin-bottom:10px">
+        <label style="display:block;margin-bottom:4px;font-size:.82rem">认证方式</label>
+        <select id="memosAuthType" class="input" style="width:220px" onchange="memoToggleAuth()">
+          <option value="token">访问令牌（PAT）</option>
+          <option value="password">账号密码</option>
+        </select>
+        <label style="margin-left:16px;font-size:.82rem;display:inline-flex;align-items:center;gap:6px">
+          <input type="checkbox" id="memosEnabled"> 启用接入
+        </label>
+      </div>
+      <div id="memosTokenRow" class="form-row" style="margin-bottom:10px">
+        <label style="display:block;margin-bottom:4px;font-size:.82rem">访问令牌 <span id="memosTokenState" style="font-size:.72rem;color:var(--text-muted)"></span></label>
+        <input type="text" id="memosToken" class="input" placeholder="memos_pat_..." style="width:100%;max-width:420px" autocomplete="off">
+      </div>
+      <div id="memosPasswordRow" style="display:none">
+        <div class="form-row" style="margin-bottom:10px">
+          <label style="display:block;margin-bottom:4px;font-size:.82rem">用户名</label>
+          <input type="text" id="memosUsername" class="input" style="width:220px" autocomplete="off">
+        </div>
+        <div class="form-row" style="margin-bottom:10px">
+          <label style="display:block;margin-bottom:4px;font-size:.82rem">密码 <span id="memosPasswordState" style="font-size:.72rem;color:var(--text-muted)"></span></label>
+          <input type="password" id="memosPassword" class="input" placeholder="" style="width:220px" autocomplete="new-password">
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:4px">
+        <button type="button" class="btn btn-primary" onclick="memoSaveConfig()">保存配置</button>
+        <button type="button" class="btn btn-default" onclick="memoTestConn()">测试连接</button>
+        <span id="memoCfgMsg" style="font-size:.8rem"></span>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  /* ── 网络请求封装：超时控制 + 失败自动重试一次（应对偶发连接复用/网络抖动） ── */
+  function _memoFetchOnce(url, opts, timeoutMs){
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, timeoutMs || 20000) : null;
+    if(ctrl) opts.signal = ctrl.signal;
+    return fetch(url, opts).then(function(r){
+      if(timer) clearTimeout(timer);
+      return r;
+    }).catch(function(e){
+      if(timer) clearTimeout(timer);
+      throw e;
+    });
+  }
+  window.memoFetch = function(url, opts){
+    opts = opts || {};
+    if(!opts.cache) opts.cache = 'no-store';
+    return _memoFetchOnce(url, opts).catch(function(){
+      return _memoFetchOnce(url, opts);
+    });
+  };
+
+  /* ── TAB 切换 ── */
+  window.switchMemoTab = function(tab){
+    var notes = tab === 'notes';
+    document.getElementById('memoTabNotes').classList.toggle('active', notes);
+    document.getElementById('memoTabSettings').classList.toggle('active', !notes);
+    document.getElementById('memoPaneNotes').style.display = notes ? 'block' : 'none';
+    document.getElementById('memoPaneSettings').style.display = notes ? 'none' : 'block';
+  };
+
+  /* ── 加载配置并决定默认 TAB；force=true 时重载 iframe（域名可能已变更） ── */
+  window.loadMemosPage = function(force){
+    var frame = document.getElementById('memoEmbedFrame');
+    if(!frame) return;
+    if(!force && frame.getAttribute('data-loaded') === '1'){ switchMemoTab('notes'); return; }
+    memoFetch('/api/memos_config?t=' + Date.now())
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        var base = ((d && d.base_url) || '').trim();
+        var ready = !!base && d.enabled !== false;
+        document.getElementById('memoSetupAlert').style.display = ready ? 'none' : 'block';
+        memoLoadConfig();                        // 顺带刷新设置表单回显
+        if(!ready){
+          switchMemoTab('settings');
+          document.getElementById('memoEmbedLoading').style.display = 'none';
+          document.getElementById('memoEmbedGuide').style.display = 'flex';
+          return;
+        }
+        if(frame.getAttribute('data-loaded') !== '1'){
+          frame.setAttribute('data-loaded', '1');
+          document.getElementById('memoEmbedGuide').style.display = 'none';
+          document.getElementById('memoEmbedLoading').style.display = 'flex';
+          frame.onload = function(){
+            frame.style.display = 'block';
+            document.getElementById('memoEmbedLoading').style.display = 'none';
+          };
+          frame.onerror = function(){
+            document.getElementById('memoEmbedLoading').style.display = 'none';
+            document.getElementById('memoEmbedGuide').style.display = 'flex';
+          };
+          frame.src = base + '/';
+        }
+        switchMemoTab('notes');
+      })
+      .catch(function(){
+        switchMemoTab('settings');
+        document.getElementById('memoSetupAlert').style.display = 'block';
+      });
+  };
+
+  /* ── 设置表单：回显 ── */
+  window.memoLoadConfig = function(){
+    memoFetch('/api/memos_config?t=' + Date.now()).then(function(r){ return r.json(); }).then(function(d){
+      document.getElementById('memosBaseUrl').value = d.base_url || '';
+      document.getElementById('memosAuthType').value = d.auth_type || 'token';
+      document.getElementById('memosEnabled').checked = d.enabled !== false;
+      document.getElementById('memosUsername').value = d.username || '';
+      document.getElementById('memosToken').value = d.token_masked || '';
+      document.getElementById('memosPassword').value = '';
+      document.getElementById('memosToken').placeholder = d.has_token ? '' : 'memos_pat_...';
+      document.getElementById('memosPassword').placeholder = d.has_password ? '留空则保持不变' : '';
+      document.getElementById('memosTokenState').textContent = d.has_token ? '✔ 已配置（脱敏显示）' : '';
+      document.getElementById('memosPasswordState').textContent = d.has_password ? '✔ 已配置' : '';
+      if(window.memoToggleAuth) window.memoToggleAuth();
+    }).catch(function(e){
+      var m = document.getElementById('memoCfgMsg');
+      if(m) m.textContent = '加载配置失败: ' + (e && e.message ? e.message : e);
+    });
+  };
+
+  window.memoToggleAuth = function(){
+    var t = document.getElementById('memosAuthType').value;
+    document.getElementById('memosTokenRow').style.display = (t === 'token') ? '' : 'none';
+    document.getElementById('memosPasswordRow').style.display = (t === 'password') ? '' : 'none';
+  };
+
+  /* ── 保存：成功后自动测试，通过则切到笔记 TAB ── */
+  window.memoSaveConfig = function(){
+    var msg = document.getElementById('memoCfgMsg');
+    var tokVal = document.getElementById('memosToken').value.trim();
+    var payload = {
+      base_url: document.getElementById('memosBaseUrl').value.trim(),
+      auth_type: document.getElementById('memosAuthType').value,
+      enabled: document.getElementById('memosEnabled').checked,
+      username: document.getElementById('memosUsername').value.trim(),
+      token: (tokVal.indexOf('…') !== -1 || tokVal.indexOf('*') !== -1) ? '' : tokVal,
+      password: document.getElementById('memosPassword').value
+    };
+    if(msg) msg.textContent = '保存中...';
+    memoFetch('/api/memos_config_save', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    }).then(function(r){ return r.json(); }).then(function(d){
+      if(d.success){
+        if(msg) msg.textContent = '✔ 已保存，正在测试连接...';
+        memoTestConn(true);                  // 自动测试 → 通过则自动切笔记 TAB
+      } else {
+        if(msg) msg.textContent = '✘ ' + (d.error || '保存失败');
+        setTimeout(function(){ if(msg) msg.textContent = ''; }, 5000);
+      }
+    }).catch(function(e){
+      var hint = (e && e.name === 'AbortError') ? '请求超时' : '网络异常';
+      if(msg) msg.textContent = '✘ ' + hint + '，请检查网络后重试；若反复出现请 Ctrl+F5 强刷页面';
+      setTimeout(function(){ if(msg) msg.textContent = ''; }, 8000);
+    });
+  };
+
+  window.memoTestConn = function(auto){
+    var msg = document.getElementById('memoCfgMsg');
+    if(msg && !auto) msg.textContent = '测试中...';
+    memoFetch('/api/memos_test', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'
+    }, 30000).then(function(r){ return r.json(); }).then(function(d){
+      if(d.success){
+        if(msg) msg.textContent = '✔ 连接成功（' + d.base_url + '）';
+        if(auto){
+          setTimeout(function(){ if(msg) msg.textContent = ''; }, 1500);
+          loadMemosPage(true);               // 重载 iframe（域名可能变更）并切到笔记 TAB
+        }
+      } else {
+        if(msg) msg.textContent = '✘ 连接失败: ' + (d.error || '');
+      }
+      setTimeout(function(){ if(msg && !auto) msg.textContent = ''; }, 6000);
+    }).catch(function(e){
+      var hint = (e && e.name === 'AbortError') ? '请求超时' : '网络异常';
+      if(msg) msg.textContent = '✘ ' + hint + '，请检查网络后重试；若反复出现请 Ctrl+F5 强刷页面';
+      setTimeout(function(){ if(msg && !auto) msg.textContent = ''; }, 8000);
+    });
+  };
+
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', function(){ loadMemosPage(); });
+  } else {
+    loadMemosPage();
+  }
+</script>

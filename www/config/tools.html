@@ -1,12 +1,103 @@
-<!-- ====== 诊断工具 ====== -->
+<!-- ====== 工具箱（按类型分组） ====== -->
 <section class="content-section" id="section-tools" style="display:none">
-  <!-- 快捷诊断 -->
+
+  <div style="font-size:1rem;font-weight:700;margin:4px 0 10px;padding-left:10px;border-left:4px solid var(--primary)">一、状态诊断</div>
   <div class="card diag-card">
     <div class="card-header"><span class="icon">&#x1F6E0;</span>快捷诊断
-      <span class="diag-header-hint">点击卡片一键运行诊断</span>
+      <span class="diag-header-hint">点击卡片查看结果卡片，不显示命令原文</span>
     </div>
     <div class="card-body">
       <div class="diag-grid" id="diagGrid"></div>
     </div>
   </div>
+
+  <div style="font-size:1rem;font-weight:700;margin:20px 0 10px;padding-left:10px;border-left:4px solid var(--primary)">二、磁盘与清理</div>
+
+  <!-- 磁盘可视化 + 扩容 -->
+  <div class="card">
+    <div class="card-header"><span class="icon">&#x1F4BE;</span>磁盘可视化与扩容
+      <span class="diag-header-hint">插入新盘后点「重新扫描」→ 下拉选择磁盘/分区</span>
+    </div>
+    <div class="card-body">
+      <div id="sysDiskStatus" style="font-size:.76rem;color:var(--text-muted);margin-bottom:6px">准备读取磁盘...</div>
+      <div id="sysDiskMap" style="margin-bottom:10px;font-size:.8rem;color:var(--text-muted)">正在读取磁盘...</div>
+      <pre id="sysDiskOut" style="font-size:.72rem;white-space:pre-wrap;max-height:140px;overflow:auto;display:none"></pre>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0">
+        <button class="btn btn-default btn-sm" onclick="sysDiskScan()">重新扫描磁盘</button>
+        <select id="sysDiskDev" onchange="sysDiskDevChange()" style="flex:1;min-width:170px;font-size:.8rem;padding:6px 8px">
+          <option value="">扫描后选择磁盘/分区</option>
+        </select>
+        <button class="btn btn-default btn-sm" id="sysDiskInitBtn" onclick="sysDiskInit()" style="display:none">创建分区</button>
+        <input type="text" id="sysDiskMnt" placeholder="挂载点，如 /wechat/www/memotrace/data" style="flex:2;min-width:200px;font-size:.8rem;padding:6px 8px">
+      </div>
+      <div class="btn-group">
+        <button class="btn btn-default btn-sm" onclick="sysDiskPlan()">生成扩容方案</button>
+        <button class="btn btn-danger btn-sm" onclick="sysDiskApply()">执行扩容</button>
+      </div>
+      <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">新盘流程：选整盘 →「创建分区」→ 选生成的分区 → 填挂载点 → 生成方案 → 执行扩容。挂载点须在 <code>/wechat</code> 下，扩容令牌 <code>EXPAND:设备名</code>。</div>
+    </div>
+  </div>
+
+  <!-- 缓存与日志清理 -->
+  <div class="card" style="margin-top:14px">
+    <div class="card-header"><span class="icon">&#x1F9F9;</span>缓存与日志清理
+      <span class="diag-header-hint">打开本页自动扫描，可勾选后清理</span>
+    </div>
+    <div class="card-body">
+      <div style="font-size:.74rem;line-height:1.8;color:var(--text-muted);background:var(--bg-secondary);padding:8px 10px;border-radius:6px;margin-bottom:8px">
+        <b style="color:var(--text)">安全说明：</b>绿色「安全」项清理后不影响系统运行；橙色「谨慎」项（apt 无用依赖）可能移走手动需要的库，请看清再勾。所有项均不碰微信数据库、MemoTrace 数据与 /wechat/config 配置。
+      </div>
+      <div id="sysCleanOut" style="font-size:.8rem;line-height:1.8;margin-bottom:8px">正在扫描...</div>
+      <div id="sysCleanList" style="display:grid;gap:8px;margin-bottom:10px"></div>
+      <label style="font-size:.8rem;display:flex;align-items:center;gap:4px"><input type="checkbox" id="sysCleanAll" onchange="sysCleanToggleAll(this.checked)"> 全选</label>
+      <div class="btn-group" style="margin-top:8px">
+        <button class="btn btn-default btn-sm" onclick="sysCleanScan()">重新扫描</button>
+        <button class="btn btn-danger btn-sm" onclick="sysCleanSelected()">清理所选</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 留痕清理 -->
+  <div class="card" style="margin-top:14px">
+    <div class="card-header"><span class="icon">&#x1F4C4;</span>留痕生成文件清理
+      <span class="diag-header-hint">只清生成文件，不碰微信数据库</span>
+    </div>
+    <div class="card-body">
+      <div id="mtCleanupSummary" style="font-size:.82rem;line-height:1.9;margin-bottom:10px">统计加载中...</div>
+      <div id="mtCleanupList" style="display:grid;gap:8px;margin-bottom:12px"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <label style="font-size:.8rem;display:flex;align-items:center;gap:4px"><input type="checkbox" id="mtCleanupAll" onchange="mtToggleAll(this.checked)"> 全选</label>
+        <input type="text" id="mtCleanupWxid" placeholder="可选：只清某个 wxid（留空=全部）" style="flex:1;min-width:180px;font-size:.8rem;padding:6px 8px">
+        <button class="btn btn-default btn-sm" onclick="mtCleanupStats()">刷新统计</button>
+        <button class="btn btn-danger btn-sm" onclick="mtCleanupSelected()">清理所选</button>
+      </div>
+    </div>
+  </div>
+
+  <div style="font-size:1rem;font-weight:700;margin:20px 0 10px;padding-left:10px;border-left:4px solid var(--primary)">三、网络与备份</div>
+
+  <!-- DNS -->
+  <div class="card">
+    <div class="card-header"><span class="icon">&#x1F310;</span>DNS 设置
+      <span class="diag-header-hint">修改前自动备份 resolv.conf</span>
+    </div>
+    <div class="card-body">
+      <pre id="sysDnsOut" style="font-size:.78rem;white-space:pre-wrap;max-height:140px;overflow:auto">加载中...</pre>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+        <input type="text" id="sysDns1" placeholder="主 DNS，如 223.5.5.5" style="flex:1;min-width:140px;font-size:.8rem;padding:6px 8px">
+        <input type="text" id="sysDns2" placeholder="备 DNS，如 119.29.29.29" style="flex:1;min-width:140px;font-size:.8rem;padding:6px 8px">
+      </div>
+      <div class="btn-group" style="margin-top:8px">
+        <button class="btn btn-default btn-sm" onclick="sysDnsRefresh()">查看/测试</button>
+        <button class="btn btn-primary btn-sm" onclick="sysDnsApply()">应用 DNS</button>
+        <button class="btn btn-default btn-sm" onclick="sysDnsReset()">恢复默认</button>
+      </div>
+      <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">DHCP 续租可能覆盖静态 DNS；修改前会自动备份到 /wechat/backup/network/。</div>
+    </div>
+  </div>
+
+  <!-- 异地备份配置已移至「备份管理 → 异地备份」TAB -->
+
+  <!-- 自动备份时间已移至「备份管理 → 异地备份」TAB -->
+
 </section>

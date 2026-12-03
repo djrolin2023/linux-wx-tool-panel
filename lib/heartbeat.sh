@@ -211,6 +211,11 @@ while true; do
         fi
     fi
 
+    # 4b. 图片 AES 密钥守护（微信重启后密钥会变，每 ~2 分钟补抓一次）
+    if [ $(( $(date +%s) % 120 )) -lt 30 ] && [ -x /wechat/www/memotrace/scripts/guard_image_key.py ]; then
+        /usr/bin/python3 /wechat/www/memotrace/scripts/guard_image_key.py >/dev/null 2>&1 &
+    fi
+
     # 5. DDNS-GO 监控
     if [ "${DDNS_ENABLED:-false}" = "true" ] && [ "${NOTIFY_ENABLED:-false}" = "true" ]; then
         if check_ddns; then

@@ -32,7 +32,8 @@ function loadShurufa(){
 }
 
 function shurufaAction(cmd, label){
-  var btn=event.target;
+  var btn=(typeof window.event!=='undefined'&&window.event)?window.event.target:null;
+  if(!btn||!btn.tagName)return;
   btn.disabled=true;
   var origText=btn.textContent;
   btn.textContent='执行中...';
@@ -98,22 +99,25 @@ function startInstall(cmd, name){
 // ── 快捷诊断 ──
 // 数据驱动的诊断卡片（现代状态卡片 + 模态框输出）
 var diagItems=[
+  {group:'系统资源'},
+  {cmd:'disk_check',  icon:'&#x1F4BE;', title:'磁盘检查',    desc:'查看磁盘空间使用'},
+  {cmd:'memory_check',icon:'&#x1F4CA;', title:'内存检查',    desc:'查看内存占用情况'},
+  {cmd:'process_check',icon:'&#x1F4CB;', title:'进程检查',    desc:'查看关键进程存活'},
+  {group:'网络与端口'},
+  {cmd:'network_check',icon:'&#x1F4E1;', title:'网络检查',   desc:'检测内外网连通性'},
+  {cmd:'port_check',  icon:'&#x1F310;', title:'端口检查',    desc:'检测监听端口占用'},
   {cmd:'firewall',    icon:'&#x1F512;', title:'防火墙放行', desc:'检查并放行所需端口'},
+  {cmd:'rdp_check',   icon:'&#x1F5A5;', title:'RDP 诊断',    desc:'检查 RDP 3389 端口与 xrdp 状态'},
+  {group:'服务状态'},
+  {cmd:'systemctl_status',icon:'&#x2699;', title:'服务状态',  desc:'查看各服务运行状态'},
+  {cmd:'openclaw_check',icon:'&#x1F980;', title:'小龙虾诊断', desc:'检查 OpenClaw 网关与微信绑定'},
+  {cmd:'memotrace_check',icon:'&#x1F4C4;', title:'留痕诊断',  desc:'检查 MemoTrace 留痕服务与 DB'},
+  {cmd:'restart_all', icon:'&#x1F504;', title:'重启所有服务', desc:'一键重启全部服务', danger:true},
+  {group:'运行日志'},
   {cmd:'log_vnc',     icon:'&#x1F5A5;', title:'VNC 日志',    desc:'查看虚拟桌面运行日志'},
   {cmd:'log_wechat',  icon:'&#x1F4AC;', title:'微信日志',    desc:'查看微信客户端日志'},
   {cmd:'log_heartbeat',icon:'&#x1F499;', title:'心跳日志',    desc:'查看守护心跳日志'},
-  {cmd:'log_novnc',   icon:'&#x1F4BB;', title:'noVNC 日志',  desc:'查看网页 VNC 日志'},
-  {cmd:'systemctl_status',icon:'&#x2699;', title:'服务状态',  desc:'查看各服务运行状态'},
-  {cmd:'port_check',  icon:'&#x1F310;', title:'端口检查',    desc:'检测监听端口占用'},
-  {cmd:'process_check',icon:'&#x1F4CB;', title:'进程检查',    desc:'查看关键进程存活'},
-  {cmd:'disk_check',  icon:'&#x1F4BE;', title:'磁盘检查',    desc:'查看磁盘空间使用'},
-  {cmd:'memory_check',icon:'&#x1F4CA;', title:'内存检查',    desc:'查看内存占用情况'},
-  {cmd:'network_check',icon:'&#x1F4E1;', title:'网络检查',   desc:'检测内外网连通性'},
-  {cmd:'rdp_check',   icon:'&#x1F5A5;', title:'RDP 诊断',    desc:'检查 RDP 3389 端口与 xrdp 状态'},
-
-  {cmd:'openclaw_check',icon:'&#x1F980;', title:'小龙虾诊断', desc:'检查 OpenClaw 网关与微信绑定'},
-  {cmd:'memotrace_check',icon:'&#x1F4C4;', title:'留痕诊断',  desc:'检查 MemoTrace 留痕服务与 DB'},
-  {cmd:'restart_all', icon:'&#x1F504;', title:'重启所有服务', desc:'一键重启全部服务', danger:true}
+  {cmd:'log_novnc',   icon:'&#x1F4BB;', title:'noVNC 日志',  desc:'查看网页 VNC 日志'}
 ];
 
 function renderDiagGrid(){
@@ -121,6 +125,10 @@ function renderDiagGrid(){
   if(!grid) return;
   var html='';
   diagItems.forEach(function(it){
+    if(it.group){
+      html+='<div style="grid-column:1/-1;font-size:.78rem;font-weight:600;color:var(--text-muted);padding:6px 0 2px;border-bottom:1px solid var(--border)">'+it.group+'</div>';
+      return;
+    }
     html+='<button type="button" class="diag-item'+(it.danger?' danger':'')+'" onclick="quickCmd(\''+it.cmd+'\')">'
         + '<span class="diag-icon">'+it.icon+'</span>'
         + '<span class="diag-meta"><span class="diag-title">'+it.title+'</span>'
@@ -148,18 +156,785 @@ function clearCmd(){
   lastCmd=null;
 }
 
+// ── 留痕清理（工具箱卡片） ──
+var mtCleanupData=null;
+function mtFmtBytes(n){
+  n=Number(n)||0;
+  if(n>=1073741824) return (n/1073741824).toFixed(2)+' GB';
+  if(n>=1048576) return (n/1048576).toFixed(1)+' MB';
+  if(n>=1024) return (n/1024).toFixed(1)+' KB';
+  return n+' B';
+}
+function mtSelectedCats(){
+  var out=[];
+  document.querySelectorAll('.mtCat').forEach(function(cb){if(cb.checked)out.push(cb.value)});
+  return out;
+}
+function mtUpdateAfter(){
+  if(!mtCleanupData)return;
+  var sel=0;
+  document.querySelectorAll('.mtCat').forEach(function(cb){
+    if(cb.checked) sel+=parseInt(cb.getAttribute('data-bytes')||'0',10);
+  });
+  var el=document.getElementById('mtCleanupAfter');
+  if(el) el.textContent=mtFmtBytes(mtCleanupData.disk.free+sel);
+}
+function mtCleanupStats(){
+  if(!document.getElementById('mtCleanupList'))return;
+  fetch('/memotrace/api/cleanup/stats?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(d.error){document.getElementById('mtCleanupSummary').textContent='统计失败: '+d.error;return}
+    mtCleanupData=d;
+    var total=0;
+    (d.categories||[]).forEach(function(c){total+=c.bytes||0});
+    document.getElementById('mtCleanupSummary').innerHTML=
+      '磁盘分区：<b>'+mtFmtBytes(d.disk.total)+'</b> ｜ 已用 <b>'+mtFmtBytes(d.disk.used)+'</b> ｜ 当前剩余 <b>'+mtFmtBytes(d.disk.free)+'</b><br>'+
+      '可清理合计：<b style="color:var(--warning)">'+mtFmtBytes(total)+'</b> ｜ 清理后预计剩余 <b id="mtCleanupAfter" style="color:var(--success)">'+mtFmtBytes(d.disk.free)+'</b>';
+    var html='';
+    (d.categories||[]).forEach(function(c){
+      html+='<label style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:6px;cursor:pointer;background:var(--bg-secondary)">'+
+        '<input type="checkbox" class="mtCat" value="'+c.id+'" data-bytes="'+(c.bytes||0)+'" onchange="mtUpdateAfter()" style="margin-top:3px">'+
+        '<span style="font-size:.8rem;line-height:1.6"><b>'+c.name+'</b> ｜ '+mtFmtBytes(c.bytes)+' （'+c.files+' 个文件）<br>'+
+        '<span style="color:var(--text-muted);font-size:.72rem">'+c.path+'：'+c.desc+'</span></span></label>';
+    });
+    document.getElementById('mtCleanupList').innerHTML=html;
+    var all=document.getElementById('mtCleanupAll');if(all)all.checked=false;
+  }).catch(function(e){
+    document.getElementById('mtCleanupSummary').textContent='统计请求失败: '+(e&&e.message?e.message:e);
+  });
+}
+function mtToggleAll(on){
+  document.querySelectorAll('.mtCat').forEach(function(cb){cb.checked=on});
+  mtUpdateAfter();
+}
+function mtCleanupSelected(){
+  var cats=mtSelectedCats();
+  if(!cats.length){mtNotice('请先勾选要清理的内容（或点“全选”）。','error');return}
+  var wxid=(document.getElementById('mtCleanupWxid')||{}).value||'';
+  var body={categories:cats,wxid:wxid.trim(),dry_run:true};
+  fetch('/memotrace/api/cleanup/exports',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+  }).then(function(r){return r.json()}).then(function(d){
+    if(d.error){mtNotice('统计失败: '+d.error,'error');return}
+    if(!d.files){mtNotice('所选范围内没有可清理文件。','info');return}
+    var detail=(d.results||[]).map(function(x){return '· '+x.name+'：'+mtFmtBytes(x.bytes)+'（'+x.files+' 个）'}).join('\n');
+    var msg='预计清理 '+d.files+' 个文件 / '+mtFmtBytes(d.bytes)+'\n'+detail+'\n\n'+
+      '当前剩余 '+mtFmtBytes((mtCleanupData&&mtCleanupData.disk.free)||0)+
+      ' → 清理后约 '+mtFmtBytes(d.free_after||0)+'\n\n'+
+      '示例：\n'+(d.preview||[]).slice(0,5).join('\n')+'\n\n确认删除？此操作不可撤销。';
+    mtConfirm('确认清理生成文件', msg, function(){
+      body.dry_run=false;
+      fetch('/memotrace/api/cleanup/exports',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+      }).then(function(r){return r.json()}).then(function(res){
+        mtNotice(res.error?('清理失败: '+res.error):('已清理 '+res.files+' 个文件，释放约 '+mtFmtBytes(res.bytes)+'，当前剩余约 '+mtFmtBytes(res.free_after)+'。'), res.error?'error':'success');
+        mtCleanupStats();
+      }).catch(function(e){mtNotice('清理请求失败: '+(e&&e.message?e.message:e),'error')});
+    });
+  }).catch(function(e){mtNotice('预览请求失败: '+(e&&e.message?e.message:e),'error')});
+}
+
+// ── 面板内模态框（替代浏览器原生 confirm/prompt/alert） ──
+function mtModal(title, message, onOk, opts){
+  opts = opts || {};
+  var overlay=document.createElement('div');
+  overlay.className='modal-overlay show';
+  overlay.style.zIndex='300';
+  var box=document.createElement('div');
+  box.className='modal-box';
+  box.style.cssText='max-width:680px;width:92%;max-height:86vh;overflow:auto';
+  box.onclick=function(e){e.stopPropagation()};
+  function close(){ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+  overlay.onclick=function(e){ if(e.target===overlay) close(); };
+  var head=document.createElement('div');
+  head.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:12px';
+  var h=document.createElement('h4'); h.style.margin='0'; h.textContent=title;
+  var x=document.createElement('button'); x.className='btn btn-sm btn-default'; x.textContent='✕'; x.onclick=close;
+  head.appendChild(h); head.appendChild(x);
+  var body=document.createElement('div');
+  body.style.cssText='font-size:.85rem;line-height:1.8;white-space:pre-wrap;word-break:break-word;max-height:52vh;overflow:auto;background:var(--bg-secondary);padding:12px;border-radius:8px';
+  if(opts.html) body.innerHTML=message; else body.textContent=message;
+  var input=null;
+  if(opts.input){
+    input=document.createElement('input');
+    input.type='text'; input.value=opts.input||'';
+    input.style.cssText='width:100%;margin-top:12px;font-size:.85rem;padding:8px';
+    body.appendChild(input);
+  }
+  var foot=document.createElement('div');
+  foot.style.cssText='display:flex;justify-content:flex-end;gap:8px;margin-top:14px';
+  var cancel=document.createElement('button'); cancel.className='btn btn-default btn-sm'; cancel.textContent='取消'; cancel.onclick=close;
+  var ok=document.createElement('button'); ok.className='btn btn-primary btn-sm'; ok.textContent=opts.okText||'确定';
+  ok.onclick=function(){ var val=input?input.value:null; close(); if(onOk) onOk(val); };
+  foot.appendChild(cancel); foot.appendChild(ok);
+  box.appendChild(head); box.appendChild(body); box.appendChild(foot);
+  overlay.appendChild(box); document.body.appendChild(overlay);
+  if(input){ input.focus(); input.select(); }
+}
+function mtConfirm(title,msg,onOk){ mtModal(title,msg,onOk); }
+function mtPrompt(title,msg,def,onOk){ mtModal(title,msg,onOk,{input:def||''}); }
+function mtNotice(msg,type){
+  if(typeof window.showAlert==='function') showAlert(msg,type||'info'); else alert(msg);
+}
+
+// ── 系统工具：DNS / 缓存清理 / 磁盘扩容 ──
+function sysTool(tool, mode, args, cb){
+  var url='/api/sys_tool?tool='+encodeURIComponent(tool)+'&mode='+encodeURIComponent(mode)+'&args='+encodeURIComponent(args||'')+'&t='+Date.now();
+  fetch(url).then(function(r){return r.json()}).then(function(d){
+    if(d.need_login){window.location.href='/login';return}
+    cb(d);
+  }).catch(function(e){cb({success:false,output:'请求失败: '+(e&&e.message?e.message:e)})});
+}
+function sysDnsRefresh(){
+  sysTool('dns','show','',function(d){
+    var el=document.getElementById('sysDnsOut');if(el)el.textContent=d.output||'无输出';
+  });
+}
+function sysDnsApply(){
+  var a=document.getElementById('sysDns1').value.trim();
+  var b=document.getElementById('sysDns2').value.trim();
+  if(!a){mtNotice('请填写主 DNS','error');return}
+  mtConfirm('确认修改 DNS','确认将 DNS 改为 '+a+(b?' / '+b:'')+'？原配置会自动备份。',function(){
+    sysTool('dns','set',a+(b?' '+b:''),function(d){
+      mtNotice(d.success?'DNS 已应用':'应用失败:\n'+d.output, d.success?'success':'error');
+      sysDnsRefresh();
+    });
+  });
+}
+function sysDnsReset(){
+  mtConfirm('恢复 DNS','确认恢复最近一次备份的 DNS 配置？',function(){
+    sysTool('dns','reset','',function(d){mtNotice(d.output);sysDnsRefresh()});
+  });
+}
+var CLEAN_INFO={
+  apt:{level:'safe',impact:'只删已安装包的下载缓存，可随时重新下载，不影响系统运行'},
+  autoremove:{level:'care',impact:'移除不再被引用的依赖；若有手动需要的库可能被移走'},
+  journal:{level:'safe',impact:'压缩至最近约200MB，仅影响历史日志查询'},
+  logs:{level:'safe',impact:'只删30天前项目日志，不影响运行'},
+  tmp:{level:'safe',impact:'只删7天前普通文件；极少数长期程序依赖/tmp旧文件'},
+  pip:{level:'safe',impact:'只删下载缓存，之后安装变慢，不影响运行'},
+  npm:{level:'safe',impact:'只删npm缓存，之后安装变慢，不影响运行'}
+};
+function sysCleanScan(){
+  var box=document.getElementById('sysCleanOut');
+  if(box)box.textContent='正在扫描缓存与日志...';
+  sysTool('cleanup','scan','',function(d){
+    if(d.success===false&&box){box.innerHTML='<span style="color:#f5222d">扫描失败：'+diagEsc(d.output||'未知错误')+'</span>';return}
+    var out=d.output||'';
+    var list=[], html='', total=0, avail='';
+    out.split('\n').forEach(function(line){
+      if(/^磁盘可用:/.test(line)) avail=line.replace(/^磁盘可用:\s*/,'');
+      var p=line.split('|');
+      if(p.length===4){ list.push(p); total+=parseInt(p[2],10)||0; }
+    });
+    if(box)box.innerHTML='磁盘可用：<b>'+diagEsc(avail)+'</b> ｜ 可清理合计：<b style="color:var(--warning)">'+mtFmtBytes(total)+'</b>（'+list.length+' 项）';
+    var max=Math.max.apply(null,list.map(function(p){return parseInt(p[2],10)||0}).concat([1]));
+    list.forEach(function(p){
+      var bytes=parseInt(p[2],10)||0;
+      var pct=Math.max(2,bytes/max*100);
+      var info=CLEAN_INFO[p[0]]||{level:'safe',impact:'不影响系统运行'};
+      var badge=info.level==='care'
+        ? '<span style="background:#fa8c16;color:#fff;font-size:.66rem;padding:1px 6px;border-radius:10px;margin-left:6px">谨慎</span>'
+        : '<span style="background:#52c41a;color:#fff;font-size:.66rem;padding:1px 6px;border-radius:10px;margin-left:6px">安全</span>';
+      html+='<label style="display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-secondary);cursor:pointer">'+
+        '<input type="checkbox" class="sysCleanItem" value="'+diagEsc(p[0])+'" data-bytes="'+bytes+'">'+
+        '<span style="flex:1;font-size:.78rem"><b>'+diagEsc(p[1])+'</b>'+badge+' ｜ '+mtFmtBytes(bytes)+
+        '<span style="display:block;height:5px;background:rgba(0,0,0,.15);border-radius:3px;margin-top:5px"><span style="display:block;height:5px;width:'+pct.toFixed(1)+'%;background:'+(info.level==='care'?'#fa8c16':'#52c41a')+';border-radius:3px"></span></span>'+
+        '<span style="color:var(--text-muted);font-size:.7rem">'+diagEsc(p[3])+'　·　'+diagEsc(info.impact)+'</span></span></label>';
+    });
+    var el=document.getElementById('sysCleanList');if(el)el.innerHTML=html||'<div style="color:var(--text-muted)">未找到可清理项</div>';
+    var all=document.getElementById('sysCleanAll');if(all)all.checked=false;
+  });
+}
+function sysCleanToggleAll(on){
+  document.querySelectorAll('.sysCleanItem').forEach(function(cb){cb.checked=on});
+}
+function sysCleanSelected(){
+  var ids=[];
+  document.querySelectorAll('.sysCleanItem').forEach(function(cb){if(cb.checked)ids.push(cb.value)});
+  if(!ids.length){mtNotice('请先勾选要清理的项目（或点“全选”）。','error');return}
+  var bytes=0;
+  document.querySelectorAll('.sysCleanItem').forEach(function(cb){if(cb.checked)bytes+=parseInt(cb.getAttribute('data-bytes')||'0',10)});
+  mtConfirm('确认清理缓存','确认清理所选项目？预计释放约 '+mtFmtBytes(bytes)+'。此操作不可撤销。',function(){
+    sysTool('cleanup','clean',ids.join(','),function(d){
+      mtNotice(d.output||'清理完成', d.success?'success':'error');
+      sysCleanScan();
+    });
+  });
+}
+function diskBytes(s){
+  var m=String(s||'').match(/([0-9.]+)\s*([KMGTP]?)/i);
+  if(!m) return 0;
+  var v=parseFloat(m[1]), u=(m[2]||'').toUpperCase();
+  return v*({K:1024,M:1048576,G:1073741824,T:1099511627776}[u]||1);
+}
+function renderDiskMap(text){
+  var lines=(text||'').split('\n').map(function(x){return x.replace(/^\s+|\s+$/g,'')});
+  var inBlock=false, disks={}, current=null;
+  lines.forEach(function(line){
+    if(line.indexOf('=== 块设备')===0){inBlock=true;return}
+    if(line.indexOf('===')===0){inBlock=false;return}
+    if(!inBlock||!line||line.indexOf('NAME')===0)return;
+    var p=line.split(/\s+/);
+    var name=p[0].replace(/[├└│─]/g,'');
+    var size=p[1]||'', fs=p[2]||'';
+    var last=p[p.length-1]||'';
+    var mnt=(p.length>=5 && /^\//.test(last))?last:'';
+    if(last==='[SWAP]'){ fs='swap'; mnt=''; }
+    if(/^(sd[a-z]|nvme[0-9]+n[0-9]+|vd[a-z]|mmcblk[0-9]+)$/.test(name)){
+      disks[name]={name:name,size:diskBytes(size),parts:[],sizeText:size};
+      current=name;
+    } else if(current && disks[current] && p.length>=2){
+      disks[current].parts.push({name:name,size:diskBytes(size),sizeText:size,fs:fs,mnt:mnt});
+    }
+  });
+  var html='';
+  Object.keys(disks).forEach(function(k){
+    var d=disks[k];
+    var segs=d.parts.map(function(p){
+      var pct=d.size?Math.max(3,p.size/d.size*100):10;
+      var color=p.mnt?'#52c41a':(p.fs?'#1890ff':'#fa8c16');
+      var label=p.name+' '+p.sizeText+(p.mnt?' · '+p.mnt:(p.fs?' · '+p.fs:' · 未挂载'));
+      return '<div title="'+diagEsc(label)+'" style="width:'+pct.toFixed(2)+'%;background:'+color+';height:34px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:.68rem;overflow:hidden;white-space:nowrap;border-right:1px solid rgba(0,0,0,.25)">'+diagEsc(p.name)+'</div>';
+    }).join('');
+    html+='<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px;background:var(--bg-secondary)">'+
+      '<div style="display:flex;justify-content:space-between;font-size:.82rem;margin-bottom:7px"><b>/dev/'+diagEsc(d.name)+'</b><span>'+diagEsc(d.sizeText)+'</span></div>'+
+      '<div style="display:flex;background:rgba(0,0,0,.15);border-radius:5px;overflow:hidden">'+segs+'</div>'+
+      '<div style="font-size:.7rem;color:var(--text-muted);margin-top:6px">'+
+      d.parts.map(function(p){return diagEsc(p.name)+' '+diagEsc(p.sizeText)+(p.mnt?' → '+diagEsc(p.mnt):'（未挂载）')}).join(' ｜ ')+'</div></div>';
+  });
+  var unmounted=[];
+  lines.forEach(function(l){ if(/^\/dev\//.test(l.trim())) unmounted.push(l.trim()); });
+  if(unmounted.length) html+='<div style="font-size:.76rem;color:#fa8c16">未挂载分区：'+diagEsc(unmounted.join('；'))+'</div>';
+  return html||'<div style="color:var(--text-muted)">未读取到磁盘信息</div>';
+}
+var diskDevices=[];
+function parseDiskDevices(text){
+  var out=[];
+  (text||'').split('\n').forEach(function(line){
+    var m=line.match(/^NAME="([^"]+)"\s+SIZE="([^"]+)"\s+FSTYPE="([^"]*)"\s+MOUNTPOINT="([^"]*)"\s+TYPE="([^"]+)"\s*$/);
+    if(!m)return;
+    out.push({name:'/dev/'+m[1],size:m[2],fs:m[3],mnt:m[4],type:m[5],mounted:!!m[4]&&m[4]!=='[SWAP]'});
+  });
+  return out;
+}
+function fillDiskSelect(devices){
+  var sel=document.getElementById('sysDiskDev');if(!sel)return;
+  diskDevices=devices||[];
+  var parts=diskDevices.filter(function(d){return d.type==='part'&&!d.mounted&&d.fs!=='swap'});
+  var disks=diskDevices.filter(function(d){return d.type==='disk'});
+  var html='<option value="">请选择磁盘或分区</option>';
+  if(parts.length){
+    html+='<optgroup label="可挂载分区（未挂载）">';
+    parts.forEach(function(d){
+      html+='<option value="'+diagEsc(d.name)+'">'+diagEsc(d.name)+' · '+diagEsc(d.size)+(d.fs?' · '+diagEsc(d.fs):' · 无文件系统')+'</option>';
+    });
+    html+='</optgroup>';
+  }
+  if(disks.length){
+    html+='<optgroup label="整盘（可创建新分区）">';
+    disks.forEach(function(d){
+      var hasPart=diskDevices.some(function(x){return x.name.indexOf(d.name)===0&&x.name!==d.name&&x.type==='part'});
+      html+='<option value="'+diagEsc(d.name)+'" data-disk="1">'+diagEsc(d.name)+' · '+diagEsc(d.size)+(hasPart?' · 已有分区':' · 空白新盘')+'</option>';
+    });
+    html+='</optgroup>';
+  }
+  sel.innerHTML=html;
+  sysDiskDevChange();
+}
+function sysDiskDevChange(){
+  var sel=document.getElementById('sysDiskDev');if(!sel)return;
+  var opt=sel.options[sel.selectedIndex];
+  var isDisk=opt&&opt.getAttribute('data-disk')==='1';
+  var btn=document.getElementById('sysDiskInitBtn');
+  if(btn)btn.style.display=isDisk?'inline-block':'none';
+}
+function sysDiskScan(){
+  var status=document.getElementById('sysDiskStatus');
+  var map=document.getElementById('sysDiskMap');
+  if(status)status.textContent='正在扫描磁盘，请稍候...';
+  if(map)map.textContent='正在扫描磁盘，请稍候...';
+  sysTool('disk','scan','',function(d){
+    var out=d.output||'';
+    if(d.success===false){
+      if(status)status.innerHTML='<span style="color:#f5222d">扫描失败：'+diagEsc(out||'未知错误')+'</span>';
+      if(map)map.innerHTML='<span style="color:#f5222d">扫描失败，请检查登录状态后重试。</span>';
+      mtNotice('磁盘扫描失败：'+(out||'未知错误'),'error');
+      return;
+    }
+    var devs=parseDiskDevices(out);
+    if(map)map.innerHTML=renderDiskMap(out);
+    fillDiskSelect(devs);
+    var now=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+    if(status)status.textContent='扫描完成 '+now+' ｜ 共 '+devs.length+' 个块设备（'+
+      devs.filter(function(x){return x.type==='disk'}).length+' 块磁盘 / '+
+      devs.filter(function(x){return x.type==='part'&&!x.mounted&&x.fs!=='swap'}).length+' 个未挂载分区）';
+    var el=document.getElementById('sysDiskOut');if(el)el.textContent=out;
+    mtNotice('磁盘扫描完成：'+devs.length+' 个块设备','success');
+  });
+}
+function sysDiskInit(){
+  var sel=document.getElementById('sysDiskDev');
+  var dev=sel?sel.value.trim():'';
+  if(!dev){mtNotice('请先下拉选择整盘','error');return}
+  if(!/^\/dev\/(sd[a-z]|nvme[0-9]+n[0-9]+|vd[a-z]|mmcblk[0-9]+)$/.test(dev)){
+    mtNotice('创建分区只能对整盘操作，请选「整盘（可创建新分区）」里的选项','error');return;
+  }
+  mtConfirm('创建分区',
+    '将在 '+dev+' 上创建单一 GPT 分区（仅限空白新盘；已有分区会被安全拒绝）。\n确认继续？',
+    function(){
+      mtNotice('正在创建分区，请稍候...','info');
+      sysTool('disk','init',dev+' INIT:'+dev.replace(/^\/dev\//,''),function(d){
+        mtModal('创建分区结果',d.output||'无输出',null,{okText:'关闭'});
+        sysDiskScan();
+      });
+    });
+}
+function sysDiskPlan(){
+  var dev=document.getElementById('sysDiskDev').value.trim();
+  var mnt=document.getElementById('sysDiskMnt').value.trim();
+  if(!dev||!mnt){mtNotice('请先选择磁盘/分区并填写挂载点','error');return}
+  mtNotice('正在生成扩容方案...','info');
+  sysTool('disk','plan',dev+' '+mnt,function(d){
+    mtModal('扩容方案（仅规划，未执行）',d.output||'无输出',null,{okText:'关闭'});
+    var el=document.getElementById('sysDiskOut');if(el)el.textContent=d.output||'无输出';
+  });
+}
+function sysDiskApply(){
+  var dev=document.getElementById('sysDiskDev').value.trim();
+  var mnt=document.getElementById('sysDiskMnt').value.trim();
+  if(!dev||!mnt){mtNotice('请先选择磁盘/分区并填写挂载点','error');return}
+  mtPrompt('高危操作：磁盘扩容',
+    '将格式化/挂载 '+dev+' 到 '+mnt+'。\n请输入确认令牌（区分大小写）：',
+    'EXPAND:'+dev.replace(/^\/dev\//,''), function(token){
+      if(!token)return;
+      sysTool('disk','apply',dev+' '+mnt+' '+token,function(d){
+        mtNotice(d.success?'扩容完成':'执行失败:\n'+d.output, d.success?'success':'error');
+        sysDiskScan();
+      });
+    });
+}
+
+function sysSchedRefresh(){
+  sysTool('schedule','show','',function(d){
+    var el=document.getElementById('sysSchedOut');if(el)el.textContent=d.output||'无输出';
+  });
+}
+function sysSchedApply(){
+  var h=document.getElementById('sysSchedHour').value.trim();
+  var m=document.getElementById('sysSchedMinute').value.trim();
+  if(!h||!m){mtNotice('请填写小时和分钟','error');return}
+  mtConfirm('修改自动备份时间','确认将每日自动备份时间改为 '+h+':'+m+'？',function(){
+    sysTool('schedule','set',h+' '+m,function(d){
+      mtNotice(d.output||'设置完成', d.success?'success':'error');
+      sysSchedRefresh();
+    });
+  });
+}
+
+var BK_HELP={
+  scp:'① 在备份服务器把本机 /root/.ssh/id_ed25519.pub 内容追加到 ~/.ssh/authorized_keys\n② 上方填 root@服务器IP:/备份目录\n③ 点「测试连接」验证免密登录',
+  rclone:'本机已安装 rclone。\n① SSH 执行 rclone config → n → 选择 WebDAV / S3 / SFTP / OneDrive 等 → 命名为 remote\n② 上方填 remote:备份目录\n③ 适合自建网盘、MinIO/OSS 等',
+  webdav:'① 填写 WebDAV 完整地址（含目录）、账号、密码\n② 点「测试连接」验证可访问\n③ 适用于任何支持 WebDAV 标准的网盘服务',
+  aliyunpan:'① 点击下方状态行「安装阿里云盘 CLI」文字 → 弹出状态框 → 点「立即安装」（已装则不显示该文字）\n② SSH 执行 aliyunpan login，用手机阿里云盘 App 扫码\n③ 上方填远程目录 /wechat-backup\n④ 点「测试连接」确认已登录',
+  bypy:'① 点击下方状态行「安装百度网盘 CLI(bypy)」文字 → 弹出状态框 → 点「立即安装」（已装则不显示该文字）\n② SSH 执行 bypy info，按提示打开链接用百度账号授权\n③ 上方填远程目录 /wechat-backup\n④ 点「测试连接」确认已授权'
+};
+var BK_INSTALL_LABEL={aliyunpan:'阿里云盘 CLI',bypy:'百度网盘 CLI(bypy)'};
+function bkCloudStatus(cb){
+  sysTool('installer','status','',function(d){
+    var out=(d&&d.output)||'';
+    cb({ok:!!d&&d.success!==false,aliyun:out.indexOf('阿里云盘 CLI：已安装')>=0,
+        baidu:out.indexOf('百度网盘 CLI(bypy)：已安装')>=0,output:out});
+  });
+}
+function bkCloudLink(t){
+  return '未安装 · <span style="color:var(--primary);text-decoration:underline">安装'+BK_INSTALL_LABEL[t]+'</span>';
+}
+function bkRenderCloudStatus(){
+  bkCloudStatus(function(s){
+    var ea=document.getElementById('bkCloudLine_aliyunpan');
+    var eb=document.getElementById('bkCloudLine_bypy');
+    if(ea)ea.innerHTML=s.aliyun?'<span style="color:var(--success)">✓ 已安装</span>':bkCloudLink('aliyunpan');
+    if(eb)eb.innerHTML=s.baidu?'<span style="color:var(--success)">✓ 已安装</span>':bkCloudLink('bypy');
+  });
+}
+function bkCloudModal(t){
+  var name=BK_INSTALL_LABEL[t]||t;
+  var overlay=document.createElement('div');
+  overlay.className='modal-overlay show';overlay.style.zIndex='300';
+  var box=document.createElement('div');
+  box.className='modal-box';box.style.cssText='max-width:620px;width:92%;max-height:86vh;overflow:auto';
+  box.onclick=function(e){e.stopPropagation()};
+  function close(){if(overlay.parentNode)overlay.parentNode.removeChild(overlay)}
+  overlay.onclick=function(e){if(e.target===overlay)close()};
+  var head=document.createElement('div');
+  head.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:12px';
+  var h=document.createElement('h4');h.style.margin='0';h.textContent=name+' 安装与授权';
+  var x=document.createElement('button');x.className='btn btn-sm btn-default';x.textContent='✕';x.onclick=close;
+  head.appendChild(h);head.appendChild(x);
+  var body=document.createElement('div');
+  body.style.cssText='font-size:.82rem;line-height:1.9;white-space:pre-wrap;word-break:break-word;background:var(--bg-secondary);padding:12px;border-radius:8px;max-height:50vh;overflow:auto';
+  body.textContent='正在检查安装状态...';
+  var foot=document.createElement('div');
+  foot.style.cssText='display:flex;justify-content:flex-end;gap:8px;margin-top:14px';
+  var cancel=document.createElement('button');cancel.className='btn btn-default btn-sm';cancel.textContent='关闭';cancel.onclick=close;
+  foot.appendChild(cancel);
+  box.appendChild(head);box.appendChild(body);box.appendChild(foot);
+  overlay.appendChild(box);document.body.appendChild(overlay);
+  function addAuthBtn(){
+    var b=document.createElement('button');b.className='btn btn-primary btn-sm';b.textContent='网页授权';
+    b.onclick=function(){bkCloudAuthFlow(t,body,foot,close)};
+    foot.insertBefore(b,cancel);
+  }
+  bkCloudStatus(function(s){
+    var installed=t==='aliyunpan'?s.aliyun:s.baidu;
+    if(installed){
+      body.textContent='✓ '+name+' 已安装\n\n'+s.output+'\n\n点「网页授权」可在本页完成扫码/授权；不需要时可点「卸载 CLI」。';
+      addAuthBtn();
+      var un=document.createElement('button');un.className='btn btn-danger btn-sm';un.textContent='卸载 CLI';
+      un.onclick=function(){
+        mtConfirm('卸载 '+name,'确认卸载 '+name+' 并删除其授权配置？卸载后该网盘将不可用于备份。',function(){
+          body.textContent='正在卸载 '+name+' ...';
+          sysTool('installer','uninstall_'+t,'',function(d){
+            body.textContent=(d&&d.output)||'卸载完成';
+            mtNotice(d&&d.success?'已卸载':'卸载失败',d&&d.success?'success':'error');
+            bkRenderCloudStatus();
+            setTimeout(close,1500);
+          });
+        });
+      };
+      foot.insertBefore(un,cancel);
+      return;
+    }
+    body.textContent='未安装 '+name+'。\n\n'+s.output+'\n\n点「立即安装」自动下载安装（约 1-3 分钟）。';
+    var install=document.createElement('button');
+    install.className='btn btn-default btn-sm';install.textContent='立即安装';
+    install.onclick=function(){
+      install.disabled=true;install.textContent='安装中...';
+      body.textContent='正在安装 '+name+'，请稍候（最长 3 分钟）...';
+      sysTool('installer',t,'',function(d){
+        install.style.display='none';
+        body.textContent=(d&&d.output)||'无输出';
+        if(d&&d.success){body.textContent+='\n\n安装完成，可点「网页授权」继续。';addAuthBtn()}
+        bkRenderCloudStatus();
+      });
+    };
+    foot.insertBefore(install,cancel);
+  });
+}
+function bkCloudAuthFlow(t, body, foot, close){
+  var timer=null, parentClose=close;
+  close=function(){if(timer){clearInterval(timer);timer=null;}parentClose()};
+  body.textContent='正在启动网页授权...';
+  foot.innerHTML='';
+  fetch('/api/cloud_auth?action=start&provider='+t+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(!d.success||!d.sid){body.textContent='❌ '+(d.output||'启动失败');return}
+    var sid=d.sid, isBypy=t==='bypy';
+    var m=(d.output||'').match(/https?:\/\/[^\s<>"']+/);
+    var url=m?m[0]:'';
+    var html='<div style="line-height:1.9">';
+    html+='<b>网页授权步骤</b><br>';
+    html+=url?('① <a href="'+diagEsc(url)+'" target="_blank" rel="noopener" style="color:var(--primary);word-break:break-all">点击打开授权页面</a><br>'):'① 授权链接见下方日志<br>';
+    if(isBypy)html+='② 在百度页面完成授权，复制显示的<b>授权码</b><br>③ 粘贴到下方输入框并提交<br>';
+    else html+='② 在浏览器完成授权，并用手机阿里云盘 App <b>扫码</b><br>③ 点下方「我已授权，继续」完成登录<br>';
+    html+='</div>';
+    html+='<div id="bkAuthLog" style="margin-top:10px;background:var(--bg-secondary);padding:10px;border-radius:6px;font-size:.72rem;white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto"></div>';
+    if(isBypy)html+='<input id="bkAuthCode" type="text" placeholder="粘贴百度授权码" style="width:100%;margin-top:10px;font-size:.8rem;padding:8px">';
+    body.innerHTML=html;
+    foot.innerHTML='';
+    function submitCode(code,el){
+      fetch('/api/cloud_auth/submit?t='+Date.now(),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'sid='+encodeURIComponent(sid)+'&code='+encodeURIComponent(code||'')}).then(function(r){return r.json()}).then(function(r){
+        mtNotice(r.output||'已提交',r.success?'success':'error');
+        if(r.success&&el)el.value='';
+      }).catch(function(e){mtNotice('提交失败: '+e.message,'error')});
+    }
+    if(isBypy){
+      var sub=document.createElement('button');sub.className='btn btn-primary btn-sm';sub.textContent='提交授权码';
+      sub.onclick=function(){
+        var el=document.getElementById('bkAuthCode');
+        var code=el?el.value.trim():'';
+        if(!code){mtNotice('请先粘贴授权码','error');return}
+        submitCode(code,el);
+      };
+      foot.appendChild(sub);
+    } else {
+      var cont=document.createElement('button');cont.className='btn btn-primary btn-sm';cont.textContent='我已授权，继续';
+      cont.onclick=function(){submitCode('')};
+      foot.appendChild(cont);
+    }
+    var cf=document.createElement('button');cf.className='btn btn-default btn-sm';cf.textContent='取消';
+    cf.onclick=function(){fetch('/api/cloud_auth?action=cancel&sid='+encodeURIComponent(sid)+'&t='+Date.now());close()};
+    foot.appendChild(cf);
+    var timer=setInterval(function(){
+      fetch('/api/cloud_auth?action=poll&sid='+encodeURIComponent(sid)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(p){
+        if(!p.success){clearInterval(timer);return}
+        var log=document.getElementById('bkAuthLog');
+        if(log)log.textContent=p.output||'';
+        if(p.done){
+          clearInterval(timer);
+          bkRenderCloudStatus();
+          if(p.authorized){
+            if(log)log.textContent+='\n\n✅ 授权成功！窗口将在 2 秒后自动关闭。';
+            setTimeout(close,2000);
+          } else if(log) {
+            log.textContent+='\n\n授权流程已结束，但未检测到有效登录，请确认后重试。';
+          }
+        }
+      }).catch(function(){});
+    },2000);
+  }).catch(function(e){body.textContent='启动授权失败: '+e.message});
+}
+var BK_PATH_FIELD={scp:'bkScp',rclone:'bkRclone',webdav:'bkWdavUrl',aliyunpan:'bkAliyun',bypy:'bkBaidu'};
+function bkJSEnc(s){return encodeURIComponent(s==null?'':s).replace(/'/g,'%27')}
+function bkPathFromInput(t,val){
+  if(t==='scp'||t==='rclone'){var i=(val||'').indexOf(':');return i>=0?val.slice(i+1):(val||'')}
+  if(t==='webdav'){
+    try{
+      var u=new URL(val),base=u.pathname.replace(/\/$/,'')||'/',p=u.pathname.replace(/\/$/,'')||'/';
+      if(base&&(p===base||p.indexOf(base+'/')===0))p=p.slice(base.length)||'/';
+      return p;
+    }catch(e){return ''}
+  }
+  return val||'';
+}
+function bkPathToInput(t,val,path){
+  if(t==='scp'||t==='rclone'){
+    var i=(val||'').indexOf(':'),prefix=i>=0?val.slice(0,i+1):'';
+    return prefix+(t==='rclone'?String(path).replace(/^\/+/,''):path);
+  }
+  if(t==='webdav'){
+    if(/^https?:\/\//.test(path))return path;
+    try{
+      var u=new URL(val),base=u.pathname.replace(/\/$/,'')||'/',rel=String(path).replace(/^\/+/,'');
+      u.pathname=(base==='/'?'/':base+'/')+rel;
+      return u.toString();
+    }catch(e){return val}
+  }
+  return path;
+}
+function bkDirQuery(t){
+  function val(id){var el=document.getElementById(id);return el?el.value.trim():''}
+  var q='&transport='+encodeURIComponent(t||'scp');
+  if(t==='scp')q+='&remote='+encodeURIComponent(val('bkScp'));
+  else if(t==='rclone')q+='&rclone='+encodeURIComponent(val('bkRclone'));
+  else if(t==='webdav'){
+    q+='&webdav_url='+encodeURIComponent(val('bkWdavUrl'));
+    q+='&webdav_user='+encodeURIComponent(val('bkWdavUser'));
+  } else if(t==='aliyunpan')q+='&aliyun='+encodeURIComponent(val('bkAliyun'));
+  else if(t==='bypy')q+='&baidu='+encodeURIComponent(val('bkBaidu'));
+  return q;
+}
+function remoteDirBrowse(){
+  var sel=document.getElementById('bkTransport');
+  var t=sel?sel.value:'scp';
+  var input=document.getElementById(BK_PATH_FIELD[t]);
+  var current=input?input.value.trim():'';
+  var state={path:bkPathFromInput(t,current),dirs:[],query:bkDirQuery(t)};
+  var overlay=document.createElement('div');overlay.className='modal-overlay show';overlay.style.zIndex='300';
+  var box=document.createElement('div');box.className='modal-box';box.style.cssText='max-width:620px;width:92%;max-height:86vh;overflow:auto';
+  box.onclick=function(e){e.stopPropagation()};
+  function close(){if(overlay.parentNode)overlay.parentNode.removeChild(overlay)}
+  overlay.onclick=function(e){if(e.target===overlay)close()};
+  var head=document.createElement('div');head.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:12px';
+  var h=document.createElement('h4');h.style.margin='0';h.textContent='远程目录浏览';
+  var x=document.createElement('button');x.className='btn btn-sm btn-default';x.textContent='✕';x.onclick=close;
+  head.appendChild(h);head.appendChild(x);
+  var body=document.createElement('div');
+  body.style.cssText='font-size:.8rem;line-height:1.8;background:var(--bg-secondary);padding:12px;border-radius:8px;max-height:52vh;overflow:auto';
+  body.textContent='正在获取远程目录...';
+  var foot=document.createElement('div');foot.style.cssText='display:flex;justify-content:flex-end;gap:8px;margin-top:14px';
+  var cancel=document.createElement('button');cancel.className='btn btn-default btn-sm';cancel.textContent='取消';cancel.onclick=close;
+  var pick=document.createElement('button');pick.className='btn btn-primary btn-sm';pick.textContent='选择当前目录';
+  pick.onclick=function(){
+    if(input)input.value=bkPathToInput(t,current,state.path);
+    mtNotice('已填入：'+state.path,'success');close();
+  };
+  foot.appendChild(cancel);foot.appendChild(pick);
+  box.appendChild(head);box.appendChild(body);box.appendChild(foot);
+  overlay.appendChild(box);document.body.appendChild(overlay);
+  function render(){
+    var list=state.dirs.map(function(d){
+      return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border)">'+
+        '<span>📁 '+diagEsc(d)+'</span>'+
+        '<button class="btn btn-default btn-sm" onclick="remoteDirEnter(\''+bkJSEnc(d)+'\')">进入</button></div>';
+    }).join('');
+    body.innerHTML='<div style="margin-bottom:8px"><b>当前目录：</b><code>'+diagEsc(state.path||'/')+'</code></div>'+
+      '<div style="display:flex;gap:8px;margin-bottom:8px">'+
+      '<button class="btn btn-default btn-sm" onclick="remoteDirNav(\'up\')">↑ 返回上级</button>'+
+      '<button class="btn btn-default btn-sm" onclick="remoteDirNav(\'refresh\')">刷新</button></div>'+
+      '<div style="max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:6px">'+(list||'<div style="padding:8px;color:var(--text-muted)">（空目录）</div>')+'</div>'+
+      '<div style="display:flex;gap:8px;margin-top:10px;align-items:center">'+
+      '<input id="bkNewDirName" type="text" placeholder="新建目录名（字母数字_-）" style="flex:1;font-size:.8rem;padding:6px 8px">'+
+      '<button class="btn btn-primary btn-sm" onclick="remoteDirCreate()">新建并进入</button></div>';
+  }
+  window._bkDirState=state;window._bkDirRender=render;
+  function load(path){
+    body.textContent='正在获取远程目录...';
+    fetch('/api/remote_dir?action=list&path='+encodeURIComponent(path||'')+bkDirQuery(t)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+      if(d.need_login){window.location.href='/login';return}
+      if(!d.success){body.textContent='获取失败：'+(d.output||'未知错误');return}
+      state.path=d.path||'';state.dirs=d.dirs||[];render();
+    }).catch(function(e){body.textContent='请求失败：'+e.message});
+  }
+  window._bkDirLoad=load;load(state.path);
+}
+function remoteDirNav(action){
+  var s=window._bkDirState;if(!s)return;
+  if(action==='refresh'){window._bkDirLoad(s.path);return}
+  var p=String(s.path).replace(/\/$/,''),i=p.lastIndexOf('/');
+  window._bkDirLoad(i>0?p.slice(0,i):'');
+}
+function remoteDirEnter(enc){
+  var s=window._bkDirState;if(!s)return;
+  window._bkDirLoad(String(s.path).replace(/\/$/,'')+'/'+decodeURIComponent(enc));
+}
+function remoteDirCreate(){
+  var s=window._bkDirState;if(!s)return;
+  var el=document.getElementById('bkNewDirName');var name=el?el.value.trim():'';
+  if(!name){mtNotice('请填写目录名','error');return}
+  fetch('/api/remote_dir?action=create&path='+encodeURIComponent(s.path||'')+'&name='+encodeURIComponent(name)+(s.query||'')+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    mtNotice(d.output||'完成',d.success?'success':'error');
+    if(d.success&&el)el.value='';
+    window._bkDirLoad(d.path||s.path);
+  }).catch(function(e){mtNotice('新建失败: '+e.message,'error')});
+}
+function bkSelect(t){
+  var sel=document.getElementById('bkTransport');if(sel)sel.value=t;
+  document.querySelectorAll('.bkProvider').forEach(function(b){
+    b.classList.toggle('btn-primary',b.getAttribute('data-t')===t);
+    b.classList.toggle('btn-default',b.getAttribute('data-t')!==t);
+  });
+  document.querySelectorAll('.bkFields').forEach(function(d){d.style.display='none'});
+  var box=document.getElementById('bkFields_'+t);if(box)box.style.display='grid';
+  var help=document.getElementById('bkHelp');if(help)help.textContent=BK_HELP[t]||'';
+  if(t==='aliyunpan'||t==='bypy')bkRenderCloudStatus();
+}
+function loadBackupConfig(){
+  fetch('/api/backup_config?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(d.need_login){window.location.href='/login';return}
+    var c=d.config||{};
+    var map={bkTransport:c.BACKUP_TRANSPORT||'scp',bkScp:c.BACKUP_REMOTE,bkRclone:c.BACKUP_RCLONE_REMOTE,
+      bkWdavUrl:c.BACKUP_WEBDAV_URL,bkWdavUser:c.BACKUP_WEBDAV_USER,bkWdavPass:c.BACKUP_WEBDAV_PASS,
+      bkAliyun:c.BACKUP_ALIYUNPAN_PATH,bkBaidu:c.BACKUP_BAIDU_PATH,
+      bkPassphrase:c.BACKUP_GPG_PASSPHRASE,bkRetention:c.BACKUP_RETENTION_DAYS};
+    Object.keys(map).forEach(function(id){var el=document.getElementById(id);if(el)el.value=map[id]||''});
+    bkSelect(c.BACKUP_TRANSPORT||'scp');
+    bkRenderCloudStatus();
+  }).catch(function(e){mtNotice('读取备份配置失败: '+(e&&e.message?e.message:e),'error')});
+}
+function backupConfigSave(){
+  var payload={
+    BACKUP_TRANSPORT:document.getElementById('bkTransport').value,
+    BACKUP_REMOTE:document.getElementById('bkScp').value.trim(),
+    BACKUP_RCLONE_REMOTE:document.getElementById('bkRclone').value.trim(),
+    BACKUP_WEBDAV_URL:document.getElementById('bkWdavUrl').value.trim(),
+    BACKUP_WEBDAV_USER:document.getElementById('bkWdavUser').value.trim(),
+    BACKUP_WEBDAV_PASS:document.getElementById('bkWdavPass').value.trim(),
+    BACKUP_ALIYUNPAN_PATH:document.getElementById('bkAliyun').value.trim(),
+    BACKUP_BAIDU_PATH:document.getElementById('bkBaidu').value.trim(),
+    BACKUP_GPG_PASSPHRASE:document.getElementById('bkPassphrase').value.trim(),
+    BACKUP_RETENTION_DAYS:document.getElementById('bkRetention').value.trim()
+  };
+  fetch('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+    .then(function(r){return r.json()}).then(function(d){
+      mtNotice(d.msg||'保存完成', d.success?'success':'error');
+      loadBackupConfig();
+    }).catch(function(e){mtNotice('保存失败: '+(e&&e.message?e.message:e),'error')});
+}
+function backupConfigTest(){
+  fetch('/api/backup_config?action=test&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    mtModal('备份连通性测试', d.output||'无输出', null, {okText:'关闭'});
+  }).catch(function(e){mtNotice('测试失败: '+(e&&e.message?e.message:e),'error')});
+}
+
 // 页面切入「诊断工具」时渲染卡片网格
 function loadTools(){
   renderDiagGrid();
+  mtCleanupStats();
+  sysDnsRefresh();
+  sysCleanScan();
+  sysDiskScan();
 }
 
+function diagEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function diagCard(title, value, sub, level){
+  level=level||'ok';
+  var color=level==='danger'?'#f5222d':(level==='warn'?'#fa8c16':'#52c41a');
+  return '<div style="border:1px solid var(--border);border-left:3px solid '+color+';border-radius:8px;padding:10px 12px;background:var(--bg-secondary)">'+
+    '<div style="font-size:.74rem;color:var(--text-muted);margin-bottom:4px">'+diagEsc(title)+'</div>'+
+    '<div style="font-size:.95rem;font-weight:600;color:'+color+'">'+diagEsc(value)+'</div>'+
+    (sub?'<div style="font-size:.72rem;color:var(--text-muted);margin-top:5px;line-height:1.5">'+diagEsc(sub)+'</div>':'')+'</div>';
+}
+function renderDiagCards(cmd, text){
+  var lines=(text||'').split('\n').map(function(x){return x.trim()}).filter(function(x){return x});
+  var cards=[], i, p;
+  if(!lines.length) return '<p style="color:var(--text-muted)">无数据</p>';
+  if(cmd==='disk_check'){
+    for(i=0;i<lines.length;i++){
+      p=lines[i].split(/\s+/);
+      if(p.length>=6 && p[0].charAt(0)==='/'){
+        var pct=parseInt(p[4],10)||0;
+        cards.push(diagCard(p[5]+' 磁盘', p[4]+' 已用', '总 '+p[1]+' / 可用 '+p[3], pct>=90?'danger':(pct>=75?'warn':'ok')));
+      }
+    }
+  } else if(cmd==='memory_check'){
+    for(i=0;i<lines.length;i++){
+      if(/^Mem:|^Swap:/.test(lines[i])){
+        p=lines[i].split(/\s+/);
+        cards.push(diagCard(p[0]==='Mem:'?'物理内存':'交换分区', '已用 '+p[2], '总计 '+p[1]+' / 可用 '+(p[6]||p[3]),'ok'));
+      }
+    }
+  } else if(cmd==='network_check'){
+    for(i=0;i<lines.length;i++){
+      var m=lines[i].match(/inet\s+([0-9.]+)/);
+      if(m) cards.push(diagCard('本机 IP', m[1], '内网地址','ok'));
+      if(lines[i].indexOf('可达')>=0) cards.push(diagCard('外网连通', lines[i],'','ok'));
+      if(lines[i].indexOf('不可达')>=0) cards.push(diagCard('外网连通', lines[i],'','danger'));
+    }
+  } else if(cmd==='port_check'){
+    for(i=0;i<lines.length && cards.length<30;i++){
+      p=lines[i].split(/\s+/);
+      if((p[0]==='tcp'||p[0]==='tcp6'||p[0]==='udp') && p.length>=5){
+        cards.push(diagCard(p[0].toUpperCase()+' 监听', p[3], '状态 '+(p[5]||'-')+' · '+(p[6]||''),'ok'));
+      }
+    }
+  } else if(cmd==='process_check'){
+    for(i=0;i<lines.length && cards.length<20;i++){
+      p=lines[i].split(/\s+/);
+      if(p.length>=4 && /^\d+$/.test(p[1])){
+        cards.push(diagCard(p[0]+' · PID '+p[1], 'CPU '+p[2]+'% / MEM '+p[3]+'%', p.slice(10).join(' ').slice(0,60),'ok'));
+      }
+    }
+  } else if(cmd==='systemctl_status' || cmd.indexOf('svc_')===0){
+    for(i=0;i<lines.length;i++){
+      if(lines[i].indexOf('Active:')===0){
+        var active=lines[i].indexOf('active (running)')>=0||lines[i].indexOf('active (exited)')>=0;
+        var failed=lines[i].indexOf('failed')>=0;
+        cards.push(diagCard('服务状态', lines[i].replace(/^Active:\s*/,''), lines[i-1]||'', failed?'danger':(active?'ok':'warn')));
+      }
+    }
+  } else if(cmd.indexOf('log_')===0){
+    for(i=0;i<lines.length && cards.length<25;i++){
+      cards.push(diagCard('日志 '+(i+1), lines[i].slice(0,120),'','ok'));
+    }
+  }
+  if(!cards.length){
+    for(i=0;i<lines.length && cards.length<30;i++){
+      if(/^===|^Active Internet/.test(lines[i])) continue;
+      var kv=lines[i].match(/^([^:=]{2,40})[:=]\s*(.+)$/);
+      if(kv) cards.push(diagCard(kv[1].trim(), kv[2].trim().slice(0,90),'','ok'));
+      else cards.push(diagCard('信息 '+(i+1), lines[i].slice(0,120),'','ok'));
+    }
+  }
+  return '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px">'+cards.join('')+'</div>';
+}
 function quickCmd(cmd){
   lastCmd=cmd;
   openCmdModal(cmd);
   var c=document.getElementById('cmdOutputContent');
-  fetch('/api/action?action='+cmd+'&cmd='+cmd+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  c.innerHTML='<p style="color:var(--text-muted)">诊断中...</p>';
+  fetch('/api/action?action='+cmd+'&cmd='+cmd+'&raw=1&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     if(d.need_login){window.location.href='/login';return}
     var out=(d.output||d.msg||'完成').replace(/\x1b\[[0-9;]*m/g,'');
-    if(out.charAt(0)==='<') c.innerHTML=out; else c.textContent=out;
-  }).catch(function(e){document.getElementById('cmdOutputContent').textContent='失败: '+e});
+    c.innerHTML=renderDiagCards(cmd,out);
+  }).catch(function(e){c.textContent='失败: '+e});
 }

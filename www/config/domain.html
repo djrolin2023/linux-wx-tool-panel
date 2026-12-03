@@ -10,13 +10,13 @@
         <input type="text" id="DOMAIN_NAME" name="DOMAIN_NAME" placeholder="例如: wx.wl.gd.cn, wechat.wl.gd.cn">
         <div class="help-text">支持多个域名以逗号分隔，同步到 DDNS-GO 的 IPv4/IPv6 域名列表。未分配子域名的服务使用第一个域名。</div></div>
       <div class="form-group">
-        <div class="toggle-group"><label class="toggle"><input type="checkbox" name="NGINX_ENABLED" id="NGINX_ENABLED" onchange="toggleCaddy()"><span class="slider"></span></label><span>启用 Caddy 反向代理</span></div>
+        <div class="toggle-group"><label class="toggle"><input type="checkbox" name="NGINX_ENABLED" id="NGINX_ENABLED" onchange="toggleCaddy()"><span class="slider"></span></label><span>显示 Caddy 规则配置（反向代理随域名开关生效）</span></div>
       </div>
       <div id="nginxConfigArea" style="display:none">
         <div class="form-group"><label>Caddy 配置路径</label>
           <input type="text" name="NGINX_CONF" id="NGINX_CONF" value="/etc/caddy/Caddyfile"></div>
         <h5 style="margin:16px 0 10px;color:var(--primary-dark)">每个服务可绑定独立域名</h5>
-        <div class="help-text" style="margin-bottom:10px">为需要独立域名的服务填入域名，留空则使用上方主域名。每个域名会生成独立的 server{} 块。</div>
+        <div class="help-text" style="margin-bottom:10px">为需要独立域名的服务填入域名，留空则使用上方主域名。每个域名会生成独立的 Caddy handle 块。</div>
         <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.82rem" id="proxyTable">
           <thead><tr style="background:var(--primary-bg)">
             <th style="padding:8px 10px;text-align:left;border-bottom:2px solid var(--primary-bg-hover)">服务 / 端口</th>
@@ -30,7 +30,7 @@
       </div>
     </div>
     <div class="btn-group">
-      <button type="button" class="btn btn-primary" onclick="saveAll()">保存全部并应用</button>
+      <button type="button" class="btn btn-primary" onclick="saveAll(this)">保存全部并应用</button>
       <button type="button" class="btn btn-default" onclick="saveProxyOnly()">仅保存代理规则</button>
         <button type="button" class="btn btn-default" onclick="actionCall('caddy_test', this)">测试 Caddy</button>
         <button type="button" class="btn btn-default" onclick="actionCall('caddy_restart', this)">重启 Caddy</button>

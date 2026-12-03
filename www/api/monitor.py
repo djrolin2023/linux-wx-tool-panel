@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 import urllib.request
 from datetime import datetime
@@ -1189,72 +1190,76 @@ _SNAPSHOT_JOBS = {
 }
 
 
-def build_dashboard_snapshot(force=False):
-    """聚合所有面板状态数据，写入 SQLite（按功能分表，单库）。返回完整快照 dict。
-    顶层 key 与各功能表名一致；dashboard 表额外存完整聚合，兼容旧前端 loadSnapshot。"""
-    global _dashboard_snapshot_cache
-    now = time.time()
-    if not force and _dashboard_snapshot_cache['data'] is not None and (now - _dashboard_snapshot_cache['time']) < DASHBOARD_SNAPSHOT_INTERVAL:
-        return _dashboard_snapshot_cache['data']
+_snapshot_build_lock = threading.Lock()
+_snapshot_bg_state = {'running': False}
+_module_cache = {}   # 单模块兜底采集的 60s 缓存 {module: (data, ts)}
 
-    snapshot = {'updated_at': now}
-    with ThreadPoolExecutor(max_workers=len(_SNAPSHOT_JOBS)) as ex:
-        fut = {k: ex.submit(fn) for k, fn in _SNAPSHOT_JOBS.items()}
-        for k, f in fut.items():
-            try:
-                snapshot[k] = f.result(timeout=15)
-            except Exception as e:
-                snapshot[k] = {'error': str(e)}
-    # app_disk 原属 /api/monitor/app_disk，统一收进 system.apps_disk（前端 renderAppDisk 用 .apps）
-    try:
-        snapshot['system']['apps_disk'] = get_app_disk_usage()
-    except Exception:
-        snapshot['system']['apps_disk'] = []
-    # proxy 模块前端用 proxy 表名，ddnsgo 模块用 ddnsgo 表名；两者都采集 proxy/ddns 数据
-    snapshot['proxy'] = _snapshot_collect_proxy()
-    snapshot['ddnsgo'] = _snapshot_collect_ddns()
 
-    _dashboard_snapshot_cache = {'data': snapshot, 'time': now}
-    # 确保面板专属目录存在
-    try:
-        os.makedirs(DASHBOARD_SNAPSHOT_DIR, exist_ok=True)
-    except Exception:
-        pass
-    # 主数据源：按功能写入单库多表（权限收敛，不暴露为 web 可读文件）
-    _write_snapshot_to_db(snapshot, now)
-    return snapshot
-    with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
-        fut = {k: ex.submit(fn) for k, fn in jobs.items()}
-        for k, f in fut.items():
-            try:
-                snapshot[k] = f.result(timeout=15)
-            except Exception as e:
-                snapshot[k] = {'error': str(e)}
-    # app_disk 原属 /api/monitor/app_disk，统一收进 system.apps_disk（前端 renderAppDisk 用 .apps）
-    try:
-        snapshot['system']['apps_disk'] = get_app_disk_usage()
-    except Exception:
-        snapshot['system']['apps_disk'] = []
+def refresh_snapshot_background():
+    """触发一次后台单飞快照刷新（已在刷新中则跳过）。"""
+    if _snapshot_bg_state['running']:
+        return
+    _snapshot_bg_state['running'] = True
 
-    _dashboard_snapshot_cache = {'data': snapshot, 'time': now}
-    # 确保面板专属目录存在
-    try:
-        os.makedirs(DASHBOARD_SNAPSHOT_DIR, exist_ok=True)
-    except Exception:
-        pass
-    # 主：写 SQLite（可信数据源，权限收敛，不暴露为 web 可读文件）
-    _write_snapshot_to_db(snapshot, now)
-    # 辅：写 JSON 文件（可移植/可人工查看的兜底，权限同样收敛）
-    try:
-        with open(DASHBOARD_SNAPSHOT_JSON, 'w') as f:
-            json.dump(snapshot, f, ensure_ascii=False)
+    def _worker():
         try:
-            os.chmod(DASHBOARD_SNAPSHOT_JSON, 0o600)
+            build_dashboard_snapshot(force=True)
         except Exception:
             pass
-    except Exception:
-        pass
-    return snapshot
+        finally:
+            _snapshot_bg_state['running'] = False
+
+    threading.Thread(target=_worker, daemon=True, name='snapshot-bg-refresh').start()
+
+
+def build_dashboard_snapshot(force=False):
+    """聚合所有面板状态数据，写入 SQLite（按功能分表，单库）。返回完整快照 dict。
+    顶层 key 与各功能表名一致；dashboard 表额外存完整聚合，兼容旧前端 loadSnapshot。
+    采集全程持互斥锁：并发请求只会等锁后命中新缓存，杜绝重复采集导致的挂起堆积。"""
+    global _dashboard_snapshot_cache
+    with _snapshot_build_lock:
+        now = time.time()
+        # 双重检查：等锁期间缓存可能已被其他线程刷新
+        if not force and _dashboard_snapshot_cache['data'] is not None and \
+                (now - _dashboard_snapshot_cache['time']) < DASHBOARD_SNAPSHOT_INTERVAL:
+            return _dashboard_snapshot_cache['data']
+
+        snapshot = {'updated_at': now}
+        with ThreadPoolExecutor(max_workers=len(_SNAPSHOT_JOBS)) as ex:
+            fut = {k: ex.submit(fn) for k, fn in _SNAPSHOT_JOBS.items()}
+            for k, f in fut.items():
+                try:
+                    snapshot[k] = f.result(timeout=15)
+                except Exception as e:
+                    snapshot[k] = {'error': str(e)}
+        # app_disk 原属 /api/monitor/app_disk，统一收进 system.apps_disk（前端 renderAppDisk 用 .apps）
+        try:
+            snapshot['system']['apps_disk'] = get_app_disk_usage()
+        except Exception:
+            snapshot['system']['apps_disk'] = []
+        # proxy 模块前端用 proxy 表名，ddnsgo 模块用 ddnsgo 表名；两者都采集 proxy/ddns 数据
+        snapshot['proxy'] = _snapshot_collect_proxy()
+        snapshot['ddnsgo'] = _snapshot_collect_ddns()
+
+        _dashboard_snapshot_cache = {'data': snapshot, 'time': now}
+        # 确保面板专属目录存在
+        try:
+            os.makedirs(DASHBOARD_SNAPSHOT_DIR, exist_ok=True)
+        except Exception:
+            pass
+        # 主数据源：按功能写入单库多表（权限收敛，不暴露为 web 可读文件）
+        _write_snapshot_to_db(snapshot, now)
+        # 辅：写 JSON 文件（可移植/可人工查看的兜底，权限同样收敛）
+        try:
+            with open(DASHBOARD_SNAPSHOT_JSON, 'w') as f:
+                json.dump(snapshot, f, ensure_ascii=False)
+            try:
+                os.chmod(DASHBOARD_SNAPSHOT_JSON, 0o600)
+            except Exception:
+                pass
+        except Exception:
+            pass
+        return snapshot
 
 
 def _write_snapshot_to_db(snapshot, now):
@@ -1299,8 +1304,17 @@ def get_dashboard_snapshot(force=False, module=None):
                 now - _dashboard_snapshot_cache['time'] < DASHBOARD_SNAPSHOT_INTERVAL):
             snap = _dashboard_snapshot_cache['data']
         else:
-            # 2) 缓存过期后重建（内部会写 SQLite/JSON）
-            snap = build_dashboard_snapshot(force=True)
+            # 2) 缓存过期：立即返回内存旧快照（后台线程每 60s 自动刷新，数据最多旧一个周期），
+            #    其次回退数据库旧快照；严禁在请求线程里同步重算——5 秒轮询下会并发重复采集、
+            #    请求挂起堆积，导致浏览器端 Failed to fetch。仅首次完全无数据时才同步采集。
+            if _dashboard_snapshot_cache['data'] is not None:
+                snap = _dashboard_snapshot_cache['data']
+            else:
+                snap = _load_snapshot_from_db('dashboard')
+            if snap is not None:
+                refresh_snapshot_background()
+            else:
+                snap = build_dashboard_snapshot(force=True)
     if module:
         if isinstance(snap, dict) and module in snap:
             return snap[module]
@@ -1308,10 +1322,18 @@ def get_dashboard_snapshot(force=False, module=None):
         single = _load_snapshot_from_db(module)
         if single is not None:
             return single
+        # 最后兜底：同步采集单模块，但加 60s 模块级缓存，
+        # 避免缺键时每个请求都现场采集（如公网 IP 探测）而挂起
+        now2 = time.time()
+        mc = _module_cache.get(module)
+        if mc is not None and now2 - mc[1] < 60:
+            return mc[0]
         fn = _SNAPSHOT_JOBS.get(module)
         if fn is not None:
             try:
-                return fn()
+                data = fn()
+                _module_cache[module] = (data, now2)
+                return data
             except Exception as e:
                 return {'error': str(e)}
         return {}

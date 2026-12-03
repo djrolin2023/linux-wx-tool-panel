@@ -1,0 +1,13 @@
+[Unit]
+Description=WeChat Heartbeat Monitor
+After=wechat-vnc.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/bin/bash /wechat/lib/heartbeat.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
