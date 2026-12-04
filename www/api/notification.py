@@ -1224,8 +1224,9 @@ def send_notification_v2(event_id, is_test=False, **kwargs):
         from . import notify_catalog
         tags = notify_catalog.load_tags()
         selection = tags['selection']
-        if event_id in selection:
-            t2, c2 = notify_catalog.build_message(event_id, kwargs, selection[event_id],
+        # 该事件若没有任何适用且已勾选的内容项，回落到模板正文
+        if notify_catalog.selected_for_event(event_id, selection):
+            t2, c2 = notify_catalog.build_message(event_id, kwargs, selection,
                                                   tags.get('order'))
             if t2:
                 title = t2
