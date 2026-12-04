@@ -137,6 +137,35 @@
       </div>
     </div>
 
+    <!-- 整机分层备份 -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-header"><span class="icon">&#x1F5A4;</span>整机迁移备份
+        <span class="diag-header-hint">新系统 install.sh 后恢复配置与微信数据</span>
+      </div>
+      <div class="card-body">
+        <div style="font-size:.76rem;line-height:1.8;color:var(--text-muted);background:var(--bg-secondary);padding:10px 12px;border-radius:8px;margin-bottom:10px">
+          「整机迁移」= A 配置与密钥 + B 微信原始数据（约 6.1G）。留痕数据可从微信原始数据与密钥重建，程序环境由 install.sh 安装，因此不备份。
+        </div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px;font-size:.8rem">
+          <label><input type="checkbox" class="fbLayer" value="A" checked> A 配置与密钥（约 1.3M）</label>
+          <label><input type="checkbox" class="fbLayer" value="B"> B 微信原始数据（约 6.1G）</label>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <input type="password" id="fbPassword" placeholder="本次加密口令（留空用配置口令）" style="flex:1;min-width:220px;font-size:.8rem;padding:6px 8px">
+          <input type="number" id="fbRetention" placeholder="本地保留天数" value="30" min="1" style="width:130px;font-size:.8rem;padding:6px 8px">
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary btn-sm" onclick="fullMigration()">整机迁移（A+B）</button>
+          <button class="btn btn-default btn-sm" onclick="fullBackupStart()">按所选备份</button>
+          <button class="btn btn-default btn-sm" onclick="fullBackupStatus()">刷新状态</button>
+        </div>
+        <div id="fbStatus" style="margin-top:10px;font-size:.78rem;line-height:1.7;color:var(--text-muted);background:var(--bg-secondary);padding:10px 12px;border-radius:8px">尚未运行</div>
+        <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">
+          B 层打包前会暂停微信与心跳，结束后自动恢复；口令不落盘，仅本次加密使用。上传成功后本地包不立即删除，仅按保留天数清理。整机迁移包独立于上方「异地备份恢复」列表。
+        </div>
+      </div>
+    </div>
+
     <!-- 异地备份恢复 -->
     <div class="card" style="margin-top:14px">
       <div class="card-header"><span class="icon">&#x1F504;</span>异地备份恢复

@@ -29,6 +29,7 @@ from . import backup
 from . import remote_backup
 from . import cloud_auth
 from . import remote_dir
+from . import full_backup
 from . import openclaw_mgr
 from . import legal_law_match
 from . import memos
@@ -1123,6 +1124,8 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             if params.get('action', [''])[0] == 'test':
                 return self.send_json(backup_config.test())
             return self.send_json(backup_config.get())
+        if endpoint == 'full_backup':
+            return self.send_json(full_backup.status())
         if endpoint == 'remote_backup':
             action = params.get('action', [''])[0]
             if action == 'create':
@@ -1764,6 +1767,12 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
 
         if endpoint == 'backup_config':
             return self.send_json(backup_config.save(post_data))
+
+        if endpoint == 'full_backup':
+            return self.send_json(full_backup.start(
+                post_data.get('layers', ''),
+                post_data.get('password', ''),
+                post_data.get('retention', '')))
 
         if endpoint == 'remote_backup/restore':
             return self.send_json(remote_backup.restore(post_data.get('name', ''),

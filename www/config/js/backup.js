@@ -452,3 +452,39 @@ function remoteBackupCreate(btn){
     loadRemoteBackups();
   }).catch(function(e){done();showAlert('异地备份失败: '+(e&&e.message?e.message:e),'error')});
 }
+
+// ── 整机分层备份 ──
+var fbTimer=null;
+function fullBackupStatus(){
+  fetch('/api/full_backup?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    var el=document.getElementById('fbStatus');if(!el)return;
+    if(d.running){
+      el.innerHTML='<b style="color:var(--primary)">运行中</b> · 当前层: '+(d.current||d.phase||'-')+
+        ' · 开始: '+(d.started||'-');
+      if(fbTimer)clearTimeout(fbTimer);
+      fbTimer=setTimeout(fullBackupStatus,10000);
+    }else{
+      if(fbTimer){clearTimeout(fbTimer);fbTimer=null}
+      el.textContent=d.result?('上次结果: '+d.result):'尚未运行';
+    }
+  }).catch(function(e){var el=document.getElementById('fbStatus');if(el)el.textContent='状态读取失败: '+e.message});
+}
+function fullMigration(){
+  document.querySelectorAll('.fbLayer').forEach(function(cb){cb.checked=(cb.value==='A'||cb.value==='B')});
+  fullBackupStart();
+}
+function fullBackupStart(){
+  var layers=[];document.querySelectorAll('.fbLayer:checked').forEach(function(cb){layers.push(cb.value)});
+  if(!layers.length){mtNotice('请至少选择一层（A/B/C/D）','error');return}
+  var pw=document.getElementById('fbPassword').value;
+  var ret=document.getElementById('fbRetention').value||'30';
+  var label=layers.join(' + ');
+  mtConfirm('整机备份','将后台执行 '+label+' 层备份（B 层约 6.1G，可能耗时较长）。\n打包期间 B 会暂停微信，结束后自动恢复。\n确认开始？',function(){
+    var fd=new FormData();fd.append('layers',layers.join(''));fd.append('password',pw);fd.append('retention',ret);
+    fetch('/api/full_backup',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(d){
+      if(typeof mtModal==='function')mtModal('整机备份',d.output||'无输出',null,{okText:'关闭'});
+      else showAlert(d.output||'完成',d.success?'success':'error');
+      fullBackupStatus();
+    }).catch(function(e){showAlert('启动失败: '+e.message,'error')});
+  });
+}
