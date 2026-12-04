@@ -1193,6 +1193,33 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             name = params.get('name', [''])[0]
             ok, msg = backup.backup_delete(name)
             return self.send_json({'success': ok, 'msg': msg, 'backups': backup.backup_list() if ok else []})
+        if endpoint == 'auto_backup_list':
+            return self.send_json({'success': True, 'backups': backup.auto_backup_list()})
+        if endpoint == 'auto_backup_delete':
+            name = params.get('name', [''])[0]
+            fname = os.path.basename(name)
+            fpath = os.path.join(cfg.CHAT_BACKUP_DIR, 'auto', fname)
+            ok = False
+            if fname.startswith('wechat-config-') and fname.endswith('.tar.gz') and os.path.exists(fpath):
+                try:
+                    os.remove(fpath); ok = True
+                except OSError:
+                    pass
+            return self.send_json({'success': ok, 'msg': '已删除' if ok else '删除失败',
+                                   'backups': backup.auto_backup_list() if ok else []})
+        if endpoint == 'auto_backup_download':
+            name = params.get('name', [''])[0]
+            fname = os.path.basename(name)
+            fpath = os.path.join(cfg.CHAT_BACKUP_DIR, 'auto', fname)
+            if not os.path.exists(fpath) or not fname.endswith('.tar.gz'):
+                return self.send_json({'error': '文件不存在'}, 404)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Disposition', f'attachment; filename="{fname}"')
+            self.end_headers()
+            with open(fpath, 'rb') as f:
+                self.wfile.write(f.read())
+            return
         if endpoint == 'backup_download':
             name = params.get('name', [''])[0]
             fname = os.path.basename(name)
