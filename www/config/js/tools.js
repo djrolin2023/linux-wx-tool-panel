@@ -520,7 +520,16 @@ function schedPresetChange(){
 }
 function sysSchedRefresh(){
   sysTool('schedule','show','',function(d){
-    var el=document.getElementById('sysSchedOut');if(el)el.textContent=d.output||'无输出';
+    var out=d.output||'无输出';
+    var el=document.getElementById('sysSchedOut');if(el)el.textContent=out;
+    var cb=document.getElementById('schedEnabled');
+    if(cb)cb.checked=/自动备份开关:\s*已启用/.test(out);
+  });
+}
+function sysSchedToggle(cb){
+  sysTool('schedule',cb.checked?'enable':'disable','',function(d){
+    mtNotice(d.output||'设置完成', d.success?'success':'error');
+    sysSchedRefresh();
   });
 }
 function sysSchedApply(){

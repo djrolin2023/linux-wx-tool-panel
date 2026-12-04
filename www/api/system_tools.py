@@ -17,7 +17,7 @@ MODES = {
     'dns': {'show', 'set', 'reset', 'test'},
     'cleanup': {'scan', 'clean'},
     'disk': {'scan', 'init', 'plan', 'apply'},
-    'schedule': {'show', 'set'},
+    'schedule': {'show', 'set', 'enable', 'disable'},
     'installer': {'status', 'aliyunpan', 'bypy', 'uninstall_aliyunpan', 'uninstall_bypy'},
 }
 _SAFE_ARG = re.compile(r'^[A-Za-z0-9_./:,@-]+$')

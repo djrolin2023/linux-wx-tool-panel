@@ -35,7 +35,12 @@
         <span class="diag-header-hint">从上一次备份算起，每隔一段周期执行一次</span>
       </div>
       <div class="card-body">
-        <div id="sysSchedOut" style="font-size:.8rem;margin-bottom:10px;background:var(--bg-secondary);padding:8px 10px;border-radius:8px">加载中...</div>
+        <div id="sysSchedOut" style="font-size:.8rem;margin-bottom:10px;background:var(--bg-secondary);padding:8px 10px;border-radius:8px;white-space:pre-wrap">加载中...</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
+          <label style="font-size:.8rem;display:flex;align-items:center;gap:4px">
+            <input type="checkbox" id="schedEnabled" onchange="sysSchedToggle(this)"> 启用自动备份
+          </label>
+        </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
           <span style="font-size:.8rem">周期</span>
           <select id="schedPreset" onchange="schedPresetChange()" style="font-size:.8rem;padding:6px 8px;min-width:130px">
