@@ -1578,6 +1578,9 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 body = self.read_body().decode('utf-8', 'ignore')
                 if body.strip().startswith('{'):
                     payload = json.loads(body)
+                    # 保存前快照：用于生成「到底改了哪一项」的通知明细
+                    old_tags = notify_catalog.load_tags()
+                    old_templates = notification.load_templates()
                     result = notify_catalog.save_tags(payload)
                     if result.get('success'):
                         # 事件开关与静默分钟写回模板（模板只承担这两项职责）
@@ -1599,7 +1602,40 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                                 changed = True
                             if changed:
                                 notification.save_templates(templates)
-                        _notify_config_saved({'change_notify': '通知内容项选择已更新'})
+
+                        # 对比新旧配置，生成具体变更项；无实际改动不打扰
+                        parts = []
+                        new_tags = notify_catalog.load_tags()
+                        old_sel = set(old_tags.get('selection') or [])
+                        new_sel = set(new_tags.get('selection') or [])
+                        added = [i for i in (new_tags.get('selection') or []) if i not in old_sel]
+                        removed = [i for i in (old_tags.get('selection') or []) if i not in new_sel]
+                        if added:
+                            parts.append('新增内容：' + '、'.join(
+                                notify_catalog.ITEM_MAP.get(i, {}).get('label', i) for i in added))
+                        if removed:
+                            parts.append('取消内容：' + '、'.join(
+                                notify_catalog.ITEM_MAP.get(i, {}).get('label', i) for i in removed))
+                        new_templates = notification.load_templates()
+                        for eid in sorted(set(old_templates) | set(new_templates)):
+                            if eid not in notify_catalog.EVENT_MAP:
+                                continue
+                            o = old_templates.get(eid) or {}
+                            n = new_templates.get(eid) or {}
+                            name = notify_catalog.EVENT_MAP[eid].get('name', eid)
+                            if bool(o.get('enabled', True)) != bool(n.get('enabled', True)):
+                                parts.append(name + ('：开启发送' if n.get('enabled', True) else '：停止发送'))
+                            ot = o.get('throttle_minutes', 10)
+                            nt = n.get('throttle_minutes', 10)
+                            if ot != nt:
+                                parts.append('%s：静默 %s→%s 分钟' % (name, ot, nt))
+                        if old_tags.get('order') != new_tags.get('order'):
+                            parts.append('正文顺序已调整')
+                        if parts:
+                            detail = '；'.join(parts)
+                            if len(parts) > 8:
+                                detail = '；'.join(parts[:8]) + ' 等 %d 处' % len(parts)
+                            _notify_config_saved({'change_notify': detail})
                     return self.send_json(result)
             except Exception:
                 import traceback; traceback.print_exc()
