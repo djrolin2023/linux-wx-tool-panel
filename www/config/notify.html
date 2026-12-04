@@ -103,6 +103,12 @@
     .ct-lv-cnt{font-size:.6rem;color:var(--text-muted,#999);background:var(--code-bg,#f0f0f0);
       padding:0 5px;border-radius:8px;flex-shrink:0}
     .ct-lv.th .tg-grab{font-size:.7rem}
+    .ct-caret{width:12px;flex-shrink:0;font-size:.6rem;color:var(--text-muted,#999);text-align:center;cursor:pointer}
+    .ct-sub{display:flex;align-items:center;gap:5px;padding:3px 7px 3px 28px;border-radius:6px;
+      font-size:.72rem;color:var(--text-muted,#666);cursor:pointer;transition:all .13s;user-select:none;margin-bottom:1px}
+    .ct-sub:hover{background:rgba(7,193,96,.06);color:var(--primary,#07C160)}
+    .ct-sub.active{background:rgba(7,193,96,.1);color:var(--primary,#07C160);font-weight:600}
+    .ct-sub .ct-lv-nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .ct-lv-sw{margin-left:auto}
     .ct-shared{font-size:.56rem;padding:0 5px;border-radius:8px;background:rgba(7,193,96,.14);
       color:var(--primary,#07C160);flex-shrink:0}
@@ -279,7 +285,7 @@
     <!-- ====== 发送内容（主题 | 明细 主从表）===== -->
     <div class="nf-panel" id="notifyPanel-content" style="display:none">
       <div class="nf-hint">
-        左侧按<b>通知主题</b>归类（服务与网络、系统资源、备份与网盘…），点选后右侧同时显示该主题的<b>通知事件</b>和<b>正文内容</b>。
+        左侧按<b>通知主题</b>归类（服务与网络、系统资源、备份与网盘…），点主题右侧显示该主题的<b>通知事件</b>；展开主题后点<b>磁盘</b>等子组，右侧就只显示该组的正文内容项。
         每行右侧的拨动开关即「变更了是否要发送 / 是否带上该内容」，改动后<b>自动保存</b>，无需手动点保存。
         <b>通用信息</b>（标题名 / 事项 / 机器名 / 时间 / 严重级别）全局共用一份，所有事件都适用，只配一次。
         拖动 <b>⠿</b> 手柄可调整正文大类、子组、条目的先后顺序（正文按这个顺序拼装）。

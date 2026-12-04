@@ -501,6 +501,8 @@ var TAG_THEMES = [
 ];
 var currentEv = '';        // 选中的事件 id
 var selTheme = '';         // 选中的主题 id
+var selCtSub = '';         // 选中的正文子组（gid/sid），空 = 该主题全部内容
+var openThemes = {};       // 主题在左栏的展开状态
 var evSearchQ = '';        // 事件搜索词（左栏与右侧事件表同步过滤）
 var dragState = null;      // 拖拽状态 {level:'group'|'sub'|'item', gid, sid, iid}
 var tagSaveTimer = null;   // 自动保存防抖
@@ -513,6 +515,10 @@ function themeById(id){
 function themeByEventGroup(gid){
   for(var i=0;i<TAG_THEMES.length;i++) if(TAG_THEMES[i].ev.indexOf(gid)>=0) return TAG_THEMES[i];
   return null;
+}
+function tagToggleTheme(id){
+  openThemes[id]=!openThemes[id];
+  renderEventChips();
 }
 
 function currentEventId(){
@@ -622,7 +628,17 @@ function renderEventChips(){
       g.subgroups.forEach(function(sg){sg.items.forEach(function(it){ca++;if(selHas(it.id))cp++;})});
     });
 
+    var open=!!openThemes[t.id];
+    var subs=[];
+    t.ct.forEach(function(gid){
+      var g=null;
+      tagTreeAll().forEach(function(x){if(x.id===gid)g=x});
+      if(!g)return;
+      g.subgroups.forEach(function(sg){subs.push({gid:gid,sid:sg.id,name:sg.name,items:sg.items});});
+    });
+
     html+='<div class="ct-lv th'+(selTheme===t.id?' active':'')+'" data-theme="'+esc(t.id)+'" data-level="group" data-gid="'+esc(t.gid)+'" onclick="selectTheme(\''+esc(t.id)+'\')" ondragover="tagNodeDragOver(event,this)" ondrop="tagDropNode(event,this)" title="'+esc(t.name)+'：右侧查看该主题的事件与正文内容">';
+    html+='<span class="ct-caret" onclick="event.stopPropagation();tagToggleTheme(\''+esc(t.id)+'\')" title="展开/收起正文子组">'+(open?'&#x25BE;':'&#x25B8;')+'</span>';
     html+='<span class="tg-grab" draggable="true" title="拖动调整正文大类顺序" ondragstart="tagDragStart(event,\'group\',\''+esc(t.gid)+'\')" ondragend="tagDragEnd(event)">&#x2807;</span>';
     html+='<span class="ct-lv-nm">'+esc(t.name)+'</span>';
     html+='<span class="ct-lv-cnt" title="事件 '+onCount+'/'+all.length+' · 正文 '+cp+'/'+ca+'">'+(all.length?(onCount+'/'+all.length):'—')+' · '+cp+'/'+ca+'</span>';
@@ -631,6 +647,15 @@ function renderEventChips(){
             '<input type="checkbox"'+(allOn?' checked':'')+' onchange="tagSetGroupSend(\''+esc(t.id)+'\',this.checked)"><span class="slider"></span></label>';
     }
     html+='</div>';
+    if(open&&subs.length){
+      html+='<div class="ct-sub'+(selTheme===t.id&&!selCtSub?' active':'')+'" data-subkey="all" onclick="selectThemeSub(\''+esc(t.id)+'\',\'\',\'\')" title="显示该主题全部正文内容"><span class="ct-lv-nm">全部内容</span></div>';
+      subs.forEach(function(sg){
+        var picked=sg.items.filter(function(it){return selHas(it.id);}).length;
+        var key=sg.gid+'/'+sg.sid;
+        html+='<div class="ct-sub'+(selTheme===t.id&&selCtSub===key?' active':'')+'" data-subkey="'+esc(key)+'" onclick="selectThemeSub(\''+esc(t.id)+'\',\''+esc(sg.gid)+'\',\''+esc(sg.sid)+'\')" title="右侧只显示'+esc(sg.name)+'的内容项">'+
+              '<span class="ct-lv-nm">'+esc(sg.name)+'</span><span class="ct-lv-cnt">'+picked+'/'+sg.items.length+'</span></div>';
+      });
+    }
   });
 
   if(!html)html='<div class="rec-empty">没有匹配的主题</div>';
@@ -649,11 +674,21 @@ function filterEventChips(q){
 function selectTheme(id){
   var t=themeById(id);
   if(!t)return;
+  if(selTheme!==id)selCtSub='';
   selTheme=id;
+  openThemes[id]=true;
   var items=(tagData.events||[]).filter(function(e){return t.ev.indexOf(e.group)>=0;});
   if(!currentEv||!items.some(function(e){return e.id===currentEv;})){
     currentEv=items.length?items[0].id:'';
   }
+  renderEventChips();
+  renderContentPanel();
+}
+
+/* 点击左侧子组（如「磁盘」）→ 右侧只显示该子组的内容项 */
+function selectThemeSub(tid, gid, sid){
+  selectTheme(tid);
+  selCtSub=(gid&&sid)?(gid+'/'+sid):'';
   renderEventChips();
   renderContentPanel();
 }
@@ -737,16 +772,20 @@ function renderContentDetail(tid){
   if(!t||!t.ct.length)return '';
   var html='';
   t.ct.forEach(function(gid){
+    if(selCtSub && selCtSub.indexOf(gid+'/')!==0)return;
     var g=null;
     tagTreeAll().forEach(function(x){if(x.id===gid)g=x});
     if(!g)return;
     html+='<div class="ct-subtree">';
-    var secName=t.ct.length===1?'正文内容':('正文内容 · '+g.name);
+    var secSub='';
+    if(selCtSub)g.subgroups.forEach(function(sg){if(gid+'/'+sg.id===selCtSub)secSub=sg.name;});
+    var secName=selCtSub?('正文内容 · '+secSub):(t.ct.length===1?'正文内容':('正文内容 · '+g.name));
     html+='<div class="ct-sec">'+secName+(g.shared?'（全局共用）':'')+'</div>';
     if(g.shared){
       html+='<div class="ct-shared-note">该大类全局共用：所有事件都适用，勾一次即可，不用每个事件单独配。</div>';
     }
     g.subgroups.forEach(function(sg){
+    if(selCtSub && selCtSub!==gid+'/'+sg.id)return;
     var sp=0;
     sg.items.forEach(function(it){if(selHas(it.id))sp++});
     html+='<div class="tg-node sub" data-level="sub" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" ondragover="tagNodeDragOver(event,this)" ondrop="tagDropNode(event,this)">';
@@ -1011,6 +1050,20 @@ function tagRefreshCounts(){
       if(g)g.subgroups.forEach(function(sg){sg.items.forEach(function(it){ca++;if(selHas(it.id))cp++;})});
     });
     node.textContent=(all.length?(on+'/'+all.length):'—')+' · '+cp+'/'+ca;
+  });
+  document.querySelectorAll('#evChips .ct-sub[data-subkey]').forEach(function(node){
+    var key=node.getAttribute('data-subkey')||'';
+    if(key.indexOf('/')<0)return;
+    var p=key.split('/'), picked=0, total=0;
+    tree.forEach(function(g){
+      if(g.id!==p[0])return;
+      g.subgroups.forEach(function(sg){
+        if(sg.id!==p[1])return;
+        sg.items.forEach(function(it){total++;if(selHas(it.id))picked++;});
+      });
+    });
+    var c=node.querySelector('.ct-lv-cnt');
+    if(c)c.textContent=picked+'/'+total;
   });
   updateTagTip();
 }
