@@ -12,6 +12,49 @@ import subprocess
 STATUS = '/wechat/backup/full_backup_status.json'
 SCRIPT = '/wechat/lib/full_backup.sh'
 
+# 与 full_backup.sh 中 pack_a/pack_b 的打包范围保持一致
+A_PATHS = [
+    '/wechat/config/env.sh', '/wechat/www/config',
+    '/wechat/program/openclaw/openclaw.json',
+    '/wechat/program/openclaw/auth-profiles.json',
+    '/wechat/program/openclaw/exec-approvals.json',
+    '/wechat/program/openclaw/state/openclaw.sqlite',
+    '/wechat/www/memotrace/db_key.txt',
+    '/wechat/www/memotrace/all_keys.json',
+    '/wechat/image_aes_key.txt', '/etc/caddy/Caddyfile',
+]
+B_PATHS = ['/wechat/files']
+
+
+def _human(n):
+    for unit in ('B', 'K', 'M', 'G', 'T'):
+        if n < 1024:
+            return '%.1f%s' % (n, unit) if unit != 'B' else '%dB' % n
+        n /= 1024.0
+    return '%.1fP' % n
+
+
+def sizes():
+    """按当前磁盘实际内容计算 A/B 层源数据体积，不写死数字。"""
+    def total(paths):
+        n = 0
+        for p in paths:
+            if os.path.isfile(p):
+                n += os.path.getsize(p)
+            elif os.path.isdir(p):
+                try:
+                    out = subprocess.check_output(
+                        ['du', '-sb', p], stderr=subprocess.DEVNULL, text=True)
+                    n += int(out.split()[0])
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass
+        return n
+
+    a, b = total(A_PATHS), total(B_PATHS)
+    return {'success': True,
+            'A': a, 'B': b,
+            'A_text': _human(a), 'B_text': _human(b)}
+
 
 def status():
     if not os.path.exists(STATUS):
