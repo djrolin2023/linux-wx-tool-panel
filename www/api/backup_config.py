@@ -59,9 +59,9 @@ def save(data):
     return {'success': True, 'msg': '备份配置已保存（密钥文件权限 600）'}
 
 
-def test():
+def test(transport=None):
     env = cfg.load_env()
-    t = env.get('BACKUP_TRANSPORT', 'scp')
+    t = (transport or env.get('BACKUP_TRANSPORT', 'scp')).strip()
     if t == 'rclone':
         remote = env.get('BACKUP_RCLONE_REMOTE', '')
         if not remote:

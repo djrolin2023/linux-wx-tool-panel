@@ -1,7 +1,7 @@
 <!-- ====== 备份管理 ====== -->
 <section class="content-section" id="section-backup" style="display:none">
   <div style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:8px">
-    <button type="button" id="bkTabLocal" class="btn btn-primary btn-sm" onclick="backupTab('local')">本地备份</button>
+    <button type="button" id="bkTabLocal" class="btn btn-primary btn-sm" onclick="backupTab('local')">备份/恢复</button>
     <button type="button" id="bkTabRemote" class="btn btn-default btn-sm" onclick="backupTab('remote')">网盘设置</button>
   </div>
 
@@ -99,72 +99,27 @@
 
   <!-- ============ 网盘设置 ============ -->
   <div id="bkPaneRemote" style="display:none">
-    <!-- 1. 网盘卡片（启用开关 + 配置内联） -->
+    <!-- 网盘配置：一个网盘一张完整卡片 -->
     <div class="card">
       <div class="card-header"><span class="icon">&#x2601;</span>网盘配置
-        <span class="diag-header-hint">一个网盘一张卡片，开启后参与本地备份上传</span>
+        <span class="diag-header-hint">每张卡片独立配置与启用，开启后参与备份上传</span>
       </div>
       <div class="card-body">
-        <div id="netdiskCards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:14px">
-          <div class="empty-state">加载中...</div>
-        </div>
-
         <select id="bkTransport" style="display:none">
           <option value="scp">scp</option><option value="rclone">rclone</option><option value="webdav">webdav</option>
           <option value="aliyunpan">aliyunpan</option><option value="bypy">bypy</option>
         </select>
-        <div id="bkHelp" style="font-size:.78rem;line-height:1.8;background:var(--bg-secondary);padding:10px 12px;border-radius:8px;margin-bottom:10px;white-space:pre-wrap"></div>
-
-        <div id="bkFields_scp" class="bkFields" style="display:grid;gap:8px">
-          <select id="bkScp" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">SCP 目标（浏览远程目录选择）</option></select>
+        <div id="netdiskCards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
+          <div class="empty-state">加载中...</div>
         </div>
-        <div id="bkFields_rclone" class="bkFields" style="display:none;grid-template-columns:1fr;gap:8px">
-          <select id="bkRclone" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">rclone 远程目录（浏览远程目录选择）</option></select>
-        </div>
-        <div id="bkFields_webdav" class="bkFields" style="display:none;gap:8px">
-          <select id="bkWdavUrl" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">WebDAV 目录（浏览远程目录选择）</option></select>
-          <div style="display:flex;gap:8px">
-            <input type="text" id="bkWdavUser" placeholder="WebDAV 用户名" style="flex:1;font-size:.8rem;padding:6px 8px">
-            <input type="password" id="bkWdavPass" placeholder="WebDAV 密码" style="flex:1;font-size:.8rem;padding:6px 8px">
-          </div>
-        </div>
-        <div id="bkFields_aliyunpan" class="bkFields" style="display:none;gap:8px">
-          <select id="bkAliyun" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">阿里云盘远程目录（授权后自动列出）</option></select>
-          <div id="bkCloudLine_aliyunpan" onclick="bkCloudModal('aliyunpan')" style="font-size:.76rem;color:var(--text-muted);cursor:pointer">正在检查安装状态...</div>
-        </div>
-        <div id="bkFields_bypy" class="bkFields" style="display:none;gap:8px">
-          <select id="bkBaidu" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">百度网盘远程目录（授权后自动列出）</option></select>
-          <div id="bkCloudLine_bypy" onclick="bkCloudModal('bypy')" style="font-size:.76rem;color:var(--text-muted);cursor:pointer">正在检查安装状态...</div>
-        </div>
-        <div style="display:flex;gap:8px;margin-top:10px">
-          <input type="password" id="bkPassphrase" placeholder="加密口令（留空不加密）" style="flex:1;font-size:.8rem;padding:6px 8px">
-          <input type="number" id="bkRetention" placeholder="保留天数" min="1" style="width:110px;font-size:.8rem;padding:6px 8px">
-        </div>
-        <div class="btn-group" style="margin-top:10px">
-          <button class="btn btn-primary btn-sm" onclick="backupConfigSave()">保存配置</button>
-          <button class="btn btn-default btn-sm" onclick="backupConfigTest()">测试连接</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
           <button class="btn btn-default btn-sm" id="bkRemoteDirBtn" onclick="remoteDirBrowse()">浏览远程目录</button>
           <button class="btn btn-default btn-sm" onclick="loadBackupConfig()">重新读取</button>
+          <button class="btn btn-primary btn-sm" onclick="backupConfigSave()">保存全部配置</button>
+          <input type="password" id="bkPassphrase" placeholder="加密口令（留空不加密）" style="width:180px;font-size:.8rem;padding:6px 8px">
+          <input type="number" id="bkRetention" placeholder="保留天数" min="1" style="width:100px;font-size:.8rem;padding:6px 8px">
         </div>
-        <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">密码/口令读回显示为圆点，不改就保留圆点直接保存。</div>
-      </div>
-    </div>
-
-    <!-- 2. 网盘备份列表 -->
-    <div class="card" style="margin-top:14px">
-      <div class="card-header"><span class="icon">&#x1F504;</span>网盘备份
-        <span class="diag-header-hint">可下载或删除网盘上的备份包</span>
-      </div>
-      <div class="card-body">
-        <div style="font-size:.76rem;line-height:1.8;color:var(--text-muted);background:var(--bg-secondary);padding:10px 12px;border-radius:8px;margin-bottom:10px">
-          恢复会覆盖当前配置，但会先把现有文件快照到 <code>/wechat/backup/remote_restore_before_*</code>。只恢复白名单内的配置与状态文件。
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <button class="btn btn-primary btn-sm" onclick="remoteBackupCreate(this)">立即上传到网盘</button>
-          <button class="btn btn-default btn-sm" onclick="loadRemoteBackups()">刷新列表</button>
-          <button class="btn btn-danger btn-sm" onclick="remoteDeleteSelected()">删除所选</button>
-        </div>
-        <div id="remoteBackupList" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
+        <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">密码/口令读回显示为圆点，不改就保留圆点直接保存；网盘副本的删除请在本地备份列表操作。</div>
       </div>
     </div>
   </div>

@@ -347,9 +347,7 @@ function backupTab(tab){
   if(tl)tl.className='btn '+(tab==='remote'?'btn-default':'btn-primary')+' btn-sm';
   if(tr)tr.className='btn '+(tab==='remote'?'btn-primary':'btn-default')+' btn-sm';
   if(tab==='remote'){
-    loadRemoteBackups();renderNetdiskCards();
-    if(typeof loadBackupConfig==='function')loadBackupConfig();
-    if(typeof bkSelect==='function'&&!document.getElementById('bkTransport').value)bkSelect('aliyunpan');
+    renderNetdiskCards();
   }else{
     if(typeof loadAllBackups==='function')loadAllBackups();updateNetdiskHint();
     if(typeof sysSchedRefresh==='function')sysSchedRefresh();
@@ -369,12 +367,23 @@ function renderNetdiskCards(){
       var on=['1','true','yes','on'].indexOf(String(c['BACKUP_ENABLE_'+ek]||'').toLowerCase())>=0;
       var need={'scp':'BACKUP_REMOTE','rclone':'BACKUP_RCLONE_REMOTE','webdav':'BACKUP_WEBDAV_URL','aliyunpan':'BACKUP_ALIYUNPAN_PATH','bypy':'BACKUP_BAIDU_PATH'}[t];
       var configured=!!(c[need]||'').trim();
-      var sel=document.getElementById('bkTransport');var active=sel&&sel.value===t;
-      html+='<div class="ndCard'+(active?' active':'')+'" data-t="'+t+'" style="border:1px solid '+(active?'var(--primary)':'var(--border)')+';border-radius:8px;padding:10px 12px;cursor:pointer">'+
-        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:.82rem;font-weight:600" onclick="bkSelect(\''+t+'\')">'+rbEsc(x[1])+
-        '<label style="display:flex;align-items:center;gap:4px;font-size:.72rem;color:var(--text-muted)" onclick="event.stopPropagation()">'+
+      var field='';
+      if(t==='scp')field='<select id="bkScp" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">远程目录（浏览选择）</option></select>';
+      else if(t==='rclone')field='<select id="bkRclone" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">远程目录（浏览选择）</option></select>';
+      else if(t==='webdav')field='<select id="bkWdavUrl" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">WebDAV 目录（浏览选择）</option></select>'+
+        '<div style="display:flex;gap:6px;margin-top:6px"><input type="text" id="bkWdavUser" placeholder="用户名" style="flex:1;font-size:.76rem;padding:6px 8px">'+
+        '<input type="password" id="bkWdavPass" placeholder="密码" style="flex:1;font-size:.76rem;padding:6px 8px"></div>';
+      else if(t==='aliyunpan')field='<select id="bkAliyun" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">网盘目录（授权后自动列出）</option></select>'+
+        '<div id="bkCloudLine_aliyunpan" onclick="bkCloudModal(\'aliyunpan\')" style="font-size:.72rem;color:var(--text-muted);cursor:pointer;margin-top:6px">检查授权状态...</div>';
+      else field='<select id="bkBaidu" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">网盘目录（授权后自动列出）</option></select>'+
+        '<div id="bkCloudLine_bypy" onclick="bkCloudModal(\'bypy\')" style="font-size:.72rem;color:var(--text-muted);cursor:pointer;margin-top:6px">检查授权状态...</div>';
+      html+='<div class="ndCard" data-t="'+t+'" style="border:1px solid var(--border);border-radius:8px;padding:10px 12px">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:.82rem;font-weight:600">'+
+        rbEsc(x[1])+'<label style="display:flex;align-items:center;gap:4px;font-size:.72rem;color:var(--text-muted)">'+
         '<input type="checkbox" class="ndEnable" data-t="'+t+'" '+(on?'checked':'')+'> 启用</label></div>'+
-        '<div style="font-size:.72rem;color:var(--text-muted);margin-top:6px">'+(configured?'✓ 已配置':'未配置（在下方填写）')+'</div></div>';
+        '<div style="font-size:.7rem;color:var(--text-muted);margin:6px 0">'+(configured?'✓ 已配置':'未配置')+'</div>'+
+        field+
+        '<div style="margin-top:8px"><button class="btn btn-default btn-sm" onclick="bkSelect(\''+t+'\');bkTestProvider(\''+t+'\')">测试连接</button></div></div>';
     });
     box.innerHTML=html;
     box.querySelectorAll('.ndEnable').forEach(function(cb){
@@ -385,8 +394,16 @@ function renderNetdiskCards(){
           .catch(function(){cb.checked=!cb.checked});
       };
     });
+    if(typeof loadBackupConfig==='function')loadBackupConfig();
     updateNetdiskHint();
   }).catch(function(e){box.textContent='加载失败: '+e.message});
+}
+function bkTestProvider(t){
+  fetch('/api/backup_config?action=test&transport='+encodeURIComponent(t)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(typeof mtModal==='function')mtModal('测试连接',d.output||'无输出',null,{okText:'关闭'});
+    else showAlert(d.output||'完成',d.success?'success':'error');
+    if(d.success)bkAutoFillDirs(t);
+  }).catch(function(e){showAlert('测试失败: '+e.message,'error')});
 }
 function updateNetdiskHint(){
   fetch('/api/netdisk?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
