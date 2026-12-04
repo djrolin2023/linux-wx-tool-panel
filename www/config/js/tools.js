@@ -517,11 +517,35 @@ function sysDiskApply(){
 function schedPresetChange(){
   var s=document.getElementById('schedPreset'),box=document.getElementById('schedCustom');
   if(s&&box)box.style.display=s.value==='custom'?'flex':'none';
+  schedPreview();
+}
+function schedPreview(){
+  var s=document.getElementById('schedPreset'),el=document.getElementById('schedPreview');if(!s||!el)return;
+  var v=s.value,label='',sec=0;
+  if(v==='custom'){
+    var y=parseInt(document.getElementById('schedY').value||'0',10)||0;
+    var mo=parseInt(document.getElementById('schedMo').value||'0',10)||0;
+    var d=parseInt(document.getElementById('schedD').value||'0',10)||0;
+    var h=parseInt(document.getElementById('schedH').value||'0',10)||0;
+    var m=parseInt(document.getElementById('schedM').value||'',10);
+    if(isNaN(m)||m<1||m>59){el.textContent='';return}
+    sec=y*31536000+mo*2592000+d*86400+h*3600+m*60;
+    label=y+'年'+mo+'月'+d+'日'+h+'时'+m+'分';
+  }else{
+    sec={'1d':86400,'3d':259200,'7d':604800,'30d':2592000}[v]||0;
+    label={'1d':'一天','3d':'三天','7d':'一星期','30d':'一个月'}[v]||v;
+  }
+  el.innerHTML='<b style="color:#f0b429">待应用：每隔 '+label+'（'+sec+' 秒）</b>';
+}
+function schedHi(text){
+  return String(text||'').replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/(每隔 [^（]+（\d+ 秒）)/,'<b style="color:#f0b429;font-weight:700">$1</b>')
+    .replace(/\n/g,'<br>');
 }
 function sysSchedRefresh(){
   sysTool('schedule','show','',function(d){
     var out=d.output||'无输出';
-    var el=document.getElementById('sysSchedOut');if(el)el.textContent=out;
+    var el=document.getElementById('sysSchedOut');if(el)el.innerHTML=schedHi(out);
     var cb=document.getElementById('schedEnabled');
     if(cb)cb.checked=/自动备份开关:\s*已启用/.test(out);
   });
@@ -552,6 +576,7 @@ function sysSchedApply(){
   mtConfirm('修改自动备份周期','确认设为「'+label+'」'+(nd==='1'?'，从次日0时开始':'，从上一次备份时刻算起')+'？',function(){
     sysTool('schedule','set',seconds+' '+nd,function(d){
       mtNotice(d.output||'设置完成', d.success?'success':'error');
+      var pv=document.getElementById('schedPreview');if(pv)pv.innerHTML='';
       sysSchedRefresh();
     });
   });
