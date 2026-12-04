@@ -167,13 +167,15 @@ function loadBackups(){
         '<td style="font-family:monospace;font-size:.78rem">'+b.label+'</td>'+
         '<td>'+b.size_str+'</td>'+
         '<td class="actions-cell">'+
-          '<button class="btn btn-default btn-sm" onclick="backupDownload(\''+escapeJs(b.name)+'\')">下载</button> '+
+          '<button class="btn btn-default btn-sm" title="下载至本地硬盘" onclick="backupDownload(\''+escapeJs(b.name)+'\')">下载</button> '+
+          '<button class="btn btn-default btn-sm ndUploadBtn" title="上传至云盘" onclick="netdiskUpload(\''+escapeJs(b.name)+'\')">上传</button> '+
           '<button class="btn btn-default btn-sm" onclick="backupRestoreFile(\''+escapeJs(b.name)+'\')">恢复</button> '+
           '<button class="btn btn-danger btn-sm" onclick="backupDelete(\''+escapeJs(b.name)+'\')">删除</button>'+
         '</td></tr>';
     });
     html+='</tbody></table></div>';
     container.innerHTML=html;
+    if(typeof updateNetdiskHint==='function')updateNetdiskHint();
   }, function(){container.innerHTML='<div class="empty-state" style="color:var(--danger)">加载失败</div>'});
 }
 
@@ -257,13 +259,15 @@ function loadWechatBackups(){
         '<td style="font-family:monospace;font-size:.78rem">'+b.label+'</td>'+
         '<td>'+b.size_str+'</td>'+
         '<td class="actions-cell">'+
-          '<button class="btn btn-default btn-sm" onclick="wechatBackupDownload(\''+escapeJs(b.name)+'\')">下载</button> '+
+          '<button class="btn btn-default btn-sm" title="下载至本地硬盘" onclick="wechatBackupDownload(\''+escapeJs(b.name)+'\')">下载</button> '+
+          '<button class="btn btn-default btn-sm ndUploadBtn" title="上传至云盘" onclick="netdiskUpload(\''+escapeJs(b.name)+'\')">上传</button> '+
           '<button class="btn btn-warning btn-sm" onclick="wechatBackupRestore(\''+escapeJs(b.name)+'\')">恢复</button> '+
           '<button class="btn btn-danger btn-sm" onclick="wechatBackupDelete(\''+escapeJs(b.name)+'\')">删除</button>'+
         '</td></tr>';
     });
     html+='</tbody></table></div>';
     container.innerHTML=html;
+    if(typeof updateNetdiskHint==='function')updateNetdiskHint();
   }, function(){container.innerHTML='<div class="empty-state" style="color:var(--danger)">加载失败</div>'});
 }
 
@@ -383,12 +387,16 @@ function renderNetdiskCards(){
   }).catch(function(e){box.textContent='加载失败: '+e.message});
 }
 function updateNetdiskHint(){
-  var cb=document.getElementById('lbUpload'),hint=document.getElementById('lbNetdiskHint');if(!cb||!hint)return;
   fetch('/api/netdisk?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    var n=d.count||0;cb.disabled=n===0;
-    if(n===0){cb.checked=false;hint.textContent='（未启用网盘）';}
-    else hint.textContent='（已启用 '+n+' 个）';
-  }).catch(function(){cb.disabled=true;hint.textContent='（读取失败）'});
+    var n=d.count||0;
+    document.querySelectorAll('.ndUploadBtn').forEach(function(b){b.disabled=n===0;b.title=n===0?'未配置网盘':'上传至云盘'});
+  }).catch(function(){document.querySelectorAll('.ndUploadBtn').forEach(function(b){b.disabled=true})});
+}
+function netdiskUpload(name){
+  fetch('/api/netdisk?action=upload&name='+encodeURIComponent(name)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(typeof mtModal==='function')mtModal('上传至云盘',d.output||'无输出',null,{okText:'关闭'});
+    else showAlert(d.output||'完成',d.success?'success':'error');
+  }).catch(function(e){showAlert('上传失败: '+e.message,'error')});
 }
 
 // ── 本地备份统一入口 ──
@@ -396,10 +404,9 @@ function localBackupStart(){
   var checked=document.querySelector('input[name=lbKind]:checked');
   var kind=checked?checked.value:'config';
   var pw=document.getElementById('lbPassword').value;
-  var up=document.getElementById('lbUpload').checked?'1':'0';
   if((kind==='config'||kind==='full')&&pw.length<4){mtNotice('该备份类型需要至少4位密码','error');return}
   var el=document.getElementById('lbStatus');if(el)el.textContent='正在备份...';
-  var fd=new FormData();fd.append('kind',kind);fd.append('password',pw);fd.append('upload',up);
+  var fd=new FormData();fd.append('kind',kind);fd.append('password',pw);fd.append('upload','0');
   fetch('/api/local_backup',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(d){
     if(el)el.textContent=(d.success?'✓ ':'✗ ')+(d.output||'完成');
     if(typeof mtModal==='function')mtModal('本地备份结果',d.output||'无输出',null,{okText:'关闭'});

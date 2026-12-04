@@ -1123,6 +1123,8 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             args = params.get('args', [''])[0]
             return self.send_json(system_tools.run(tool, mode, args))
         if endpoint == 'netdisk':
+            if params.get('action', [''])[0] == 'upload':
+                return self.send_json(netdisk.upload_local(params.get('name', [''])[0]))
             return self.send_json({
                 'success': True,
                 'enabled': netdisk.enabled(),

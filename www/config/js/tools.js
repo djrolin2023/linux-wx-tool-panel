@@ -514,17 +514,34 @@ function sysDiskApply(){
     });
 }
 
+function schedPresetChange(){
+  var s=document.getElementById('schedPreset'),box=document.getElementById('schedCustom');
+  if(s&&box)box.style.display=s.value==='custom'?'flex':'none';
+}
 function sysSchedRefresh(){
   sysTool('schedule','show','',function(d){
     var el=document.getElementById('sysSchedOut');if(el)el.textContent=d.output||'无输出';
   });
 }
 function sysSchedApply(){
-  var h=document.getElementById('sysSchedHour').value.trim();
-  var m=document.getElementById('sysSchedMinute').value.trim();
-  if(!h||!m){mtNotice('请填写小时和分钟','error');return}
-  mtConfirm('修改自动备份时间','确认将每日自动备份时间改为 '+h+':'+m+'？',function(){
-    sysTool('schedule','set',h+' '+m,function(d){
+  var preset=document.getElementById('schedPreset').value;
+  var seconds=0,label=preset;
+  if(preset==='custom'){
+    var y=parseInt(document.getElementById('schedY').value||'0',10)||0;
+    var mo=parseInt(document.getElementById('schedMo').value||'0',10)||0;
+    var dd=parseInt(document.getElementById('schedD').value||'0',10)||0;
+    var h=parseInt(document.getElementById('schedH').value||'0',10)||0;
+    var m=parseInt(document.getElementById('schedM').value||'',10);
+    if(isNaN(m)||m<1||m>59){mtNotice('分必须填写 1-59','error');return}
+    if(y<0||y>5||mo<0||mo>11||dd<0||dd>31||h<0||h>23){mtNotice('年0-5、月0-11、日0-31、时0-23','error');return}
+    seconds=y*31536000+mo*2592000+dd*86400+h*3600+m*60;
+    label=y+'年'+mo+'月'+dd+'日'+h+'时'+m+'分';
+  }else{
+    seconds={ '1d':86400,'3d':259200,'7d':604800,'30d':2592000 }[preset];
+  }
+  var nd=document.getElementById('schedNextDay0').checked?'1':'0';
+  mtConfirm('修改自动备份周期','确认设为「'+label+'」'+(nd==='1'?'，从次日0时开始':'，从上一次备份时刻算起')+'？',function(){
+    sysTool('schedule','set',seconds+' '+nd,function(d){
       mtNotice(d.output||'设置完成', d.success?'success':'error');
       sysSchedRefresh();
     });
