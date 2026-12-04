@@ -340,8 +340,15 @@ function backupTab(tab){
   if(remote)remote.style.display=tab==='remote'?'block':'none';
   if(tl)tl.className='btn '+(tab==='remote'?'btn-default':'btn-primary')+' btn-sm';
   if(tr)tr.className='btn '+(tab==='remote'?'btn-primary':'btn-default')+' btn-sm';
-  if(tab==='remote'){loadRemoteBackups();renderNetdiskCards();}
-  else{updateNetdiskHint();}
+  if(tab==='remote'){
+    loadRemoteBackups();renderNetdiskCards();
+    if(typeof loadBackupConfig==='function')loadBackupConfig();
+    if(typeof bkSelect==='function'&&!document.getElementById('bkTransport').value)bkSelect('aliyunpan');
+  }else{
+    loadBackups();loadWechatBackups();updateNetdiskHint();
+    if(typeof sysSchedRefresh==='function')sysSchedRefresh();
+    if(typeof loadBackupCurrentConfig==='function')loadBackupCurrentConfig();
+  }
 }
 
 // ── 网盘启用卡片 ──
@@ -351,13 +358,15 @@ function renderNetdiskCards(){
   fetch('/api/backup_config?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     var c=d.config||{},html='';
     NETDISKS.forEach(function(x){
+      var t=x[0];
       var ek={'scp':'SCP','rclone':'RCLONE','webdav':'WEBDAV','aliyunpan':'ALIYUNPAN','bypy':'BAIDU'}[t];
       var on=['1','true','yes','on'].indexOf(String(c['BACKUP_ENABLE_'+ek]||'').toLowerCase())>=0;
       var need={'scp':'BACKUP_REMOTE','rclone':'BACKUP_RCLONE_REMOTE','webdav':'BACKUP_WEBDAV_URL','aliyunpan':'BACKUP_ALIYUNPAN_PATH','bypy':'BACKUP_BAIDU_PATH'}[t];
       var configured=!!(c[need]||'').trim();
-      html+='<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px">'+
-        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:.82rem;font-weight:600">'+rbEsc(x[1])+
-        '<label style="display:flex;align-items:center;gap:4px;font-size:.72rem;color:var(--text-muted)">'+
+      var sel=document.getElementById('bkTransport');var active=sel&&sel.value===t;
+      html+='<div class="ndCard'+(active?' active':'')+'" data-t="'+t+'" style="border:1px solid '+(active?'var(--primary)':'var(--border)')+';border-radius:8px;padding:10px 12px;cursor:pointer">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:.82rem;font-weight:600" onclick="bkSelect(\''+t+'\')">'+rbEsc(x[1])+
+        '<label style="display:flex;align-items:center;gap:4px;font-size:.72rem;color:var(--text-muted)" onclick="event.stopPropagation()">'+
         '<input type="checkbox" class="ndEnable" data-t="'+t+'" '+(on?'checked':'')+'> 启用</label></div>'+
         '<div style="font-size:.72rem;color:var(--text-muted);margin-top:6px">'+(configured?'✓ 已配置':'未配置（在下方填写）')+'</div></div>';
     });
