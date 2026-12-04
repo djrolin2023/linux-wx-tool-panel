@@ -36,9 +36,11 @@ human() {
 
 case "${1:-show}" in
   show)
+    en=$(get_val BACKUP_ENABLED); en=${en:-1}
     sec=$(get_val BACKUP_INTERVAL_SEC); [ -n "$sec" ] || sec=86400
     nd=$(get_val BACKUP_NEXTDAY0); nd=${nd:-0}
     last=0; [ -f "$LAST" ] && last=$(cat "$LAST" 2>/dev/null || echo 0)
+    printf '自动备份开关: %s\n' "$([ "$en" = "1" ] && echo '已启用' || echo '已关闭')"
     printf '当前自动备份周期: 每隔 %s（%s 秒）\n' "$(human "$sec")" "$sec"
     [ "$nd" = "1" ] && printf '起始基准: 上次备份次日 00:00\n' || printf '起始基准: 上次备份完成时刻\n'
     if [ "$last" -gt 0 ] 2>/dev/null; then
@@ -46,7 +48,14 @@ case "${1:-show}" in
     else
       printf '上次备份: 尚未执行\n'
     fi
-    grep -q 'backup_schedule.sh check' "$CRON" 2>/dev/null && printf '调度状态: 已启用（每10分钟检查）\n' || printf '警告: cron 未安装，自动备份未启用\n'
+    grep -q 'backup_schedule.sh check' "$CRON" 2>/dev/null && printf '调度状态: cron 每10分钟检查\n' || printf '警告: cron 未安装\n'
+    ;;
+  enable|disable)
+    if [ "$1" = "enable" ]; then val=1; label='已启用'; else val=0; label='已关闭'; fi
+    set_val BACKUP_ENABLED "$val"
+    chmod 600 "$ENV" 2>/dev/null || true
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] 自动备份$label" >> "$LOG"
+    printf '自动备份%s\n' "$label"
     ;;
   set)
     raw="${2:-86400}"
@@ -64,6 +73,8 @@ case "${1:-show}" in
     printf '已设置自动备份周期: 每隔 %s\n' "$(human "$sec")"
     ;;
   check)
+    en=$(get_val BACKUP_ENABLED); en=${en:-1}
+    [ "$en" = "1" ] || exit 0
     sec=$(get_val BACKUP_INTERVAL_SEC); [ -n "$sec" ] || sec=86400
     nd=$(get_val BACKUP_NEXTDAY0); nd=${nd:-0}
     last=0; [ -f "$LAST" ] && last=$(cat "$LAST" 2>/dev/null || echo 0)
@@ -84,5 +95,5 @@ case "${1:-show}" in
       bash /wechat/lib/backup.sh >> "$LOG" 2>&1 && date +%s > "$LAST"
     fi
     ;;
-  *) echo "用法: $0 show | set <秒数|1d|3d|7d|30d> [nextday0] | check"; exit 2 ;;
+  *) echo "用法: $0 show | set <秒数|1d|3d|7d|30d> [nextday0] | enable | disable | check"; exit 2 ;;
 esac
