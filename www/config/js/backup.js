@@ -340,7 +340,7 @@ function backupTab(tab){
   if(remote)remote.style.display=tab==='remote'?'block':'none';
   if(tl)tl.className='btn '+(tab==='remote'?'btn-default':'btn-primary')+' btn-sm';
   if(tr)tr.className='btn '+(tab==='remote'?'btn-primary':'btn-default')+' btn-sm';
-  if(tab==='remote')loadRemoteBackups();
+  if(tab==='remote'){loadRemoteBackups();fullBackupSizes();}
 }
 function rbEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function loadRemoteBackups(){
@@ -455,6 +455,16 @@ function remoteBackupCreate(btn){
 
 // ── 整机分层备份 ──
 var fbTimer=null;
+function fullBackupSizes(){
+  fetch('/api/full_backup?action=sizes&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    var a=document.getElementById('fbSizeA'),b=document.getElementById('fbSizeB');
+    if(a)a.textContent=d.success?d.A_text:'计算失败';
+    if(b)b.textContent=d.success?d.B_text:'计算失败';
+  }).catch(function(){
+    var a=document.getElementById('fbSizeA'),b=document.getElementById('fbSizeB');
+    if(a)a.textContent='计算失败';if(b)b.textContent='计算失败';
+  });
+}
 function fullBackupStatus(){
   fetch('/api/full_backup?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     var el=document.getElementById('fbStatus');if(!el)return;

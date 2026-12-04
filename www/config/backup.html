@@ -144,11 +144,11 @@
       </div>
       <div class="card-body">
         <div style="font-size:.76rem;line-height:1.8;color:var(--text-muted);background:var(--bg-secondary);padding:10px 12px;border-radius:8px;margin-bottom:10px">
-          「整机迁移」= A 配置与密钥 + B 微信原始数据（约 6.1G）。留痕数据可从微信原始数据与密钥重建，程序环境由 install.sh 安装，因此不备份。
+          整机迁移用于在新系统安装后恢复配置与微信数据，可整体执行，也可只备份其中一层。
         </div>
         <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px;font-size:.8rem">
-          <label><input type="checkbox" class="fbLayer" value="A" checked> A 配置与密钥（约 1.3M）</label>
-          <label><input type="checkbox" class="fbLayer" value="B"> B 微信原始数据（约 6.1G）</label>
+          <label><input type="checkbox" class="fbLayer" value="A" checked> A 配置与密钥（<span id="fbSizeA">计算中…</span>）</label>
+          <label><input type="checkbox" class="fbLayer" value="B"> B 微信原始数据（<span id="fbSizeB">计算中…</span>）</label>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
           <input type="password" id="fbPassword" placeholder="本次加密口令（留空用配置口令）" style="flex:1;min-width:220px;font-size:.8rem;padding:6px 8px">
