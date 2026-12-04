@@ -850,9 +850,12 @@ function remoteDirCreate(){
 }
 function bkSelect(t){
   var sel=document.getElementById('bkTransport');if(sel)sel.value=t;
-  document.querySelectorAll('.bkProvider').forEach(function(b){
-    b.classList.toggle('btn-primary',b.getAttribute('data-t')===t);
-    b.classList.toggle('btn-default',b.getAttribute('data-t')!==t);
+  document.querySelectorAll('.bkProvider,.ndCard').forEach(function(b){
+    var isActive=b.getAttribute('data-t')===t;
+    b.classList.toggle('active',isActive);
+    b.classList.toggle('btn-primary',isActive&&b.classList.contains('bkProvider'));
+    b.classList.toggle('btn-default',!isActive&&b.classList.contains('bkProvider'));
+    if(b.classList.contains('ndCard'))b.style.borderColor=isActive?'var(--primary)':'var(--border)';
   });
   document.querySelectorAll('.bkFields').forEach(function(d){d.style.display='none'});
   var box=document.getElementById('bkFields_'+t);if(box)box.style.display='grid';

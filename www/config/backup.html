@@ -4,109 +4,92 @@
     <button type="button" id="bkTabLocal" class="btn btn-primary btn-sm" onclick="backupTab('local')">本地备份</button>
     <button type="button" id="bkTabRemote" class="btn btn-default btn-sm" onclick="backupTab('remote')">网盘设置</button>
   </div>
+
+  <!-- ============ 本地备份 ============ -->
   <div id="bkPaneLocal">
-  <!-- 本地备份统一入口 -->
-  <div class="card">
-    <div class="card-header"><span class="icon">&#x1F4BE;</span>本地备份
-      <span class="diag-header-hint">备份完成后可自动上传到所有启用的网盘</span>
+    <!-- 1. 创建备份 -->
+    <div class="card">
+      <div class="card-header"><span class="icon">&#x1F4BE;</span>创建备份
+        <span class="diag-header-hint">生成后可在下方列表中下载 / 恢复</span>
+      </div>
+      <div class="card-body">
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin-bottom:10px;font-size:.8rem">
+          <label><input type="radio" name="lbKind" value="config" checked> 系统配置备份</label>
+          <label><input type="radio" name="lbKind" value="chat"> 微信聊天记录</label>
+          <label><input type="radio" name="lbKind" value="full"> 全盘备份（配置+微信数据）</label>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <input type="password" id="lbPassword" placeholder="密码（配置/全盘备份必填，至少4位）" style="flex:1;min-width:220px;font-size:.8rem;padding:6px 8px">
+          <label style="font-size:.8rem;display:flex;align-items:center;gap:4px">
+            <input type="checkbox" id="lbUpload"> 保存到网盘<span id="lbNetdiskHint" style="color:var(--text-muted)"></span>
+          </label>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary btn-sm" onclick="localBackupStart()">开始备份</button>
+        </div>
+        <div id="lbStatus" style="margin-top:10px;font-size:.78rem;color:var(--text-muted);white-space:pre-wrap"></div>
+      </div>
     </div>
-    <div class="card-body">
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-bottom:10px;font-size:.8rem">
-        <label><input type="radio" name="lbKind" value="config" checked> 系统配置备份</label>
-        <label><input type="radio" name="lbKind" value="chat"> 微信聊天记录</label>
-        <label><input type="radio" name="lbKind" value="full"> 全盘备份（配置+微信数据）</label>
+
+    <!-- 2. 备份列表 -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-header"><span class="icon">&#x1F4C1;</span>备份列表</div>
+      <div class="card-body">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <button class="btn btn-default btn-sm" onclick="document.getElementById('backupImportInput').click()">导入配置恢复</button>
+          <button class="btn btn-default btn-sm" onclick="document.getElementById('wechatBackupImportInput').click()">导入聊天恢复</button>
+          <button class="btn btn-default btn-sm" onclick="memotraceBackupCreate(this)">备份留痕数据</button>
+          <button class="btn btn-default btn-sm" onclick="loadBackups();loadWechatBackups()">刷新</button>
+          <input type="file" id="backupImportInput" accept=".bin" style="display:none" onchange="backupImport(this)">
+          <input type="file" id="wechatBackupImportInput" accept=".zip" style="display:none" onchange="wechatBackupImport(this)">
+        </div>
+
+        <div style="font-size:.78rem;font-weight:600;margin:10px 0 6px;color:var(--text)">系统配置备份（.bin 加密）</div>
+        <div id="backupList" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
+
+        <div style="font-size:.78rem;font-weight:600;margin:16px 0 6px;color:var(--text)">聊天 / 全盘 / 留痕备份（.zip / .bin）</div>
+        <div id="wechatBackupList" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
+
+        <div style="margin-top:10px;font-size:.72rem;color:var(--text-muted)">
+          删除备份只删本机文件，已上传到网盘的副本保留。配置备份概览可<a href="javascript:void(0)" onclick="var c=document.getElementById('backupCurrentDetail');c.style.display=c.style.display==='none'?'block':'none'">展开查看</a>。
+        </div>
+        <div id="backupCurrentConfig" style="display:none;margin-top:10px;background:var(--tpl-editor-bg);border:1px solid var(--border);border-radius:8px;padding:12px">
+          <div id="backupConfigGrid"><div class="empty-state">加载中...</div></div>
+        </div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-        <input type="password" id="lbPassword" placeholder="备份密码（全盘/配置备份必填）" style="flex:1;min-width:220px;font-size:.8rem;padding:6px 8px">
-        <label style="font-size:.8rem;display:flex;align-items:center;gap:4px">
-          <input type="checkbox" id="lbUpload"> 保存到网盘<span id="lbNetdiskHint" style="color:var(--text-muted)"></span>
-        </label>
+    </div>
+
+    <!-- 3. 自动备份时间 -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-header"><span class="icon">&#x23F0;</span>自动备份时间
+        <span class="diag-header-hint">每日自动执行一次配置备份</span>
       </div>
-      <div class="btn-group">
-        <button class="btn btn-primary btn-sm" onclick="localBackupStart()">开始备份</button>
+      <div class="card-body">
+        <div id="sysSchedOut" style="font-size:.8rem;margin-bottom:8px">加载中...</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <span style="font-size:.8rem">每天</span>
+          <input type="number" id="sysSchedHour" min="0" max="23" placeholder="时" style="width:70px;font-size:.8rem;padding:6px">
+          <span style="font-size:.8rem">:</span>
+          <input type="number" id="sysSchedMinute" min="0" max="59" placeholder="分" style="width:70px;font-size:.8rem;padding:6px">
+          <button class="btn btn-default btn-sm" onclick="sysSchedRefresh()">查看</button>
+          <button class="btn btn-primary btn-sm" onclick="sysSchedApply()">应用时间</button>
+        </div>
       </div>
-      <div id="lbStatus" style="margin-top:10px;font-size:.78rem;color:var(--text-muted)"></div>
-      <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">全盘备份为 .bin 加密包（AES256），含系统配置与微信原始数据；可设置密码。删除本地备份不会删除网盘副本。</div>
     </div>
   </div>
 
-  <!-- 微信聊天记录备份 -->
-  <div class="card"><div class="card-header"><span class="icon">&#x1F4E6;</span>微信聊天记录备份</div>
-  <div class="card-body">
-    <div class="help-text" style="margin-bottom:14px">备份 /wechat/files/ 下所有微信聊天数据文件(.dat)，保存为 zip 压缩包。支持导入导出。</div>
-    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">
-      <button type="button" class="btn btn-primary" onclick="wechatBackupCreate()">备份聊天记录</button>
-      <button type="button" class="btn btn-default" onclick="document.getElementById('wechatBackupImportInput').click()">导入记录恢复</button>
-      <button type="button" class="btn btn-danger" onclick="bkChatDeleteSelected()">删除所选</button>
-      <input type="file" id="wechatBackupImportInput" accept=".zip" style="display:none" onchange="wechatBackupImport(this)">
-      <span style="font-size:.75rem;color:var(--text-muted);margin-left:4px">备份文件格式 .zip，可直接下载/导入</span>
-    </div>
-    <div id="wechatBackupList" style="font-size:.82rem;margin-bottom:0"><div class="empty-state">加载中...</div></div>
-  </div></div>
-
-  <!-- MemoTrace 数据备份 -->
-  <div class="card"><div class="card-header"><span class="icon">&#x1F4C0;</span>MemoTrace 留痕数据备份</div>
-  <div class="card-body">
-    <div class="help-text" style="margin-bottom:14px">备份聊天分析数据、解密密钥、图片密钥与导出记录（不含原始 .dat 数据库，体积较大时请耐心等待）。</div>
-    <button type="button" class="btn btn-primary" onclick="memotraceBackupCreate()">备份留痕数据</button>
-  </div></div>
-
-  <!-- 配置备份 -->
-  <div class="card"><div class="card-header"><span class="icon">&#x2699;</span>配置备份管理</div>
-  <div class="card-body">
-    <div class="help-text" style="margin-bottom:14px">备份包含：基础配置(env.sh)、域名反代(proxy.json)、Caddy 反代配置、通知模板、通知渠道(含API Key/Token)、面板密码、SSL证书、DDNS配置、微信图片解密密钥、OpenClaw AI配置(含API Key)。AES 加密 .bin 格式，需密码才能创建或恢复。</div>
-
-    <!-- 现有设置总览 -->
-    <div class="backup-current-config" id="backupCurrentConfig" style="background:var(--tpl-editor-bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;margin-bottom:14px">
-      <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer" onclick="var c=document.getElementById('backupCurrentDetail');c.style.display=c.style.display==='none'?'block':'none'">
-        <span style="font-weight:600;font-size:.85rem;color:var(--text)">📋 当前配置概览</span>
-        <span style="font-size:.7rem;color:var(--text-muted)">点击展开/收起</span>
-      </div>
-      <div id="backupCurrentDetail" style="margin-top:10px;display:none">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px" id="backupConfigGrid">
-          <div class="empty-state">加载中...</div>
-        </div>
-      </div>
-    </div>
-
-    <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">
-      <button type="button" class="btn btn-primary" onclick="backupCreate(this)">创建新备份</button>
-      <button type="button" class="btn btn-default" onclick="document.getElementById('backupImportInput').click()">导入备份恢复</button>
-      <button type="button" class="btn btn-danger" onclick="bkCfgDeleteSelected()">删除所选</button>
-      <input type="file" id="backupImportInput" accept=".bin" style="display:none" onchange="backupImport(this)">
-      <span style="font-size:.75rem;color:var(--text-muted);margin-left:4px">需要密码才能创建或恢复</span>
-    </div>
-    <div id="backupList" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
-  </div></div>
-  </div><!-- /bkPaneLocal -->
-
+  <!-- ============ 网盘设置 ============ -->
   <div id="bkPaneRemote" style="display:none">
-    <!-- 网盘总览：一个网盘一张卡片，独立启用开关 -->
+    <!-- 1. 网盘卡片（启用开关 + 配置内联） -->
     <div class="card">
-      <div class="card-header"><span class="icon">&#x2601;</span>网盘设置
-        <span class="diag-header-hint">每个网盘独立启用；勾选「保存到网盘」后上传到所有启用的网盘</span>
+      <div class="card-header"><span class="icon">&#x2601;</span>网盘配置
+        <span class="diag-header-hint">一个网盘一张卡片，开启后参与本地备份上传</span>
       </div>
       <div class="card-body">
-        <div id="netdiskCards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px">
+        <div id="netdiskCards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:14px">
           <div class="empty-state">加载中...</div>
         </div>
-        <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">开关只控制是否参与本地备份上传；具体账号与目录在下方配置区填写并保存。</div>
-      </div>
-    </div>
 
-    <!-- 异地备份配置（由工具箱移入） -->
-    <div class="card" style="margin-top:14px">
-      <div class="card-header"><span class="icon">&#x2699;</span>网盘连接配置
-        <span class="diag-header-hint">选一种方式 → 看教程 → 填字段 → 保存 / 测试</span>
-      </div>
-      <div class="card-body">
-        <div id="bkProviders" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px">
-          <button type="button" class="btn btn-default bkProvider" data-t="scp" onclick="bkSelect('scp')">SSH / SCP<br><small>自有服务器</small></button>
-          <button type="button" class="btn btn-default bkProvider" data-t="rclone" onclick="bkSelect('rclone')">rclone<br><small>WebDAV/S3/网盘</small></button>
-          <button type="button" class="btn btn-default bkProvider" data-t="webdav" onclick="bkSelect('webdav')">WebDAV<br><small>标准 WebDAV</small></button>
-          <button type="button" class="btn btn-default bkProvider" data-t="aliyunpan" onclick="bkSelect('aliyunpan')">阿里云盘<br><small>扫码登录</small></button>
-          <button type="button" class="btn btn-default bkProvider" data-t="bypy" onclick="bkSelect('bypy')">百度网盘<br><small>OAuth 授权</small></button>
-        </div>
         <select id="bkTransport" style="display:none">
           <option value="scp">scp</option><option value="rclone">rclone</option><option value="webdav">webdav</option>
           <option value="aliyunpan">aliyunpan</option><option value="bypy">bypy</option>
@@ -127,11 +110,11 @@
           </div>
         </div>
         <div id="bkFields_aliyunpan" class="bkFields" style="display:none;gap:8px">
-          <select id="bkAliyun" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">阿里云盘远程目录（授权后浏览选择）</option></select>
+          <select id="bkAliyun" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">阿里云盘远程目录（授权后自动列出）</option></select>
           <div id="bkCloudLine_aliyunpan" onclick="bkCloudModal('aliyunpan')" style="font-size:.76rem;color:var(--text-muted);cursor:pointer">正在检查安装状态...</div>
         </div>
         <div id="bkFields_bypy" class="bkFields" style="display:none;gap:8px">
-          <select id="bkBaidu" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">百度网盘远程目录（授权后浏览选择）</option></select>
+          <select id="bkBaidu" style="width:100%;font-size:.8rem;padding:6px 8px"><option value="">百度网盘远程目录（授权后自动列出）</option></select>
           <div id="bkCloudLine_bypy" onclick="bkCloudModal('bypy')" style="font-size:.76rem;color:var(--text-muted);cursor:pointer">正在检查安装状态...</div>
         </div>
         <div style="display:flex;gap:8px;margin-top:10px">
@@ -145,49 +128,21 @@
           <button class="btn btn-default btn-sm" onclick="loadBackupConfig()">重新读取</button>
         </div>
         <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">密码/口令读回显示为圆点，不改就保留圆点直接保存。</div>
-        <div style="margin-top:10px;padding:10px 12px;background:var(--bg-secondary);border-radius:8px;font-size:.74rem;line-height:1.8;color:var(--text-muted)">
-          <b style="color:var(--text)">备份包内容：</b><br>
-          · 面板与系统配置：env.sh、memotrace.json、通知/代理配置、面板快照库、Caddyfile、各 systemd 服务定义<br>
-          · OpenClaw：openclaw.json、授权凭据、执行审批、credentials、状态库 openclaw.sqlite（在线备份）<br>
-          · MemoTrace 解密密钥：db_key.txt、all_keys.json<br>
-          · 运维脚本：install.sh、build_iso.sh、lib/*.sh、templates/*<br>
-          · <b>不包含</b>：微信原始数据库、留痕导出的聊天记录与媒体（体积大）<br>
-          · 本地始终保留 /wechat/backup/auto/（默认30天）；选好异地方式后才上传，填了口令则 AES256 加密。
-        </div>
       </div>
     </div>
 
-    <!-- 自动备份时间（由工具箱移入） -->
+    <!-- 2. 网盘备份列表 -->
     <div class="card" style="margin-top:14px">
-      <div class="card-header"><span class="icon">&#x23F0;</span>自动备份时间
-        <span class="diag-header-hint">每日执行一次关键配置备份</span>
-      </div>
-      <div class="card-body">
-        <div id="sysSchedOut" style="font-size:.8rem;margin-bottom:8px">加载中...</div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-          <span style="font-size:.8rem">每天</span>
-          <input type="number" id="sysSchedHour" min="0" max="23" placeholder="时" style="width:70px;font-size:.8rem;padding:6px">
-          <span style="font-size:.8rem">:</span>
-          <input type="number" id="sysSchedMinute" min="0" max="59" placeholder="分" style="width:70px;font-size:.8rem;padding:6px">
-          <button class="btn btn-default btn-sm" onclick="sysSchedRefresh()">查看</button>
-          <button class="btn btn-primary btn-sm" onclick="sysSchedApply()">应用时间</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 异地备份恢复 -->
-    <div class="card" style="margin-top:14px">
-      <div class="card-header"><span class="icon">&#x1F504;</span>异地备份恢复
-        <span class="diag-header-hint">备份包同时留在网盘和本机，可任选其一恢复</span>
+      <div class="card-header"><span class="icon">&#x1F504;</span>网盘备份
+        <span class="diag-header-hint">可下载或删除网盘上的备份包</span>
       </div>
       <div class="card-body">
         <div style="font-size:.76rem;line-height:1.8;color:var(--text-muted);background:var(--bg-secondary);padding:10px 12px;border-radius:8px;margin-bottom:10px">
-          恢复会覆盖当前配置，但会先把现有文件快照到 <code>/wechat/backup/remote_restore_before_*</code>。
-          只恢复白名单内的配置与状态文件，不覆盖运维脚本；恢复后建议重启相关服务使配置生效。
+          恢复会覆盖当前配置，但会先把现有文件快照到 <code>/wechat/backup/remote_restore_before_*</code>。只恢复白名单内的配置与状态文件。
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <button class="btn btn-primary btn-sm" onclick="remoteBackupCreate(this)">立即异地备份</button>
-          <button class="btn btn-default btn-sm" onclick="loadRemoteBackups()">刷新备份列表</button>
+          <button class="btn btn-primary btn-sm" onclick="remoteBackupCreate(this)">立即上传到网盘</button>
+          <button class="btn btn-default btn-sm" onclick="loadRemoteBackups()">刷新列表</button>
           <button class="btn btn-danger btn-sm" onclick="remoteDeleteSelected()">删除所选</button>
         </div>
         <div id="remoteBackupList" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
