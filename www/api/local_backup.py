@@ -20,7 +20,8 @@ def create(kind, password='', upload=False):
 
     filepath = ''
     if kind == 'config':
-        ok, msg = bk.backup_create(password)
+        # notify=False：通知统一在下面发（含网盘上传结果），避免重复两条消息
+        ok, msg = bk.backup_create(password, notify=False)
         if ok:
             filepath = os.path.join(bk.BACKUP_DIR, msg.split(': ', 1)[1].split(' (')[0])
     elif kind == 'chat':
@@ -31,13 +32,13 @@ def create(kind, password='', upload=False):
         ok, filepath, msg = bk.full_backup_create(password)
 
     if not ok:
-        netdisk.notify_backup_result(KIND_LABEL[kind], '', error=msg)
+        netdisk.notify_backup_result(KIND_LABEL[kind], '', error=msg, event_id='backup_failed')
         return {'success': False, 'output': msg}
 
     result = None
     if upload:
         result = netdisk.upload_to_all(filepath)
-    netdisk.notify_backup_result(KIND_LABEL[kind], filepath, result)
+    netdisk.notify_backup_result(KIND_LABEL[kind], filepath, result, event_id='backup_done')
     out = msg
     if result:
         out += '\n网盘上传: %d/%d 成功' % (result['ok'], result['count'])

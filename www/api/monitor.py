@@ -1340,6 +1340,26 @@ def get_dashboard_snapshot(force=False, module=None):
     return snap
 
 
+def get_cached_snapshot():
+    """只取「已有」的快照：内存缓存 → 落库 → 落盘 JSON。
+
+    绝不触发现场重采集（build_dashboard_snapshot 内含 du -sb 等重 I/O 与公网 IP 探测）。
+    供通知内容项取实时值使用：发通知不能因为缓存冷就把这些重活跑一遍。
+    """
+    d = _dashboard_snapshot_cache.get('data')
+    if d is not None:
+        return d
+    d = _load_snapshot_from_db('dashboard')
+    if d is None:
+        try:
+            if os.path.exists(DASHBOARD_SNAPSHOT_JSON):
+                with open(DASHBOARD_SNAPSHOT_JSON, 'r', encoding='utf-8') as f:
+                    d = json.load(f)
+        except Exception:
+            d = None
+    return d or {}
+
+
 def _load_snapshot_from_db(table):
     """从单库多表中读取指定表（table='dashboard' 即完整聚合）。"""
     try:

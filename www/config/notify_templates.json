@@ -28,5 +28,125 @@
     "content": "CPU:{cpu_percent}%\n时间:{当前时间}",
     "throttle_minutes": 30,
     "threshold": 90
+  },
+  "wechat_offline": {
+    "name": "微信掉线通知",
+    "enabled": true,
+    "title": "[{机器名}]微信掉线通知",
+    "content": "微信已掉线，系统已尝试重启。\n时间:{当前时间}",
+    "throttle_minutes": 10
+  },
+  "wechat_online": {
+    "name": "微信恢复通知",
+    "enabled": true,
+    "title": "[{机器名}]微信已恢复",
+    "content": "微信已恢复在线，客户端正常工作。\n时间:{当前时间}",
+    "throttle_minutes": 10
+  },
+  "wechat_restart": {
+    "name": "微信重启通知",
+    "enabled": true,
+    "title": "{机器名}微信已重启",
+    "content": "微信已成功重启。\n时间:{当前时间}",
+    "throttle_minutes": 30
+  },
+  "password_change": {
+    "name": "密码修改通知",
+    "enabled": true,
+    "title": "{机器名}面板密码已修改",
+    "content": "面板密码已于{当前时间}被修改",
+    "throttle_minutes": 5
+  },
+  "rdp_vnc_password_change": {
+    "name": "RDP/VNC 密码修改通知",
+    "enabled": true,
+    "title": "{机器名}远程桌面密码已修改",
+    "content": "{pwd_type}密码已于{当前时间}被修改",
+    "throttle_minutes": 5
+  },
+  "openclaw_offline": {
+    "name": "小龙虾AI掉线通知",
+    "enabled": true,
+    "title": "{机器名}小龙虾AI网关掉线",
+    "content": "小龙虾(OpenClaw)Gateway 已掉线。\n时间:{当前时间}\n请检查服务状态。",
+    "throttle_minutes": 15
+  },
+  "openclaw_online": {
+    "name": "小龙虾AI恢复通知",
+    "enabled": true,
+    "title": "{机器名}小龙虾AI网关已恢复",
+    "content": "小龙虾(OpenClaw)Gateway 已恢复正常。\n时间:{当前时间}",
+    "throttle_minutes": 15
+  },
+  "config_saved": {
+    "name": "配置保存回执",
+    "enabled": true,
+    "title": "{机器名}配置已保存",
+    "content": "面板配置已于{当前时间}保存成功。\n本次保存:{保存内容}\n微信状态:{微信状态}",
+    "throttle_minutes": 1
+  },
+  "memotrace_offline": {
+    "name": "留痕服务掉线通知",
+    "enabled": true,
+    "title": "{机器名}留痕分析服务掉线",
+    "content": "留痕分析(MemoTrace)服务已掉线。\n时间:{当前时间}\n请检查服务状态。",
+    "throttle_minutes": 15
+  },
+  "memotrace_online": {
+    "name": "留痕服务恢复通知",
+    "enabled": true,
+    "title": "{机器名}留痕分析服务已恢复",
+    "content": "留痕分析(MemoTrace)服务已恢复正常。\n时间:{当前时间}",
+    "throttle_minutes": 15
+  },
+  "disk_high": {
+    "name": "磁盘使用率过高",
+    "enabled": true,
+    "title": "[紧急]{机器名}磁盘告警",
+    "content": "磁盘:{disk_percent}% 总量:{disk_total} 剩余:{disk_available}\n时间:{当前时间}",
+    "throttle_minutes": 60,
+    "threshold": 90
+  },
+  "ssl_expiring": {
+    "name": "SSL证书即将过期",
+    "enabled": true,
+    "title": "{机器名}SSL证书即将过期",
+    "content": "证书将在{ssl_days_left}天后过期\n域名:{ssl_domain}\n到期:{ssl_expire_date}",
+    "throttle_minutes": 1440
+  },
+  "ddns_online": {
+    "name": "DDNS服务恢复通知",
+    "enabled": true,
+    "title": "{机器名}DDNS服务已恢复",
+    "content": "DDNS-GO 服务已恢复正常。\n时间:{当前时间}",
+    "throttle_minutes": 30
+  },
+  "openclaw_model_changed": {
+    "name": "小龙虾模型更换通知",
+    "enabled": true,
+    "title": "{机器名}小龙虾AI模型已更换",
+    "content": "小龙虾(OpenClaw)AI 模型配置已更新。\n原模型:{old_model}\n新模型:{new_model}\n时间:{当前时间}",
+    "throttle_minutes": 10
+  },
+  "backup_done": {
+    "name": "备份完成通知",
+    "enabled": true,
+    "title": "{机器名}备份完成",
+    "content": "备份类型:{backup_type}\n文件:{backup_file} ({backup_size})\n网盘上传:{upload_summary}\n渠道明细:\n{upload_details}\n时间:{当前时间}",
+    "throttle_minutes": 5
+  },
+  "backup_uploaded": {
+    "name": "网盘上传完成通知",
+    "enabled": true,
+    "title": "{机器名}网盘上传完成",
+    "content": "文件:{backup_file} ({backup_size})\n上传结果:{upload_summary}\n渠道明细:\n{upload_details}\n时间:{当前时间}",
+    "throttle_minutes": 5
+  },
+  "backup_failed": {
+    "name": "备份失败通知",
+    "enabled": true,
+    "title": "[警告]{机器名}备份失败",
+    "content": "备份类型:{backup_type}\n文件:{backup_file} ({backup_size})\n错误:{error}\n时间:{当前时间}",
+    "throttle_minutes": 5
   }
 }

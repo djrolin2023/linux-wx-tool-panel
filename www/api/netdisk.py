@@ -109,7 +109,7 @@ def upload_local(name):
     if not filepath:
         return {'success': False, 'output': '未找到本地备份: %s' % name}
     result = upload_to_all(filepath)
-    notify_backup_result('网盘上传', filepath, result)
+    notify_backup_result('网盘上传', filepath, result, event_id='backup_uploaded')
     if not result['count']:
         return {'success': False, 'output': '未配置启用网盘，无法上传'}
     out = '上传至云盘: %d/%d 成功\n' % (result['ok'], result['count'])
@@ -118,25 +118,42 @@ def upload_local(name):
     return {'success': result['ok'] > 0, 'output': out.strip(), 'upload': result}
 
 
-def notify_backup_result(kind, filepath, upload=None, error=None):
-    """备份/上传结果通知：成功失败都发，含文件名、大小、渠道。"""
+def notify_backup_result(kind, filepath, upload=None, error=None, event_id=None):
+    """备份/上传结果通知：成功失败都发，含文件名、大小、渠道。
+
+    走面板配置的模板（send_event → send_notification_v2），因此：
+    受 NOTIFY_ENABLED 总开关、模板 enabled 与 throttle_minutes 频率限制约束，
+    模板里的 {backup_type}/{backup_file}/{backup_size}/{upload_summary}/{upload_details}
+    与实际收到的内容一一对应。
+    """
     try:
         from . import notification
+    except Exception:
+        return None
+    try:
         fname = os.path.basename(filepath) if filepath else '（未生成文件）'
         size = ''
         if filepath and os.path.exists(filepath):
             n = os.path.getsize(filepath)
             size = ('%.1f MB' % (n / 1024 / 1024)) if n >= 1024 * 1024 else ('%.1f KB' % (n / 1024))
-        lines = ['备份类型: %s' % kind, '文件: %s' % fname, '大小: %s' % (size or '未知')]
-        ok = bool(upload and upload.get('ok', 0))
+        summary = '未上传'
+        details = ''
         if upload:
-            lines.append('网盘上传: %d/%d 成功' % (upload.get('ok', 0), upload.get('count', 0)))
+            summary = '%d/%d 成功' % (upload.get('ok', 0), upload.get('count', 0))
             for r in upload.get('results', []):
-                lines.append('• %s: %s — %s' % (
-                    r['name'], '成功' if r['success'] else '失败', r.get('detail', '')))
-        if error:
-            lines.append('错误: %s' % error)
-        title = '%s备份%s' % (kind, '完成' if ok and not error else '失败')
-        return notification.broadcast_to_channels(title, '\n'.join(lines), event_id='backup_done')
+                details += '• %s: %s — %s\n' % (
+                    r['name'], '成功' if r['success'] else '失败', r.get('detail', ''))
+            details = details.strip()
+        if not event_id:
+            event_id = 'backup_failed' if error else 'backup_done'
+        kwargs = {
+            'backup_type': kind,
+            'backup_file': fname,
+            'backup_size': size or '未知',
+            'upload_summary': summary,
+            'upload_details': details,
+            'error': error or '',
+        }
+        return notification.send_event(event_id, **kwargs)
     except Exception:
         return None

@@ -379,21 +379,15 @@ function renderNetdiskCards(){
         '<div id="bkCloudLine_bypy" onclick="bkCloudModal(\'bypy\')" style="font-size:.72rem;color:var(--text-muted);cursor:pointer;margin-top:6px">检查授权状态...</div>';
       html+='<div class="ndCard" data-t="'+t+'" style="border:1px solid var(--border);border-radius:8px;padding:10px 12px">'+
         '<div style="display:flex;justify-content:space-between;align-items:center;font-size:.82rem;font-weight:600">'+
-        rbEsc(x[1])+'<label style="display:flex;align-items:center;gap:4px;font-size:.72rem;color:var(--text-muted)">'+
-        '<input type="checkbox" class="ndEnable" data-t="'+t+'" '+(on?'checked':'')+'> 启用</label></div>'+
-        '<div style="font-size:.7rem;color:var(--text-muted);margin:6px 0">'+(configured?'✓ 已配置':'未配置')+'</div>'+
+        rbEsc(x[1])+'<label style="display:flex;align-items:center;gap:6px;font-size:.72rem;color:var(--text-muted);cursor:pointer">'+
+        '<span class="sw"><input type="checkbox" class="ndEnable" data-t="'+t+'" '+(on?'checked':'')+' onchange="ndEnableToggle(this)"><span class="sw-slider"></span></span> 启用</label></div>'+
+        '<div id="ndStatus_'+t+'" style="font-size:.7rem;color:var(--text-muted);margin:6px 0">'+(configured?'✓ 已配置':'未配置')+'</div>'+
         field+
-        '<div style="margin-top:8px"><button class="btn btn-default btn-sm" onclick="bkSelect(\''+t+'\');bkTestProvider(\''+t+'\')">测试连接</button></div></div>';
+        '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'+
+        '<button class="btn btn-primary btn-sm" onclick="bkSaveCard(\''+t+'\')">保存</button> '+
+        '<button class="btn btn-default btn-sm" onclick="bkSelect(\''+t+'\');bkTestProvider(\''+t+'\')">测试连接</button></div></div>';
     });
     box.innerHTML=html;
-    box.querySelectorAll('.ndEnable').forEach(function(cb){
-      cb.onchange=function(){
-        var payload={};payload['enable_'+cb.dataset.t]=cb.checked?'1':'';
-        fetch('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
-          .then(function(r){return r.json()}).then(function(d){updateNetdiskHint();})
-          .catch(function(){cb.checked=!cb.checked});
-      };
-    });
     if(typeof loadBackupConfig==='function')loadBackupConfig();
     updateNetdiskHint();
   }).catch(function(e){box.textContent='加载失败: '+e.message});
@@ -525,22 +519,6 @@ function remoteDeleteSelected(){
       loadRemoteBackups();
     }).catch(function(e){showAlert('删除失败: '+e.message,'error')});
   });
-}
-function remoteBackupCreate(btn){
-  var orig=btn?btn.textContent:'';
-  if(btn){btn.disabled=true;btn.textContent='备份中...';}
-  function done(){if(btn){btn.disabled=false;btn.textContent=orig;}}
-  if(typeof backupConfigSave!=='function'){done();showAlert('保存配置函数未加载','error');return}
-  if(typeof mtNotice==='function')mtNotice('正在创建并上传异地备份...','info');
-  Promise.resolve(backupConfigSave()).then(function(s){
-    if(!s||!s.success)throw new Error((s&&s.msg)||'配置保存失败');
-    return fetch('/api/remote_backup?action=create&t='+Date.now()).then(function(r){return r.json()});
-  }).then(function(d){
-    done();
-    if(typeof mtModal==='function')mtModal('异地备份结果',d.output||'无输出',null,{okText:'关闭'});
-    else showAlert(d.output||'完成',d.success?'success':'error');
-    loadRemoteBackups();
-  }).catch(function(e){done();showAlert('异地备份失败: '+(e&&e.message?e.message:e),'error')});
 }
 
 // ── 统一备份列表（合并配置 / 聊天 / 全盘 / 留痕）──

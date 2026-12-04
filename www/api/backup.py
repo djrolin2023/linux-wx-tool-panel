@@ -135,7 +135,12 @@ def backup_list():
     return files
 
 
-def backup_create(password):
+def backup_create(password, notify=True):
+    """创建系统配置备份。
+
+    notify=False 时不自行发通知（由 local_backup 统一在上传完成后发，
+    避免同一次备份收到两条消息）。
+    """
     if not password or len(password.strip()) < 4:
         return False, '密码至少4位'
     os.makedirs(BACKUP_DIR, exist_ok=True)
@@ -204,20 +209,24 @@ def backup_create(password):
 
     size = os.path.getsize(fpath)
     size_str = f'{size / 1024:.1f} KB'
-    # 备份包含的内容清单（用于通知模板 {backup_items}）
+    # 备份包含的内容清单（兼容旧模板变量 {backup_items}）
     item_names = list(configs.keys())
     items_text = '\n'.join('• ' + n for n in item_names) if item_names else '（无）'
-    try:
-        from . import notification
-        notification.send_event(
-            'backup_done',
-            backup_file=fname,
-            backup_size=size_str,
-            file_count=str(file_count),
-            backup_items=items_text,
-        )
-    except Exception:
-        pass
+    if notify:
+        try:
+            from . import notification
+            notification.send_event(
+                'backup_done',
+                backup_type='系统配置备份',
+                backup_file=fname,
+                backup_size=size_str,
+                upload_summary='未上传',
+                upload_details='',
+                file_count=str(file_count),
+                backup_items=items_text,
+            )
+        except Exception:
+            pass
     return True, f'备份成功: {fname} ({size_str}, {file_count} 个文件)'
 
 

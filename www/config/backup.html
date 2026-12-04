@@ -1,5 +1,15 @@
 <!-- ====== 备份管理 ====== -->
 <section class="content-section" id="section-backup" style="display:none">
+  <style>
+    /* 拨动开关（自动备份启用、网盘启用共用） */
+    .sw{position:relative;display:inline-block;width:36px;height:20px;vertical-align:middle}
+    .sw input{opacity:0;width:0;height:0}
+    .sw-slider{position:absolute;inset:0;background:var(--border);border-radius:20px;transition:.2s}
+    .sw-slider:before{content:'';position:absolute;width:14px;height:14px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+    .sw input:checked+.sw-slider{background:var(--primary)}
+    .sw input:checked+.sw-slider:before{transform:translateX(16px)}
+    .sw input:disabled+.sw-slider{opacity:.5}
+  </style>
   <div style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:8px">
     <button type="button" id="bkTabLocal" class="btn btn-primary btn-sm" onclick="backupTab('local')">备份/恢复</button>
     <button type="button" id="bkTabRemote" class="btn btn-default btn-sm" onclick="backupTab('remote')">网盘设置</button>
@@ -42,14 +52,6 @@
             <span class="sw"><input type="checkbox" id="schedEnabled" onchange="sysSchedToggle(this)"><span class="sw-slider"></span></span> 启用自动备份
           </label>
         </div>
-        <style>
-          .sw{position:relative;display:inline-block;width:36px;height:20px;vertical-align:middle}
-          .sw input{opacity:0;width:0;height:0}
-          .sw-slider{position:absolute;inset:0;background:var(--border);border-radius:20px;transition:.2s}
-          .sw-slider:before{content:'';position:absolute;width:14px;height:14px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
-          .sw input:checked+.sw-slider{background:var(--primary)}
-          .sw input:checked+.sw-slider:before{transform:translateX(16px)}
-        </style>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
           <span style="font-size:.8rem">周期</span>
           <select id="schedPreset" onchange="schedPresetChange()" style="font-size:.8rem;padding:6px 8px;min-width:130px">
@@ -124,7 +126,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
           <button class="btn btn-default btn-sm" id="bkRemoteDirBtn" onclick="remoteDirBrowse()">浏览远程目录</button>
           <button class="btn btn-default btn-sm" onclick="loadBackupConfig()">重新读取</button>
-          <button class="btn btn-primary btn-sm" onclick="backupConfigSave()">保存全部配置</button>
+          <span style="font-size:.72rem;color:var(--text-muted);align-self:center">每个网盘在各自卡片内点「保存」即可，全局保存已取消</span>
         </div>
         <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">网盘副本的删除请在「备份/恢复」列表操作。</div>
       </div>

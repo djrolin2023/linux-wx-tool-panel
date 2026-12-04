@@ -427,6 +427,9 @@
     openclaw_model_changed: { icon: '🦞', name: 'AI 模型', sev: 'info' },
     memotrace_decrypted: { icon: '🔓', name: '留痕解密', sev: 'info' },
     backup_done: { icon: '📦', name: '备份完成', sev: 'info' },
+    backup_uploaded: { icon: '☁️', name: '网盘上传完成', sev: 'info' },
+    backup_failed: { icon: '❌', name: '备份失败', sev: 'crit' },
+    config_saved: { icon: '💾', name: '配置已保存', sev: 'info' },
     test: { icon: '🧪', name: '测试', sev: 'info' }
   };
   function evtMeta(id) { return EVT_META[id] || { icon: '🔔', name: id || '事件', sev: 'info' }; }

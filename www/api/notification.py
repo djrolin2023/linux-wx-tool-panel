@@ -269,9 +269,17 @@ def load_templates():
                                  "content": "留痕分析(MemoTrace)已完成解密导出。\n对象:{contact_name}\n消息:{msg_count}条 媒体:{media_count}个\n时间:{当前时间}",
                                  "throttle_minutes": 30},
         "backup_done": {"name": "备份完成通知", "enabled": True,
-                        "title": "{机器名}配置备份完成",
-                        "content": "配置备份已成功创建。\n文件:{backup_file} ({backup_size})\n共 {file_count} 个配置文件，包含:\n{backup_items}\n时间:{当前时间}",
-                        "throttle_minutes": 30}
+                        "title": "{机器名}备份完成",
+                        "content": "备份类型:{backup_type}\n文件:{backup_file} ({backup_size})\n网盘上传:{upload_summary}\n渠道明细:\n{upload_details}\n时间:{当前时间}",
+                        "throttle_minutes": 5},
+        "backup_uploaded": {"name": "网盘上传完成通知", "enabled": True,
+                            "title": "{机器名}网盘上传完成",
+                            "content": "文件:{backup_file} ({backup_size})\n上传结果:{upload_summary}\n渠道明细:\n{upload_details}\n时间:{当前时间}",
+                            "throttle_minutes": 5},
+        "backup_failed": {"name": "备份失败通知", "enabled": True,
+                          "title": "[警告]{机器名}备份失败",
+                          "content": "备份类型:{backup_type}\n文件:{backup_file} ({backup_size})\n错误:{error}\n时间:{当前时间}",
+                          "throttle_minutes": 5}
     }
     if os.path.exists(TEMPLATE_FILE):
         try:
@@ -280,10 +288,25 @@ def load_templates():
             for k, v in defaults.items():
                 if k not in saved:
                     saved[k] = v
-            return saved
+            return _migrate_templates(saved, defaults)
         except:
             pass
     return defaults
+
+
+def _migrate_templates(saved, defaults):
+    """模板结构升级。
+
+    旧版 backup_done 模板只描述「配置备份」（内容含 {backup_items}/{file_count}），
+    与现在的统一备份/网盘上传通知（{backup_type}/{upload_summary}）对不上，
+    检测到旧特征时改用新默认，避免「模板内容 ≠ 实际收到内容」。
+    """
+    old = saved.get('backup_done')
+    if isinstance(old, dict):
+        content = old.get('content', '') or ''
+        if '{backup_items}' in content or '{file_count}' in content:
+            saved['backup_done'] = dict(defaults['backup_done'])
+    return saved
 
 
 def save_templates(templates_data):
@@ -960,7 +983,10 @@ _EVENT_META = {
     "ssl_expiring":       ("🔒", "warning"),
     "openclaw_model_changed": ("🦞", "info"),
     "memotrace_decrypted": ("🔍", "info"),
-    "backup_done": ("💾", "info"),
+    "backup_done": ("📦", "info"),
+    "backup_uploaded": ("☁", "info"),
+    "backup_failed": ("❌", "critical"),
+    "config_saved": ("💾", "info"),
 }
 
 # 严重程度 -> 邮件 HTML 颜色
@@ -989,11 +1015,12 @@ def format_message(event_id, title, content, is_test=False, meta=None):
     display_title = f"{type_emoji}{sev_emoji} {title}"
 
     # 纯文本通道：分字段排版（标题/类别/内容），正常文字大小
-    body_lines = [
-        f"通知标题：{title}",
-        f"通知类别：{sev_emoji}{sev_label}",
-        "通知内容：",
-    ]
+    # 新版按内容项勾选拼装的正文自带「🏷️ 标题名：…」行，标题不再重复输出
+    body_lines = []
+    if "标题名：" not in content:
+        body_lines.append(f"通知标题：{title}")
+    body_lines.append(f"通知类别：{sev_emoji}{sev_label}")
+    body_lines.append("通知内容：")
     for ln in content.split("\n"):
         if ln.strip():
             body_lines.append(ln.rstrip())
@@ -1166,6 +1193,8 @@ def get_notify_queue(limit=20):
 def send_notification_v2(event_id, is_test=False, **kwargs):
     """多渠道通知发送（并发推送到所有启用的渠道）
 
+    正文来源：用户在通知页按「内容大类卡片 → 复选框」勾选的内容项，
+    由 notify_catalog.build_message() 拼装；模板只负责事件开关与静默分钟数。
     is_test=True 时，标题加 [测试] 前缀。
     """
     config = load_env()
@@ -1184,8 +1213,22 @@ def send_notification_v2(event_id, is_test=False, **kwargs):
     hostname = socket.gethostname()
     now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
-    title = tpl.get('title', '').replace('{机器名}', hostname).replace('{当前时间}', now)
-    content = tpl.get('content', '').replace('{机器名}', hostname).replace('{当前时间}', now)
+    # ── 正文：按用户勾选的内容项拼装（模板正文仅作兜底）──
+    title = tpl.get('title', '')
+    content = tpl.get('content', '')
+    try:
+        from . import notify_catalog
+        selection = notify_catalog.load_tags()['selection']
+        if event_id in selection:
+            t2, c2 = notify_catalog.build_message(event_id, kwargs, selection[event_id])
+            if t2:
+                title = t2
+            content = c2
+    except Exception:
+        pass
+
+    title = title.replace('{机器名}', hostname).replace('{当前时间}', now)
+    content = content.replace('{机器名}', hostname).replace('{当前时间}', now)
     for k, v in kwargs.items():
         title = title.replace(f'{{{k}}}', str(v))
         content = content.replace(f'{{{k}}}', str(v))
