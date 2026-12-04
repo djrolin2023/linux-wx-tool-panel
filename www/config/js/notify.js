@@ -491,20 +491,8 @@ var tagData = {groups:[], event_groups:[], events:[], selection:[], event_cfg:{}
 var currentEv = '';        // 选中的事件 id
 var selEvGrp = '';         // 选中的事件大类 id
 var selCtGrp = '';         // 选中的内容大类 id
-var currentSub = '';       // 选中的内容子组（gid/sid）
 var rightMode = 'ev';      // 右侧明细：ev=事件列表  ct=内容项
-var opened = {};           // {key:true} 展开状态（用户手动切换过的才记录）
-var lvToggled = {};        // {key:true} 用户手动切换过的节点
-
-/* 层级节点默认展开状态：默认全部折叠（与参考表一致，左栏紧凑），选中大类时自动展开 */
-function lvOpen(key, def){
-  if(lvToggled[key]) return !!opened[key];
-  return !!def;
-}
-function lvSetOpen(key, val){
-  lvToggled[key]=true;
-  opened[key]=!!val;
-}
+var evSearchQ = '';        // 事件搜索词（左树与右侧事件表同步过滤）
 var dragState = null;      // 拖拽状态 {level:'group'|'sub'|'item', gid, sid, iid}
 
 function currentEventId(){
@@ -588,44 +576,35 @@ function tagTreeAll(){
   return out;
 }
 
-/* ── 左栏：层级树（事件大类 + 内容大类）── */
+/* ── 左栏：层级（事件大类 + 内容大类，只做导航，明细统一在右侧）── */
 function renderEventChips(){
   var box=document.getElementById('evChips');
   if(!box)return;
-  var se=document.getElementById('evSearch');
-  var q=se?(se.value||'').trim().toLowerCase():'';
+  var q=(evSearchQ||'').trim().toLowerCase();
   var html='';
-  var shown=0;
+  var evTotal=(tagData.events||[]).length;
+  var evMatch=0;
 
   /* 事件大类 */
   html+='<div class="ct-sec">事件大类</div>';
   (tagData.event_groups||[]).forEach(function(g){
-    var items=(tagData.events||[]).filter(function(e){
-      if(e.group!==g.id)return false;
-      if(!q)return true;
-      return ((e.name||'')+(e.id||'')+(e.desc||'')).toLowerCase().indexOf(q)>=0;
-    });
-    if(q&&!items.length&&g.name.toLowerCase().indexOf(q)<0)return;
-    var onCount=items.filter(function(e){return e.enabled!==false;}).length;
-    var key='eg:'+g.id;
-    var open=lvOpen(key,false);
-    html+='<div class="ct-lv eg'+(selEvGrp===g.id?' active':'')+'">';
-    html+='<span class="ct-lv-caret" onclick="event.stopPropagation();tagToggleLv(\''+key+'\')">'+(open?'&#x25BE;':'&#x25B8;')+'</span>';
-    html+='<span class="ct-lv-nm" onclick="selectEvGroup(\''+esc(g.id)+'\')">'+esc(g.name)+'</span>';
-    html+='<span class="ct-lv-cnt">'+onCount+'/'+items.length+'</span>';
-    html+='</div>';
-    if(open){
-      items.forEach(function(e){
-        shown++;
-        var lv=e.severity==='critical'?'lv-crit':(e.severity==='warning'?'lv-warn':'');
-        var on=(e.enabled!==false);
-        html+='<div class="ct-ev '+lv+(e.id===currentEv?' active':'')+'" data-key="'+esc(e.id)+'" onclick="selectEvent(\''+e.id+'\')" title="'+esc(e.desc||e.name)+'">'+
-              '<label class="ct-ev-cb" onclick="event.stopPropagation()" title="变更了是否要发送">'+
-              '<input type="checkbox"'+(on?' checked':'')+' onchange="tagSetEventSend(\''+e.id+'\',this.checked)"></label>'+
-              '<span class="dot"></span><span class="ico">'+(e.icon||'')+'</span>'+
-              '<span class="nm">'+esc(e.name)+'</span>'+(on?'':'<span class="off">停用</span>')+'</div>';
+    var all=(tagData.events||[]).filter(function(e){return e.group===g.id;});
+    var hit=all;
+    if(q){
+      hit=all.filter(function(e){
+        return ((e.name||'')+(e.id||'')+(e.desc||'')).toLowerCase().indexOf(q)>=0;
       });
+      if(!hit.length && (g.name||'').toLowerCase().indexOf(q)<0) return;
     }
+    evMatch+=hit.length;
+    var onCount=all.filter(function(e){return e.enabled!==false;}).length;
+    var allOn=all.length>0 && onCount===all.length;
+    html+='<div class="ct-lv eg'+(selEvGrp===g.id?' active':'')+'" onclick="selectEvGroup(\''+esc(g.id)+'\')" title="'+esc(g.name)+'：点击在右侧查看该组事件">';
+    html+='<label class="ct-ev-cb" onclick="event.stopPropagation()" title="整组开关：批量启用/停用该组事件">'+
+          '<input type="checkbox"'+(allOn?' checked':'')+' onchange="tagSetGroupSend(\''+esc(g.id)+'\',this.checked)"></label>';
+    html+='<span class="ct-lv-nm">'+esc(g.name)+'</span>';
+    html+='<span class="ct-lv-cnt">'+(q?(hit.length+'/'+all.length):(onCount+'/'+all.length))+'</span>';
+    html+='</div>';
   });
 
   /* 内容大类 */
@@ -633,53 +612,30 @@ function renderEventChips(){
   tagTreeAll().forEach(function(g){
     var gp=0,ga=0;
     g.subgroups.forEach(function(sg){sg.items.forEach(function(it){ga++;if(selHas(it.id))gp++;})});
-    var key='cg:'+g.id;
-    var open=lvOpen(key,false);
-    html+='<div class="ct-lv cg'+(selCtGrp===g.id?' active':'')+'" data-level="group" data-gid="'+esc(g.id)+'" ondragover="tagNodeDragOver(event,this)" ondrop="tagDropNode(event,this)">';
-    html+='<span class="ct-lv-caret" onclick="event.stopPropagation();tagToggleLv(\''+key+'\')">'+(open?'&#x25BE;':'&#x25B8;')+'</span>';
+    html+='<div class="ct-lv cg'+(selCtGrp===g.id?' active':'')+'" data-level="group" data-gid="'+esc(g.id)+'" onclick="selectContentGroup(\''+esc(g.id)+'\')" ondragover="tagNodeDragOver(event,this)" ondrop="tagDropNode(event,this)" title="'+esc(g.name)+'：点击在右侧查看并勾选内容项">';
     html+='<span class="tg-grab" draggable="true" title="拖动调整大类顺序（决定正文里的先后）" ondragstart="tagDragStart(event,\'group\',\''+esc(g.id)+'\')" ondragend="tagDragEnd(event)">&#x2807;</span>';
-    html+='<span class="ct-lv-nm" onclick="selectContentGroup(\''+esc(g.id)+'\')">'+esc(g.name)+'</span>';
+    html+='<span class="ct-lv-nm">'+esc(g.name)+'</span>';
     if(g.shared)html+='<span class="ct-shared" title="全局共用：所有事件都适用，只配一次">共用</span>';
     html+='<span class="ct-lv-cnt">'+gp+'/'+ga+'</span>';
     html+='</div>';
-    if(open){
-      g.subgroups.forEach(function(sg){
-        var sp=0;
-        sg.items.forEach(function(it){if(selHas(it.id))sp++});
-        var skey=g.id+'/'+sg.id;
-        html+='<div class="ct-sub'+(currentSub===skey?' active':'')+'" data-key="'+esc(skey)+'" onclick="selectContentSub(\''+esc(g.id)+'\',\''+esc(sg.id)+'\')">'+
-              '<span class="ct-lv-nm">'+esc(sg.name)+'</span>'+
-              '<span class="ct-lv-cnt">'+sp+'/'+sg.items.length+'</span></div>';
-      });
-    }
   });
 
   if(!html)html='<div class="rec-empty">没有匹配的内容</div>';
   box.innerHTML=html;
   var cnt=document.getElementById('ctEvCount');
-  if(cnt)cnt.textContent=shown+' 个事件';
+  if(cnt)cnt.textContent=q?(evMatch+'/'+evTotal+' 个事件'):(evTotal+' 个事件');
 }
 
-function filterEventChips(q){ renderEventChips(); }
-
-/* 折叠/展开一个层级节点 */
-function tagToggleLv(key){
-  lvSetOpen(key,!lvOpen(key,false));
+function filterEventChips(q){
+  evSearchQ=q||'';
   renderEventChips();
-}
-
-/* 展开/折叠左栏全部层级 */
-function tagExpandAll(open){
-  (tagData.event_groups||[]).forEach(function(g){ lvSetOpen('eg:'+g.id,open); });
-  tagTreeAll().forEach(function(g){ lvSetOpen('cg:'+g.id,open); });
-  renderEventChips();
+  renderContentPanel();
 }
 
 /* 选中事件大类 → 右侧显示该类下的事件列表 */
 function selectEvGroup(gid){
   selEvGrp=gid;
   rightMode='ev';
-  lvSetOpen('eg:'+gid,true);
   var items=(tagData.events||[]).filter(function(e){return e.group===gid;});
   if(!currentEv||!items.some(function(e){return e.id===currentEv;})){
     currentEv=items.length?items[0].id:'';
@@ -692,17 +648,6 @@ function selectEvGroup(gid){
 function selectContentGroup(gid){
   selCtGrp=gid;
   rightMode='ct';
-  lvSetOpen('cg:'+gid,true);
-  renderEventChips();
-  renderContentPanel();
-}
-
-/* 选中内容子组 */
-function selectContentSub(gid,sid){
-  selCtGrp=gid;
-  currentSub=gid+'/'+sid;
-  rightMode='ct';
-  lvSetOpen('cg:'+gid,true);
   renderEventChips();
   renderContentPanel();
 }
@@ -753,8 +698,14 @@ function renderContentPanel(){
 function renderEventDetail(gid){
   var g=null;
   (tagData.event_groups||[]).forEach(function(x){if(x.id===gid)g=x});
-  var items=(tagData.events||[]).filter(function(e){return e.group===gid;});
-  if(!g||!items.length)return '<div class="rec-empty">请在左侧选择一个大类</div>';
+  var q=(evSearchQ||'').trim().toLowerCase();
+  var items=(tagData.events||[]).filter(function(e){
+    if(e.group!==gid)return false;
+    if(!q)return true;
+    return ((e.name||'')+(e.id||'')+(e.desc||'')).toLowerCase().indexOf(q)>=0;
+  });
+  if(!g)return '<div class="rec-empty">请在左侧选择一个事件大类</div>';
+  if(!items.length)return '<div class="rec-empty">没有匹配的事件</div>';
   var onCount=items.filter(function(e){return e.enabled!==false;}).length;
   var html='<div class="ct-table">';
   html+='<div class="ct-table-head"><span class="ct-th-lv">事件</span><span class="ct-th-ev">说明</span></div>';
