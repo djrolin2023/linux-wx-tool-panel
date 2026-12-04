@@ -535,8 +535,8 @@ var BK_HELP={
   scp:'① 在备份服务器把本机 /root/.ssh/id_ed25519.pub 内容追加到 ~/.ssh/authorized_keys\n② 上方填 root@服务器IP:/备份目录\n③ 点「测试连接」验证免密登录',
   rclone:'本机已安装 rclone。\n① SSH 执行 rclone config → n → 选择 WebDAV / S3 / SFTP / OneDrive 等 → 命名为 remote\n② 上方填 remote:备份目录\n③ 适合自建网盘、MinIO/OSS 等',
   webdav:'① 填写 WebDAV 完整地址（含目录）、账号、密码\n② 点「测试连接」验证可访问\n③ 适用于任何支持 WebDAV 标准的网盘服务',
-  aliyunpan:'① 点击下方状态行完成安装并「网页授权」\n② 授权成功后「浏览远程目录」按钮才出现\n③ 在下拉框选择远程目录（如 /wechat-backup）',
-  bypy:'① 点击下方状态行完成安装并「网页授权」\n② 授权成功后「浏览远程目录」按钮才出现\n③ 在下拉框选择远程目录（如 /wechat-backup）'
+  aliyunpan:'① 点击下方状态行完成安装并「网页授权」\n② 授权后下拉框会自动列出网盘根目录目录，直接选择即可\n③ 需要进入更深层级时再点「浏览远程目录」',
+  bypy:'① 点击下方状态行完成安装并「网页授权」\n② 授权后下拉框会自动列出网盘根目录目录，直接选择即可\n③ 需要进入更深层级时再点「浏览远程目录」'
 };
 var BK_INSTALL_LABEL={aliyunpan:'阿里云盘 CLI',bypy:'百度网盘 CLI(bypy)'};
 function bkSetValue(id,value){
@@ -765,7 +765,10 @@ function bkFillDirSelect(t,dirs,current,basePath){
 function bkAutoFillDirs(t){
   var sel=document.getElementById(BK_PATH_FIELD[t]);if(!sel||sel.tagName!=='SELECT')return;
   var current=sel.value||'';
-  fetch('/api/remote_dir?action=list&path='+encodeURIComponent(bkPathFromInput(t,current))+bkDirQuery(t)+'&t='+Date.now())
+  // 网盘从根目录列起：若沿用已保存的路径当 path，一旦该目录为空，
+  // 下拉框就只剩一个旧值，看起来「不完整且不能选择」。
+  var listPath=(t==='aliyunpan'||t==='bypy')?'/':bkPathFromInput(t,current);
+  fetch('/api/remote_dir?action=list&path='+encodeURIComponent(listPath)+bkDirQuery(t)+'&t='+Date.now())
     .then(function(r){return r.json()}).then(function(d){if(d.success)bkFillDirSelect(t,d.dirs,current,d.path||'/')})
     .catch(function(){});
 }
@@ -774,7 +777,8 @@ function remoteDirBrowse(){
   var t=sel?sel.value:'scp';
   var input=document.getElementById(BK_PATH_FIELD[t]);
   var current=input?input.value.trim():'';
-  var state={path:bkPathFromInput(t,current),dirs:[],query:bkDirQuery(t)};
+  var startPath=(t==='aliyunpan'||t==='bypy')?'/':bkPathFromInput(t,current);
+  var state={path:startPath,dirs:[],query:bkDirQuery(t)};
   var overlay=document.createElement('div');overlay.className='modal-overlay show';overlay.style.zIndex='300';
   var box=document.createElement('div');box.className='modal-box';box.style.cssText='max-width:620px;width:92%;max-height:86vh;overflow:auto';
   box.onclick=function(e){e.stopPropagation()};
