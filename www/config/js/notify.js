@@ -741,7 +741,8 @@ function renderContentDetail(tid){
     tagTreeAll().forEach(function(x){if(x.id===gid)g=x});
     if(!g)return;
     html+='<div class="ct-subtree">';
-    html+='<div class="ct-sec">正文 · '+esc(g.name)+(g.shared?'（全局共用）':'')+'</div>';
+    var secName=t.ct.length===1?'正文内容':('正文内容 · '+g.name);
+    html+='<div class="ct-sec">'+secName+(g.shared?'（全局共用）':'')+'</div>';
     if(g.shared){
       html+='<div class="ct-shared-note">该大类全局共用：所有事件都适用，勾一次即可，不用每个事件单独配。</div>';
     }
