@@ -368,14 +368,14 @@ function renderNetdiskCards(){
       var need={'scp':'BACKUP_REMOTE','rclone':'BACKUP_RCLONE_REMOTE','webdav':'BACKUP_WEBDAV_URL','aliyunpan':'BACKUP_ALIYUNPAN_PATH','bypy':'BACKUP_BAIDU_PATH'}[t];
       var configured=!!(c[need]||'').trim();
       var field='';
-      if(t==='scp')field='<select id="bkScp" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">远程目录（浏览选择）</option></select>';
-      else if(t==='rclone')field='<select id="bkRclone" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">远程目录（浏览选择）</option></select>';
-      else if(t==='webdav')field='<select id="bkWdavUrl" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">WebDAV 目录（浏览选择）</option></select>'+
+      if(t==='scp')field='<select id="bkScp" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">未配置</option></select>';
+      else if(t==='rclone')field='<select id="bkRclone" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">未配置</option></select>';
+      else if(t==='webdav')field='<select id="bkWdavUrl" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">未配置</option></select>'+
         '<div style="display:flex;gap:6px;margin-top:6px"><input type="text" id="bkWdavUser" placeholder="用户名" style="flex:1;font-size:.76rem;padding:6px 8px">'+
         '<input type="password" id="bkWdavPass" placeholder="密码" style="flex:1;font-size:.76rem;padding:6px 8px"></div>';
-      else if(t==='aliyunpan')field='<select id="bkAliyun" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">网盘目录（授权后自动列出）</option></select>'+
+      else if(t==='aliyunpan')field='<select id="bkAliyun" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">未配置</option></select>'+
         '<div id="bkCloudLine_aliyunpan" onclick="bkCloudModal(\'aliyunpan\')" style="font-size:.72rem;color:var(--text-muted);cursor:pointer;margin-top:6px">检查授权状态...</div>';
-      else field='<select id="bkBaidu" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">网盘目录（授权后自动列出）</option></select>'+
+      else field='<select id="bkBaidu" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">未配置</option></select>'+
         '<div id="bkCloudLine_bypy" onclick="bkCloudModal(\'bypy\')" style="font-size:.72rem;color:var(--text-muted);cursor:pointer;margin-top:6px">检查授权状态...</div>';
       html+='<div class="ndCard" data-t="'+t+'" style="border:1px solid var(--border);border-radius:8px;padding:10px 12px">'+
         '<div style="display:flex;justify-content:space-between;align-items:center;font-size:.82rem;font-weight:600">'+

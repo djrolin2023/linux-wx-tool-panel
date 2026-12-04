@@ -894,8 +894,7 @@ function loadBackupConfig(){
     var c=d.config||{};
     var map={bkTransport:c.BACKUP_TRANSPORT||'scp',bkScp:c.BACKUP_REMOTE,bkRclone:c.BACKUP_RCLONE_REMOTE,
       bkWdavUrl:c.BACKUP_WEBDAV_URL,bkWdavUser:c.BACKUP_WEBDAV_USER,bkWdavPass:c.BACKUP_WEBDAV_PASS,
-      bkAliyun:c.BACKUP_ALIYUNPAN_PATH,bkBaidu:c.BACKUP_BAIDU_PATH,
-      bkPassphrase:c.BACKUP_GPG_PASSPHRASE,bkRetention:c.BACKUP_RETENTION_DAYS};
+      bkAliyun:c.BACKUP_ALIYUNPAN_PATH,bkBaidu:c.BACKUP_BAIDU_PATH};
     Object.keys(map).forEach(function(id){bkSetValue(id,map[id]||'')});
     bkSelect(c.BACKUP_TRANSPORT||'scp');
     bkRenderCloudStatus();
@@ -910,9 +909,7 @@ function backupConfigSave(){
     BACKUP_WEBDAV_USER:document.getElementById('bkWdavUser').value.trim(),
     BACKUP_WEBDAV_PASS:document.getElementById('bkWdavPass').value.trim(),
     BACKUP_ALIYUNPAN_PATH:document.getElementById('bkAliyun').value.trim(),
-    BACKUP_BAIDU_PATH:document.getElementById('bkBaidu').value.trim(),
-    BACKUP_GPG_PASSPHRASE:document.getElementById('bkPassphrase').value.trim(),
-    BACKUP_RETENTION_DAYS:document.getElementById('bkRetention').value.trim()
+    BACKUP_BAIDU_PATH:document.getElementById('bkBaidu').value.trim()
   };
   ['scp','rclone','webdav','aliyunpan','bypy'].forEach(function(t){
     var cb=document.querySelector('.ndEnable[data-t="'+t+'"]');
