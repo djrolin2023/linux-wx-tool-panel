@@ -31,7 +31,8 @@ function switchNotifyTab(tab){
   var btn = document.querySelector('.notify-tabs .ntab[onclick*="'+tab+'"]');
   if(btn) btn.classList.add('active');
   document.getElementById('notifyPanel-channels').style.display = tab==='channels' ? '' : 'none';
-  document.getElementById('notifyPanel-templates').style.display = tab==='templates' ? '' : 'none';
+  document.getElementById('notifyPanel-content').style.display = tab==='content' ? '' : 'none';
+  if(tab==='content' && typeof loadNotifyTags==='function') loadNotifyTags();
 }
 
 /* ── 渠道管理 ── */
@@ -437,94 +438,157 @@ function testChannel(cid) {
   });
 }
 
-/* ── 模板管理（群晖风格左右分栏）── */
+/* ── 发送内容（内容项复选框）── */
+/* 左侧选事件，右侧按「内容大类卡片」勾选这条通知要带哪些内容。 */
 
-/* 事件分组定义：分组名 -> [事件ID...] */
-var TPL_GROUPS = [
-  {name:'服务监控', items:['wechat_offline','wechat_restart','openclaw_offline','memotrace_offline','ddns_offline']},
-  {name:'系统资源', items:['cpu_high','memory_high','disk_high']},
-  {name:'小龙虾(OpenClaw)', items:['openclaw_model_changed']},
-  {name:'留痕(MemoTrace)', items:['memotrace_decrypted']},
-  {name:'备份与维护', items:['backup_done']},
-  {name:'安全与网络', items:['ssl_expiring','password_change']}
-];
+var tagData = {groups:[], event_groups:[], events:[], selection:{}, event_cfg:{}, defaults:{}};
 
-function tplKeyName(k){return (tplData[k]&&tplData[k].name)||k;}
+function tagEventById(k){
+  for(var i=0;i<(tagData.events||[]).length;i++){
+    if(tagData.events[i].id===k)return tagData.events[i];
+  }
+  return null;
+}
+function tagItemsFor(ev){
+  var out=[];
+  (tagData.groups||[]).forEach(function(g){
+    var items=g.items.filter(function(it){
+      return !it.events || !it.events.length || it.events.indexOf(ev)>=0;
+    });
+    if(items.length)out.push({group:g.id,name:g.name,icon:g.icon,desc:g.desc,items:items});
+  });
+  return out;
+}
 
 /* 渲染左侧事件树 */
 function renderTplTree(){
   var tree=document.getElementById('tplTreeList');
   if(!tree)return;
   var html='';
-  TPL_GROUPS.forEach(function(g){
-    var items=g.items.filter(function(k){return tplData[k];});
+  (tagData.event_groups||[]).forEach(function(g){
+    var items=(tagData.events||[]).filter(function(e){return e.group===g.id});
     if(!items.length)return;
     html+='<div class="tpl-group" data-group="'+esc(g.name)+'">';
     html+='<div class="tpl-group-title" onclick="this.parentElement.classList.toggle(\'collapsed\')"><span class="arrow">&#9660;</span>'+esc(g.name)+'</div>';
     html+='<div class="tpl-group-items">';
-    items.forEach(function(k){
-      var t=tplData[k];
-      var lvl=(k==='ssl_expiring'||k==='wechat_offline')?'lv-warn':'lv-info';
-      html+='<div class="tpl-tree-item '+lvl+'" data-key="'+k+'" onclick="selectTpl(\''+k+'\', this)">'+
-            '<span class="tpl-dot"></span>'+esc(tplKeyName(k))+'</div>';
+    items.forEach(function(e){
+      var lvl=(e.severity==='critical')?'lv-warn':'lv-info';
+      html+='<div class="tpl-tree-item '+lvl+'" data-key="'+e.id+'" onclick="selectTpl(\''+e.id+'\', this)">'+
+            '<span class="tpl-dot"></span>'+esc(e.name)+
+            (e.enabled?'':'<span class="tpl-off">停用</span>')+'</div>';
     });
     html+='</div></div>';
   });
   tree.innerHTML=html;
 }
 
-/* 选择事件 -> 渲染右侧编辑器 */
+/* 选择事件 -> 渲染右侧：事件设置 + 内容大类卡片（复选框） */
 function selectTpl(k, el){
   document.querySelectorAll('.tpl-tree-item').forEach(function(i){i.classList.remove('active')});
   if(el)el.classList.add('active');
-  var t=tplData[k]||{};
-  var html='<div class="tpl-editor" data-key="'+k+'">'+
-    '<div class="tpl-editor-head"><h4>'+esc(tplKeyName(k))+' <span class="tpl-key">['+k+']</span></h4>'+
-    '<label class="toggle" style="width:36px;height:20px"><input type="checkbox" onchange="tplData[\''+k+'\'].enabled=this.checked"'+(t.enabled?' checked':'')+'><span class="slider"></span></label></div>'+
-    '<div class="row"><div class="form-group"><label>通知标题</label><input type="text" value="'+esc(t.title||'')+'" onchange="tplData[\''+k+'\'].title=this.value"></div>'+
-    '<div class="form-group"><label>频率限制(分钟)</label><input type="number" value="'+(t.throttle_minutes||10)+'" min="1" max="10080" style="width:100px" onchange="tplData[\''+k+'\'].throttle_minutes=parseInt(this.value)"></div></div>'+
-    '<div class="form-group"><label>通知内容</label>'+
-    '<textarea style="min-height:120px" onchange="tplData[\''+k+'\'].content=this.value">'+esc(t.content||'')+'</textarea></div>';
-  if(k==='cpu_high'||k==='memory_high'||k==='disk_high'){
-    html+='<div class="form-group"><label>告警阈值(%)</label><input type="number" value="'+(t.threshold||90)+'" min="1" max="100" style="width:80px" onchange="tplData[\''+k+'\'].threshold=parseInt(this.value)"></div>';
-  }
+  var ev=tagEventById(k);
+  var box=document.getElementById('tplEditorArea');
+  if(!box)return;
+  if(!ev){box.innerHTML='<div class="tpl-empty">未找到该事件</div>';return}
+  var sel=tagData.selection[k]=tagData.selection[k]||[];
+  var html='<div class="tpl-editor" data-key="'+esc(k)+'">';
+  html+='<div class="tpl-editor-head"><h4>'+(ev.icon||'')+' '+esc(ev.name)+' <span class="tpl-key">['+esc(k)+']</span></h4></div>';
+  html+='<div class="tg-evcfg">';
+  html+='<label class="toggle" style="width:36px;height:20px" title="启用此事件通知"><input type="checkbox" onchange="tagSetEventCfg(\''+k+'\',\'enabled\',this.checked)"'+(ev.enabled?' checked':'')+'><span class="slider"></span></label>';
+  html+='<span style="font-size:.78rem">启用此事件</span>';
+  html+='<span style="font-size:.78rem;color:var(--text-muted)">静默(分钟)</span>';
+  html+='<input type="number" min="0" max="10080" value="'+(ev.throttle_minutes||0)+'" onchange="tagSetEventCfg(\''+k+'\',\'throttle_minutes\',parseInt(this.value)||0)" style="width:90px;font-size:.8rem;padding:5px 8px;border:1px solid var(--input-border,#ddd);border-radius:6px;background:var(--input-bg,#fff);color:var(--text,#191919)">';
+  html+='<span style="font-size:.74rem;color:var(--text-muted);flex:1">'+esc(ev.desc||'')+' · 级别：'+esc(ev.severity_label||'信息')+'</span>';
+  html+='</div>';
+  html+='</div>';
+
+  /* 内容大类卡片 */
+  html+='<div class="tg-grid">';
+  tagItemsFor(k).forEach(function(g){
+    html+='<div class="tg-card" data-group="'+esc(g.id)+'">';
+    html+='<div class="tg-card-head"><span class="tg-card-title">'+(g.icon||'')+' '+esc(g.name)+'</span>'+
+          '<span class="tg-card-acts"><a href="javascript:void(0)" onclick="tagGroupAll(\''+k+'\',\''+g.id+'\',true)">全选</a>'+
+          '<a href="javascript:void(0)" onclick="tagGroupAll(\''+k+'\',\''+g.id+'\',false)">清空</a></span></div>';
+    if(g.desc)html+='<div class="tg-card-desc">'+esc(g.desc)+'</div>';
+    html+='<div class="tg-card-items">';
+    g.items.forEach(function(it){
+      var on=sel.indexOf(it.id)>=0;
+      html+='<label class="tg-item"><input type="checkbox" data-ev="'+esc(k)+'" data-tag="'+esc(it.id)+'"'+(on?' checked':'')+' onchange="tagToggle(this)">'+
+            '<span class="tg-item-ic">'+(it.icon||'')+'</span><span class="tg-item-label">'+esc(it.label)+'</span>'+
+            (it.unit?'<span class="tg-item-unit">'+esc(it.unit)+'</span>':'')+'</label>';
+      if(it.desc)html+='<div class="tg-item-desc">'+esc(it.desc)+'</div>';
+    });
+    html+='</div></div>';
+  });
+  html+='</div>';
+
   html+='<div class="tpl-editor-actions">'+
-    '<button type="button" class="btn btn-primary btn-sm" onclick="saveTpl(\''+k+'\', this)">&#x1F4BE; 保存此模板</button>'+
+    '<button type="button" class="btn btn-primary btn-sm" onclick="saveTagSelection()">&#x1F4BE; 保存内容选择</button>'+
+    '<button type="button" class="btn btn-default btn-sm" onclick="tagPreview(\''+k+'\')">&#x1F441; 预览消息</button>'+
     '<button type="button" class="btn btn-default btn-sm" onclick="testNotify(\''+k+'\', this)">&#x1F6A8; 测试此通知</button>'+
-    '<button type="button" class="btn btn-default btn-sm" onclick="resetTpl(\''+k+'\', this)">&#x21BB; 恢复默认</button>'+
-    '</div></div>';
-  document.getElementById('tplEditorArea').innerHTML=html;
+    '<button type="button" class="btn btn-default btn-sm" onclick="tagReset(\''+k+'\')">&#x21BB; 恢复默认勾选</button>'+
+    '</div>';
+  box.innerHTML=html;
 }
 
-/* 恢复单个事件为系统默认 */
-function resetTpl(k, btn){
-  if(!confirm('确定将「'+tplKeyName(k)+'」恢复为系统默认模板？'))return;
-  // 从面板快照 notify 表的 templates 读回（与 /api/templates 一致）
-  getJSON('/api/dashboard_snapshot?module=notify', function(d){
-    var tpls=(d&&d.templates)||{};
-    if(!tpls[k])return;
-    tplData[k]=tpls[k];
-    selectTpl(k, document.querySelector('.tpl-tree-item[data-key="'+k+'"]'));
-    showPopup('已恢复默认，记得点「保存通知设置」','success');
-  }, function(){ showPopup('恢复失败，请重试','error'); });
+/* 勾选/取消一个内容项 */
+function tagToggle(cb){
+  var ev=cb.getAttribute('data-ev'), tag=cb.getAttribute('data-tag');
+  var sel=tagData.selection[ev]=tagData.selection[ev]||[];
+  var i=sel.indexOf(tag);
+  if(cb.checked&&i<0)sel.push(tag);
+  if(!cb.checked&&i>=0)sel.splice(i,1);
 }
 
-/* 仅保存当前这一个模板（写入 TEMPLATE_FILE，无需重启） */
-function saveTpl(k, btn){
-  btn.disabled=true;
-  var old=btn.textContent;
-  btn.textContent='保存中…';
-  fetch('/api/notify_save',{
+/* 某个内容大类卡片内全选 / 清空 */
+function tagGroupAll(ev, group, on){
+  var sel=tagData.selection[ev]=tagData.selection[ev]||[];
+  (tagData.groups||[]).forEach(function(g){
+    if(g.id!==group)return;
+    g.items.forEach(function(it){
+      var i=sel.indexOf(it.id);
+      if(on&&i<0)sel.push(it.id);
+      if(!on&&i>=0)sel.splice(i,1);
+    });
+  });
+  selectTpl(ev, document.querySelector('.tpl-tree-item[data-key="'+ev+'"]'));
+}
+
+/* 事件级设置（启用 / 静默分钟） */
+function tagSetEventCfg(k, field, val){
+  var ev=tagEventById(k); if(ev)ev[field]=val;
+  var cfg=tagData.event_cfg[k]=tagData.event_cfg[k]||{};
+  cfg[field]=val;
+}
+
+/* 恢复该事件的默认勾选 */
+function tagReset(k){
+  var def=(tagData.defaults||{})[k];
+  if(!def){showPopup('该事件没有默认勾选','error');return}
+  tagData.selection[k]=def.slice();
+  selectTpl(k, document.querySelector('.tpl-tree-item[data-key="'+k+'"]'));
+  showPopup('已恢复默认勾选，记得点「保存内容选择」','success');
+}
+
+/* 保存全部事件的内容项选择 + 事件设置 */
+function saveTagSelection(){
+  fetch('/api/notify_tags',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({templates:{[k]:tplData[k]}})
+    body:JSON.stringify({selection:tagData.selection, events:tagData.event_cfg})
   }).then(function(r){return r.json()}).then(function(d){
-    showPopup(d.success?'已保存「'+tplKeyName(k)+'」':('保存失败: '+(d.msg||'未知错误')), d.success?'success':'error');
-  }).catch(function(e){
-    showPopup('保存失败: '+e,'error');
-  }).finally(function(){
-    btn.disabled=false; btn.textContent=old;
-  });
+    showPopup(d.success?'内容项选择已保存':('保存失败: '+(d.msg||'未知错误')), d.success?'success':'error');
+    if(d.success)loadNotifyTags();
+  }).catch(function(e){showPopup('保存失败: '+e.message,'error')});
+}
+
+/* 预览该事件按当前勾选拼出来的消息（不发送） */
+function tagPreview(k){
+  getJSON('/api/notify_preview?event='+encodeURIComponent(k)+'&t='+Date.now(), function(d){
+    if(!d||!d.success){showPopup('预览失败','error');return}
+    if(typeof mtModal==='function')mtModal('消息预览 · '+k, d.title+'\n\n'+d.content, null, {okText:'关闭'});
+    else showPopup(d.title+'\n'+d.content,'info');
+  }, function(){showPopup('预览失败，请重试','error')});
 }
 
 /* 搜索过滤事件树 */
@@ -545,29 +609,21 @@ function loadTemplates(){
   // 模板读取统一从面板快照 notify 表的 templates 字段获取
   getJSON('/api/dashboard_snapshot?module=notify', function(d){
     if(!d||d.error)return;tplData=d.templates||{};
-    renderTplTree();
-    // 默认选中第一个事件
-    var first=document.querySelector('.tpl-tree-item');
-    if(first)selectTpl(first.getAttribute('data-key'), first);
   }, function(e){ console.log('loadTemplates error', e); });
+  // 通知正文由「内容项复选框」决定，事件树与卡片由此渲染
+  loadNotifyTags();
 }
 
-/* 保存前从 DOM 主动收集右侧模板编辑值 */
-function collectTemplates(){
-  var box=document.querySelector('#tplEditorArea .tpl-editor');
-  if(!box)return;
-  var key=box.getAttribute('data-key');
-  if(!tplData[key])tplData[key]={};
-  var titleEl=box.querySelector('input[type=text]');
-  var ta=box.querySelector('textarea');
-  var chk=box.querySelector('input[type=checkbox]');
-  if(titleEl)tplData[key].title=titleEl.value;
-  if(ta)tplData[key].content=ta.value;
-  if(chk)tplData[key].enabled=chk.checked;
-  var thr=box.querySelector('input[type=number]');
-  if(thr)tplData[key].throttle_minutes=parseInt(thr.value)||10;
-  var th=box.querySelector('input[type=number][min="1"][max="100"]');
-  if(th&&(key==='cpu_high'||key==='memory_high'||key==='disk_high'))tplData[key].threshold=parseInt(th.value)||90;
+/* 载入内容项目录（内容大类卡片 + 事件 + 当前勾选） */
+function loadNotifyTags(){
+  getJSON('/api/notify_tags?t='+Date.now(), function(d){
+    if(!d||d.error){console.log('loadNotifyTags error',d);return}
+    tagData=d;
+    renderTplTree();
+    var cur=document.querySelector('.tpl-tree-item.active');
+    var first=cur||document.querySelector('.tpl-tree-item');
+    if(first)selectTpl(first.getAttribute('data-key'), first);
+  }, function(e){ console.log('loadNotifyTags error', e); });
 }
 
 function testNotify(eventId,btn){

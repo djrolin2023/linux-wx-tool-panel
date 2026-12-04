@@ -925,31 +925,60 @@ function loadBackupConfig(){
     bkRenderCloudStatus();
   }).catch(function(e){mtNotice('读取备份配置失败: '+(e&&e.message?e.message:e),'error')});
 }
-function backupConfigSave(){
-  var payload={
-    BACKUP_TRANSPORT:document.getElementById('bkTransport').value,
-    BACKUP_REMOTE:document.getElementById('bkScp').value.trim(),
-    BACKUP_RCLONE_REMOTE:document.getElementById('bkRclone').value.trim(),
-    BACKUP_WEBDAV_URL:document.getElementById('bkWdavUrl').value.trim(),
-    BACKUP_WEBDAV_USER:document.getElementById('bkWdavUser').value.trim(),
-    BACKUP_WEBDAV_PASS:document.getElementById('bkWdavPass').value.trim(),
-    BACKUP_ALIYUNPAN_PATH:document.getElementById('bkAliyun').value.trim(),
-    BACKUP_BAIDU_PATH:document.getElementById('bkBaidu').value.trim()
-  };
-  ['scp','rclone','webdav','aliyunpan','bypy'].forEach(function(t){
-    var cb=document.querySelector('.ndEnable[data-t="'+t+'"]');
-    if(cb)payload['enable_'+t]=cb.checked?'1':'';
+/* 网盘卡片字段映射：传输方式 -> [[后端键, 前端元素 id], ...] */
+var BK_CARD_FIELDS={
+  scp:[['BACKUP_REMOTE','bkScp']],
+  rclone:[['BACKUP_RCLONE_REMOTE','bkRclone']],
+  webdav:[['BACKUP_WEBDAV_URL','bkWdavUrl'],['BACKUP_WEBDAV_USER','bkWdavUser'],['BACKUP_WEBDAV_PASS','bkWdavPass']],
+  aliyunpan:[['BACKUP_ALIYUNPAN_PATH','bkAliyun']],
+  bypy:[['BACKUP_BAIDU_PATH','bkBaidu']]
+};
+/* 每个网盘的必填项（保存前校验 + 「已配置」判定） */
+var BK_CARD_REQUIRED={scp:'BACKUP_REMOTE',rclone:'BACKUP_RCLONE_REMOTE',webdav:'BACKUP_WEBDAV_URL',
+  aliyunpan:'BACKUP_ALIYUNPAN_PATH',bypy:'BACKUP_BAIDU_PATH'};
+var BK_CARD_LABEL={scp:'SSH / SCP',rclone:'rclone',webdav:'WebDAV',aliyunpan:'阿里云盘',bypy:'百度网盘'};
+
+/* 单张网盘卡片独立保存：只提交该网盘的路径/账号与启用开关（不再有全局保存） */
+function bkSaveCard(t){
+  var payload={BACKUP_TRANSPORT:t};
+  (BK_CARD_FIELDS[t]||[]).forEach(function(kv){
+    var el=document.getElementById(kv[1]);
+    payload[kv[0]]=el?el.value.trim():'';
   });
+  var sw=document.querySelector('.ndEnable[data-t="'+t+'"]');
+  if(sw)payload['enable_'+t]=sw.checked?'1':'';
+  var req=BK_CARD_REQUIRED[t];
+  if(req&&!payload[req]){
+    mtNotice('请先填写「'+(BK_CARD_LABEL[t]||t)+'」的路径/地址再保存','error');
+    return Promise.resolve({success:false,msg:'缺少必填项'});
+  }
   return fetch('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
     .then(function(r){return r.json()}).then(function(d){
       mtNotice(d.msg||'保存完成', d.success?'success':'error');
-      loadBackupConfig();
+      if(d.success){
+        var st=document.getElementById('ndStatus_'+t);
+        if(st)st.innerHTML='✓ 已配置';
+        if(typeof updateNetdiskHint==='function')updateNetdiskHint();
+      }
       return d;
     }).catch(function(e){
       var msg='保存失败: '+(e&&e.message?e.message:e);
       mtNotice(msg,'error');
       return {success:false,msg:msg};
     });
+}
+
+/* 网盘启用开关（拨动开关）：切换后立即落盘，仅提交该网盘的启用状态 */
+function ndEnableToggle(cb){
+  var t=cb.dataset.t;
+  var payload={};payload['enable_'+t]=cb.checked?'1':'';
+  fetch('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+    .then(function(r){return r.json()}).then(function(d){
+      if(!d||!d.success){cb.checked=!cb.checked;mtNotice((d&&d.msg)||'启用状态保存失败','error');return}
+      mtNotice((cb.checked?'已启用 ':'已停用 ')+(BK_CARD_LABEL[t]||t),'success');
+      if(typeof updateNetdiskHint==='function')updateNetdiskHint();
+    })
+    .catch(function(){cb.checked=!cb.checked;mtNotice('网络错误，启用状态未保存','error')});
 }
 function backupConfigTest(){
   var sel=document.getElementById('bkTransport'),t=sel?sel.value:'scp';

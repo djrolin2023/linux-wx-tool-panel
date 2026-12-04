@@ -1,0 +1,987 @@
+# -*- coding: utf-8 -*-
+"""通知内容项目录（标签库）
+
+把全系统「能取到的数据」整理成可勾选的通知内容项，通知正文由勾选结果拼装，
+不再依赖手写模板正文：
+
+- TAG_GROUPS：一个分组 = 通知页上的一张卡片（一个大类），如「系统资源」
+- TAG_ITEMS：分组下的条目 = 卡片里的一个复选框（一个可发送的内容项）
+- EVENT_CATALOG：可触发的通知事件（左侧事件树）
+
+取值优先级：事件上下文（send_event 传入的 kwargs）> 面板快照实时读数。
+实时读数走 monitor.get_dashboard_snapshot()（内存/DB 缓存，最多旧 60 秒），
+不在通知发送路径上做 du/公网 IP 探测等重操作。
+"""
+import json
+import os
+import socket
+import time
+from datetime import datetime
+
+from .config import NOTIFY_TAGS_FILE, load_env
+
+# ─────────────────────────────────────────────────────────────
+# 一、内容大类（= 页面卡片）
+# ─────────────────────────────────────────────────────────────
+TAG_GROUPS = [
+    {
+        'id': 'common', 'name': '通用信息', 'icon': 'ℹ️',
+        'desc': '每条通知都适用的基本信息',
+        'items': [
+            {'id': 'title', 'label': '标题名', 'icon': '🏷️',
+             'desc': '通知标题，如「配置已保存」「微信掉线」', 'sample': '配置已保存'},
+            {'id': 'event', 'label': '事项', 'icon': '📌',
+             'desc': '发生了什么事的文字说明', 'sample': '面板配置已保存'},
+            {'id': 'machine', 'label': '机器名', 'icon': '🖥️',
+             'desc': '本机主机名', 'sample': 'wechat-server'},
+            {'id': 'time', 'label': '时间', 'icon': '🕐',
+             'desc': '通知发出时间', 'sample': '2026-12-05 15:04:05'},
+            {'id': 'severity', 'label': '严重级别', 'icon': '🚦',
+             'desc': '信息 / 警告 / 严重', 'sample': '信息'},
+        ],
+    },
+    {
+        'id': 'resource', 'name': '系统资源', 'icon': '📈',
+        'desc': 'CPU / 内存 / 磁盘 / 负载等实时读数',
+        'items': [
+            {'id': 'cpu_percent', 'label': 'CPU 使用率', 'icon': '🔥', 'unit': '%',
+             'desc': '当前 CPU 使用率', 'sample': '12.7'},
+            {'id': 'memory_percent', 'label': '内存使用率', 'icon': '💧', 'unit': '%',
+             'desc': '当前内存使用率', 'sample': '43.1'},
+            {'id': 'memory_total', 'label': '内存总量', 'icon': '🧠',
+             'desc': '物理内存总量', 'sample': '3050MB'},
+            {'id': 'memory_used', 'label': '内存已用', 'icon': '🧠',
+             'desc': '已使用内存', 'sample': '1800MB'},
+            {'id': 'disk_percent', 'label': '磁盘使用率', 'icon': '💾', 'unit': '%',
+             'desc': '根分区使用率', 'sample': '63'},
+            {'id': 'disk_total', 'label': '磁盘总量', 'icon': '💾',
+             'desc': '根分区总容量', 'sample': '40G'},
+            {'id': 'disk_used', 'label': '磁盘已用', 'icon': '💾',
+             'desc': '根分区已用容量', 'sample': '25G'},
+            {'id': 'disk_available', 'label': '磁盘剩余', 'icon': '💾',
+             'desc': '根分区可用容量', 'sample': '15G'},
+            {'id': 'load', 'label': '系统负载', 'icon': '⚖️',
+             'desc': '1/5/15 分钟平均负载', 'sample': '0.52 0.48 0.41'},
+            {'id': 'uptime', 'label': '运行时长', 'icon': '⏱️',
+             'desc': '本机已运行时长', 'sample': '3 天 2 小时'},
+            {'id': 'process_count', 'label': '进程数', 'icon': '🧩',
+             'desc': '当前进程总数', 'sample': '187'},
+        ],
+    },
+    {
+        'id': 'wechat', 'name': '微信状态', 'icon': '💬',
+        'desc': '微信进程与版本信息',
+        'items': [
+            {'id': 'wechat_status', 'label': '微信运行状态', 'icon': '📴',
+             'desc': '微信进程是否在运行', 'sample': '运行中'},
+            {'id': 'wechat_pid', 'label': '微信进程 PID', 'icon': '🔢',
+             'desc': '微信主进程号', 'sample': '1234'},
+            {'id': 'wechat_version', 'label': '微信版本', 'icon': '🏷️',
+             'desc': '已安装的微信版本号', 'sample': '4.0.6.17'},
+        ],
+    },
+    {
+        'id': 'network', 'name': '网络与域名', 'icon': '🌐',
+        'desc': '域名、IP、反代与 DDNS',
+        'items': [
+            {'id': 'main_domain', 'label': '主域名', 'icon': '🔗',
+             'desc': '面板配置的主域名', 'sample': 'wx.wl.gd.cn'},
+            {'id': 'lan_ip', 'label': '内网 IP', 'icon': '🏠',
+             'desc': '本机局域网地址', 'sample': '192.168.1.10'},
+            {'id': 'public_ip', 'label': '外网 IP', 'icon': '🌍',
+             'desc': '本机公网 IPv4', 'sample': '1.2.3.4'},
+            {'id': 'ipv6', 'label': 'IPv6 地址', 'icon': '6️⃣',
+             'desc': '本机公网 IPv6', 'sample': '240e:xxxx::1'},
+            {'id': 'gateway', 'label': '默认网关', 'icon': '🚪',
+             'desc': '局域网默认网关', 'sample': '192.168.1.1'},
+            {'id': 'proxy_rules', 'label': '反代规则数', 'icon': '🔀',
+             'desc': '当前生效的反向代理规则条数', 'sample': '10'},
+            {'id': 'ports', 'label': '端口映射', 'icon': '🔌',
+             'desc': '对外暴露的端口与对应服务', 'sample': '80→面板, 8060→noVNC'},
+            {'id': 'ddns_status', 'label': 'DDNS 状态', 'icon': '📡',
+             'desc': 'DDNS-GO 服务运行状态', 'sample': '运行中'},
+            {'id': 'ddns_domains', 'label': 'DDNS 域名', 'icon': '🏷️',
+             'desc': '交给 DDNS 解析的域名清单', 'sample': 'wx.wl.gd.cn'},
+        ],
+    },
+    {
+        'id': 'security', 'name': '安全与证书', 'icon': '🔒',
+        'desc': 'SSL 证书、面板密码与渠道情况',
+        'items': [
+            {'id': 'ssl_domain', 'label': '证书域名', 'icon': '🔐',
+             'desc': '当前生效证书绑定的域名', 'sample': 'wx.wl.gd.cn'},
+            {'id': 'ssl_issuer', 'label': '证书签发者', 'icon': '📜',
+             'desc': '证书签发机构', 'sample': "Let's Encrypt"},
+            {'id': 'ssl_expire_date', 'label': '证书到期日', 'icon': '📅',
+             'desc': '证书过期日期', 'sample': '2026-12-25'},
+            {'id': 'ssl_days_left', 'label': '证书剩余天数', 'icon': '⏳', 'unit': '天',
+             'desc': '距离证书过期还有多少天', 'sample': '20'},
+            {'id': 'panel_password', 'label': '面板密码状态', 'icon': '🔑',
+             'desc': '面板登录密码是否已自定义', 'sample': '已自定义'},
+            {'id': 'pwd_type', 'label': '密码类型', 'icon': '🖥️',
+             'desc': '本次变更的是 VNC 还是 RDP 密码',
+             'events': ['password_change', 'rdp_vnc_password_change'], 'sample': 'VNC 直连'},
+            {'id': 'channel_count', 'label': '通知渠道数', 'icon': '📡',
+             'desc': '当前已启用的通知渠道数量', 'sample': '3'},
+        ],
+    },
+    {
+        'id': 'backup', 'name': '备份与网盘', 'icon': '📦',
+        'desc': '备份文件与网盘上传情况',
+        'items': [
+            {'id': 'backup_type', 'label': '备份类型', 'icon': '🗂️',
+             'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
+             'desc': '本次备份的类型', 'sample': '系统配置备份'},
+            {'id': 'backup_file', 'label': '备份文件名', 'icon': '📄',
+             'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
+             'desc': '生成的备份文件名字', 'sample': 'wechat_backup_20261205_150405.bin'},
+            {'id': 'backup_size', 'label': '备份大小', 'icon': '📏',
+             'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
+             'desc': '备份文件体积', 'sample': '12.3 KB'},
+            {'id': 'upload_summary', 'label': '网盘上传结果', 'icon': '☁️',
+             'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
+             'desc': '各网盘上传成功数，如 2/3 成功', 'sample': '2/3 成功'},
+            {'id': 'upload_details', 'label': '网盘渠道明细', 'icon': '🧾',
+             'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
+             'desc': '每个网盘逐条的成功/失败详情', 'sample': '• 阿里云盘: 成功'},
+            {'id': 'backup_error', 'label': '备份错误', 'icon': '❗',
+             'events': ['backup_failed'],
+             'desc': '失败原因原文', 'sample': '磁盘空间不足'},
+            {'id': 'netdisk_list', 'label': '已启用网盘', 'icon': '☁️',
+             'desc': '当前启用并已配置好的网盘清单', 'sample': '阿里云盘'},
+            {'id': 'backup_count', 'label': '本机备份数量', 'icon': '🗃️',
+             'desc': '本机留存的备份文件个数', 'sample': '12'},
+            {'id': 'backup_last', 'label': '最近备份时间', 'icon': '🕘',
+             'desc': '最近一次备份发生的时间', 'sample': '2026-12-05 03:30:00'},
+        ],
+    },
+    {
+        'id': 'openclaw', 'name': 'OpenClaw AI', 'icon': '🦞',
+        'desc': '小龙虾网关与模型状态',
+        'items': [
+            {'id': 'openclaw_status', 'label': '网关状态', 'icon': '🟢',
+             'desc': 'OpenClaw 网关是否运行', 'sample': '运行中'},
+            {'id': 'openclaw_model', 'label': '当前模型', 'icon': '🤖',
+             'desc': '默认使用的模型标识', 'sample': 'deepseek/deepseek-chat'},
+            {'id': 'openclaw_bound', 'label': '微信绑定', 'icon': '🔗',
+             'desc': '是否已绑定微信通道', 'sample': '已绑定'},
+            {'id': 'openclaw_port', 'label': '网关端口', 'icon': '🔌',
+             'desc': 'OpenClaw 网关监听端口', 'sample': '18789'},
+            {'id': 'old_model', 'label': '原模型', 'icon': '⬅️',
+             'events': ['openclaw_model_changed'],
+             'desc': '更换前的模型标识', 'sample': '旧模型'},
+            {'id': 'new_model', 'label': '新模型', 'icon': '➡️',
+             'events': ['openclaw_model_changed'],
+             'desc': '更换后的模型标识', 'sample': '新模型'},
+        ],
+    },
+    {
+        'id': 'memotrace', 'name': '留痕 MemoTrace', 'icon': '🔍',
+        'desc': '留痕服务与解密统计',
+        'items': [
+            {'id': 'memotrace_status', 'label': '留痕服务状态', 'icon': '🟢',
+             'desc': '留痕服务是否运行', 'sample': '运行中'},
+            {'id': 'memotrace_msg_count', 'label': '消息总数', 'icon': '💬',
+             'desc': '已入库的聊天消息条数', 'sample': '12800'},
+            {'id': 'memotrace_contact_count', 'label': '联系人数', 'icon': '👥',
+             'desc': '已入库的联系人个数', 'sample': '86'},
+            {'id': 'memotrace_decrypted', 'label': '解密状态', 'icon': '🔓',
+             'desc': '解密库是否可用', 'sample': '可用'},
+            {'id': 'contact_name', 'label': '解密对象', 'icon': '👤',
+             'events': ['memotrace_decrypted'],
+             'desc': '本次解密针对的会话对象', 'sample': '文件传输助手'},
+            {'id': 'msg_count', 'label': '解密消息数', 'icon': '🔢',
+             'events': ['memotrace_decrypted'],
+             'desc': '本次解密处理的消息条数', 'sample': '1280'},
+            {'id': 'media_count', 'label': '解密媒体数', 'icon': '🖼️',
+             'events': ['memotrace_decrypted'],
+             'desc': '本次解密导出的媒体文件个数', 'sample': '42'},
+        ],
+    },
+    {
+        'id': 'change', 'name': '配置变更明细', 'icon': '✏️',
+        'desc': '改了哪些设置（配置保存类通知用）',
+        'items': [
+            {'id': 'change_panel_password', 'label': '面板密码', 'icon': '🔑',
+             'events': ['config_saved'],
+             'desc': '面板登录密码是否被修改', 'sample': '已修改'},
+            {'id': 'change_vnc_password', 'label': 'VNC 密码', 'icon': '🖥️',
+             'events': ['config_saved'],
+             'desc': 'VNC 直连密码是否被修改', 'sample': '已修改'},
+            {'id': 'change_rdp_password', 'label': 'RDP 密码', 'icon': '🔐',
+             'events': ['config_saved'],
+             'desc': 'RDP 登录密码是否被修改', 'sample': '已修改'},
+            {'id': 'change_rdp_user', 'label': 'RDP 用户', 'icon': '👤',
+             'events': ['config_saved'],
+             'desc': 'RDP 登录用户名是否被修改', 'sample': '已修改'},
+            {'id': 'change_domain', 'label': '域名与反代', 'icon': '🌐',
+             'events': ['config_saved'],
+             'desc': '域名 / 反向代理规则是否被修改', 'sample': '反代规则已更新'},
+            {'id': 'change_env', 'label': '基础设置', 'icon': '⚙️',
+             'events': ['config_saved'],
+             'desc': '端口、开关、阈值等基础配置的改动明细', 'sample': 'VNC_PORT: 5901→5902'},
+            {'id': 'change_notify', 'label': '通知配置', 'icon': '🔔',
+             'events': ['config_saved'],
+             'desc': '通知渠道 / 内容项选择是否被修改', 'sample': '通知配置已更新'},
+            {'id': 'change_netdisk', 'label': '网盘配置', 'icon': '☁️',
+             'events': ['config_saved'],
+             'desc': '网盘路径、账号或启用状态是否被修改', 'sample': '网盘配置已更新'},
+        ],
+    },
+]
+
+# ─────────────────────────────────────────────────────────────
+# 二、事件目录（左侧事件树）
+# ─────────────────────────────────────────────────────────────
+EVENT_GROUPS = [
+    {'id': 'services', 'name': '服务监控'},
+    {'id': 'resource', 'name': '系统资源'},
+    {'id': 'security', 'name': '安全与网络'},
+    {'id': 'change', 'name': '配置变更'},
+    {'id': 'backup', 'name': '备份与网盘'},
+    {'id': 'ai', 'name': 'OpenClaw AI'},
+    {'id': 'memotrace', 'name': '留痕 MemoTrace'},
+]
+
+EVENT_CATALOG = [
+    {'id': 'wechat_offline', 'name': '微信掉线', 'group': 'services',
+     'icon': '📴', 'severity': 'critical', 'desc': '心跳判定微信进程已不在'},
+    {'id': 'wechat_online', 'name': '微信恢复', 'group': 'services',
+     'icon': '📲', 'severity': 'info', 'desc': '微信进程重新起来'},
+    {'id': 'wechat_restart', 'name': '微信重启', 'group': 'services',
+     'icon': '🔄', 'severity': 'info', 'desc': '心跳自动重启微信'},
+    {'id': 'openclaw_offline', 'name': '小龙虾掉线', 'group': 'services',
+     'icon': '🦞', 'severity': 'critical', 'desc': 'OpenClaw 网关不可用'},
+    {'id': 'openclaw_online', 'name': '小龙虾恢复', 'group': 'services',
+     'icon': '🦞', 'severity': 'info', 'desc': 'OpenClaw 网关恢复'},
+    {'id': 'memotrace_offline', 'name': '留痕掉线', 'group': 'services',
+     'icon': '🔍', 'severity': 'critical', 'desc': '留痕服务不可用'},
+    {'id': 'memotrace_online', 'name': '留痕恢复', 'group': 'services',
+     'icon': '🔍', 'severity': 'info', 'desc': '留痕服务恢复'},
+    {'id': 'ddns_offline', 'name': 'DDNS 异常', 'group': 'services',
+     'icon': '📡', 'severity': 'critical', 'desc': 'DDNS-GO 服务异常'},
+    {'id': 'ddns_online', 'name': 'DDNS 恢复', 'group': 'services',
+     'icon': '📡', 'severity': 'info', 'desc': 'DDNS-GO 服务恢复'},
+    {'id': 'cpu_high', 'name': 'CPU 使用率过高', 'group': 'resource',
+     'icon': '🔥', 'severity': 'warning', 'desc': 'CPU 超过设定阈值'},
+    {'id': 'memory_high', 'name': '内存使用率过高', 'group': 'resource',
+     'icon': '💧', 'severity': 'warning', 'desc': '内存超过设定阈值'},
+    {'id': 'disk_high', 'name': '磁盘使用率过高', 'group': 'resource',
+     'icon': '💾', 'severity': 'critical', 'desc': '磁盘超过设定阈值'},
+    {'id': 'ssl_expiring', 'name': 'SSL 证书即将过期', 'group': 'security',
+     'icon': '🔒', 'severity': 'warning', 'desc': '证书剩余天数不足'},
+    {'id': 'password_change', 'name': '面板密码修改', 'group': 'security',
+     'icon': '🔑', 'severity': 'info', 'desc': '面板登录密码被修改'},
+    {'id': 'rdp_vnc_password_change', 'name': 'VNC/RDP 密码修改', 'group': 'security',
+     'icon': '🖥️', 'severity': 'info', 'desc': '远程桌面密码被修改'},
+    {'id': 'config_saved', 'name': '配置已保存', 'group': 'change',
+     'icon': '💾', 'severity': 'info', 'desc': '面板配置发生变更并已落盘'},
+    {'id': 'backup_done', 'name': '备份完成', 'group': 'backup',
+     'icon': '📦', 'severity': 'info', 'desc': '本地备份已生成'},
+    {'id': 'backup_uploaded', 'name': '网盘上传完成', 'group': 'backup',
+     'icon': '☁️', 'severity': 'info', 'desc': '备份已上传到网盘'},
+    {'id': 'backup_failed', 'name': '备份失败', 'group': 'backup',
+     'icon': '❌', 'severity': 'critical', 'desc': '备份过程出错'},
+    {'id': 'openclaw_model_changed', 'name': 'AI 模型更换', 'group': 'ai',
+     'icon': '🤖', 'severity': 'info', 'desc': 'OpenClaw 默认模型被更换'},
+    {'id': 'memotrace_decrypted', 'name': '留痕解密完成', 'group': 'memotrace',
+     'icon': '🔓', 'severity': 'info', 'desc': '聊天记录解密导出完成'},
+]
+
+SEVERITY_LABEL = {'info': '信息', 'warning': '警告', 'critical': '严重'}
+
+ITEM_MAP = {}
+for _g in TAG_GROUPS:
+    for _it in _g['items']:
+        ITEM_MAP[_it['id']] = dict(_it, group=_g['id'], group_name=_g['name'])
+EVENT_MAP = {e['id']: e for e in EVENT_CATALOG}
+EVENT_GROUP_MAP = {g['id']: g for g in EVENT_GROUPS}
+
+
+def applicable(item, event_id):
+    """该内容项对指定事件是否适用（events 为空表示所有事件可用）。"""
+    evs = item.get('events')
+    if not evs:
+        return True
+    return event_id in evs
+
+
+def items_for_event(event_id):
+    """某事件可用的内容项列表（按大类顺序）。"""
+    out = []
+    for g in TAG_GROUPS:
+        picked = [i for i in g['items'] if applicable(i, event_id)]
+        if picked:
+            out.append({'group': g['id'], 'name': g['name'], 'icon': g['icon'],
+                        'desc': g.get('desc', ''), 'items': picked})
+    return out
+
+
+# ─────────────────────────────────────────────────────────────
+# 三、实时取值（面板快照 + 轻量读数）
+# ─────────────────────────────────────────────────────────────
+_snap_cache = {'data': None, 'ts': 0}
+
+
+def _snapshot():
+    """面板快照（内存/落库/落盘，最多旧 60 秒）。
+
+    只读已有快照，绝不在通知发送路径触发现场重采集（build_dashboard_snapshot
+    内含 du -sb 重 I/O 与公网 IP 探测，会把通知拖住）。
+    """
+    now = time.time()
+    if _snap_cache['data'] is not None and now - _snap_cache['ts'] < 30:
+        return _snap_cache['data']
+    data = None
+    try:
+        from . import monitor
+        data = monitor.get_cached_snapshot()
+    except Exception:
+        data = None
+    if not isinstance(data, dict):
+        data = {}
+    _snap_cache['data'] = data
+    _snap_cache['ts'] = now
+    return data
+
+
+def _mod(name):
+    v = _snapshot().get(name)
+    return v if isinstance(v, dict) else {}
+
+
+def _sys(key, default=''):
+    return _mod('system').get(key, default)
+
+
+def _svc(key, default=''):
+    return _mod('services').get(key, default)
+
+
+def _ctx_val(ctx, key, default=''):
+    v = ctx.get(key)
+    return default if v is None else v
+
+
+def _v_machine(ctx, ev):
+    return _ctx_val(ctx, 'machine') or socket.gethostname()
+
+
+def _v_time(ctx, ev):
+    return _ctx_val(ctx, 'time') or datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _v_severity(ctx, ev):
+    return SEVERITY_LABEL.get(ev.get('severity', 'info'), '信息')
+
+
+def _v_cpu(ctx, ev):
+    v = _ctx_val(ctx, 'cpu_percent', '')
+    return v if v != '' else _sys('cpu', '')
+
+
+def _v_mem_pct(ctx, ev):
+    v = _ctx_val(ctx, 'memory_percent', '')
+    return v if v != '' else _sys('mem', '')
+
+
+def _v_mem_total(ctx, ev):
+    v = _ctx_val(ctx, 'memory_total', '')
+    return v if v != '' else _sys('mem_total', '')
+
+
+def _v_mem_used(ctx, ev):
+    v = _ctx_val(ctx, 'memory_used', '')
+    return v if v != '' else _sys('mem_used', '')
+
+
+def _v_disk_pct(ctx, ev):
+    v = _ctx_val(ctx, 'disk_percent', '')
+    return v if v != '' else _sys('disk', '')
+
+
+def _v_disk_total(ctx, ev):
+    v = _ctx_val(ctx, 'disk_total', '')
+    return v if v != '' else _sys('disk_total', '')
+
+
+def _v_disk_used(ctx, ev):
+    v = _ctx_val(ctx, 'disk_used', '')
+    return v if v != '' else _sys('disk_used', '')
+
+
+def _v_disk_avail(ctx, ev):
+    v = _ctx_val(ctx, 'disk_available', '')
+    return v if v != '' else _sys('disk_avail', '')
+
+
+def _v_load(ctx, ev):
+    v = _ctx_val(ctx, 'load', '')
+    return v if v != '' else _sys('load', '')
+
+
+def _v_uptime(ctx, ev):
+    v = _ctx_val(ctx, 'uptime', '')
+    if v != '':
+        return v
+    raw = _sys('uptime', '')
+    if not raw:
+        return ''
+    return raw.split(' up ')[-1].split(',')[0].strip() if ' up ' in raw else raw
+
+
+def _v_proc_count(ctx, ev):
+    v = _ctx_val(ctx, 'process_count', '')
+    return v if v != '' else _sys('process_count', '')
+
+
+def _v_wechat_status(ctx, ev):
+    v = _ctx_val(ctx, 'wechat_status', '')
+    if v != '':
+        return v
+    proc = _svc('wechat_proc') or {}
+    if proc.get('running'):
+        return '运行中'
+    return '未运行'
+
+
+def _v_wechat_pid(ctx, ev):
+    v = _ctx_val(ctx, 'wechat_pid', '')
+    if v != '':
+        return v
+    proc = _svc('wechat_proc') or {}
+    detail = str(proc.get('detail') or '')
+    if 'PID:' in detail:
+        return detail.split('PID:')[1].split(',')[0].strip()
+    return proc.get('pid', '')
+
+
+def _v_wechat_version(ctx, ev):
+    v = _ctx_val(ctx, 'wechat_version', '')
+    if v != '':
+        return v
+    return load_env().get('WECHAT_VERSION', '')
+
+
+def _v_main_domain(ctx, ev):
+    v = _ctx_val(ctx, 'main_domain', '')
+    if v != '':
+        return v
+    return load_env().get('DOMAIN_NAME', '')
+
+
+def _v_lan_ip(ctx, ev):
+    v = _ctx_val(ctx, 'lan_ip', '')
+    if v != '':
+        return v
+    return _mod('network').get('lan', '') or _mod('network').get('local_ip', '')
+
+
+def _v_public_ip(ctx, ev):
+    v = _ctx_val(ctx, 'public_ip', '')
+    if v != '':
+        return v
+    return _mod('network').get('public', '')
+
+
+def _v_ipv6(ctx, ev):
+    v = _ctx_val(ctx, 'ipv6', '')
+    if v != '':
+        return v
+    return _mod('network').get('ipv6', '')
+
+
+def _v_gateway(ctx, ev):
+    v = _ctx_val(ctx, 'gateway', '')
+    if v != '':
+        return v
+    return _mod('network').get('gateway', '')
+
+
+def _v_proxy_rules(ctx, ev):
+    v = _ctx_val(ctx, 'proxy_rules', '')
+    if v != '':
+        return v
+    servers = _mod('proxy').get('servers') or []
+    return len(servers)
+
+
+def _v_ports(ctx, ev):
+    v = _ctx_val(ctx, 'ports', '')
+    if v != '':
+        return v
+    ports = _mod('network').get('ports') or []
+    return '、'.join('%s→%s' % (p.get('port'), p.get('name') or '')
+                     for p in ports[:6]) if ports else ''
+
+
+def _v_ddns_status(ctx, ev):
+    v = _ctx_val(ctx, 'ddns_status', '')
+    if v != '':
+        return v
+    d = _svc('ddns') or {}
+    return '运行中' if d.get('running') else '未运行'
+
+
+def _v_ddns_domains(ctx, ev):
+    v = _ctx_val(ctx, 'ddns_domains', '')
+    if v != '':
+        return v
+    data = _mod('ddnsgo').get('data') or {}
+    doms = list(data.get('ipv4_domains') or []) + list(data.get('ipv6_domains') or [])
+    return '、'.join(doms)
+
+
+def _v_ssl_domain(ctx, ev):
+    v = _ctx_val(ctx, 'ssl_domain', '')
+    if v != '':
+        return v
+    return _mod('ssl').get('domain', '')
+
+
+def _v_ssl_issuer(ctx, ev):
+    v = _ctx_val(ctx, 'ssl_issuer', '')
+    if v != '':
+        return v
+    return _mod('ssl').get('issuer', '')
+
+
+def _v_ssl_expire(ctx, ev):
+    v = _ctx_val(ctx, 'ssl_expire_date', '')
+    if v != '':
+        return v
+    return _mod('ssl').get('expire_date', '')
+
+
+def _v_ssl_days(ctx, ev):
+    v = _ctx_val(ctx, 'ssl_days_left', '')
+    if v != '':
+        return v
+    d = _mod('ssl').get('days_left')
+    return '' if d is None else d
+
+
+def _v_panel_password(ctx, ev):
+    v = _ctx_val(ctx, 'panel_password', '')
+    if v != '':
+        return v
+    ov = _mod('config_overview') or {}
+    return '已自定义' if ov.get('panel_password_set') else '默认密码'
+
+
+def _v_pwd_type(ctx, ev):
+    return _ctx_val(ctx, 'pwd_type', '')
+
+
+def _v_channel_count(ctx, ev):
+    v = _ctx_val(ctx, 'channel_count', '')
+    if v != '':
+        return v
+    return len(_mod('notify').get('channels') or [])
+
+
+def _v_backup_type(ctx, ev):
+    return _ctx_val(ctx, 'backup_type', '')
+
+
+def _v_backup_file(ctx, ev):
+    return _ctx_val(ctx, 'backup_file', '')
+
+
+def _v_backup_size(ctx, ev):
+    return _ctx_val(ctx, 'backup_size', '')
+
+
+def _v_upload_summary(ctx, ev):
+    return _ctx_val(ctx, 'upload_summary', '')
+
+
+def _v_upload_details(ctx, ev):
+    return _ctx_val(ctx, 'upload_details', '')
+
+
+def _v_backup_error(ctx, ev):
+    return _ctx_val(ctx, 'error', '')
+
+
+def _v_netdisk_list(ctx, ev):
+    v = _ctx_val(ctx, 'netdisk_list', '')
+    if v != '':
+        return v
+    try:
+        from . import netdisk
+        names = [netdisk.NAMES.get(t, t) for t in netdisk.enabled()]
+        return '、'.join(names)
+    except Exception:
+        return ''
+
+
+def _v_backup_count(ctx, ev):
+    v = _ctx_val(ctx, 'backup_count', '')
+    if v != '':
+        return v
+    b = _mod('backup') or {}
+    return len(b.get('list') or []) + len(b.get('chat_list') or [])
+
+
+def _v_backup_last(ctx, ev):
+    v = _ctx_val(ctx, 'backup_last', '')
+    if v != '':
+        return v
+    b = _mod('backup') or {}
+    items = list(b.get('list') or []) + list(b.get('chat_list') or [])
+    times = [x.get('time') for x in items if x.get('time')]
+    return max(times) if times else ''
+
+
+def _v_openclaw_status(ctx, ev):
+    v = _ctx_val(ctx, 'openclaw_status', '')
+    if v != '':
+        return v
+    oc = _mod('openclaw') or {}
+    return '运行中' if oc.get('gateway_running') else '未运行'
+
+
+def _v_openclaw_model(ctx, ev):
+    v = _ctx_val(ctx, 'openclaw_model', '')
+    if v != '':
+        return v
+    return _mod('openclaw').get('default_model', '')
+
+
+def _v_openclaw_bound(ctx, ev):
+    v = _ctx_val(ctx, 'openclaw_bound', '')
+    if v != '':
+        return v
+    oc = _mod('openclaw') or {}
+    return '已绑定' if oc.get('wechat_bound') else '未绑定'
+
+
+def _v_openclaw_port(ctx, ev):
+    v = _ctx_val(ctx, 'openclaw_port', '')
+    if v != '':
+        return v
+    oc = _mod('openclaw') or {}
+    port = oc.get('port') or load_env().get('OPENCLAW_PORT', '')
+    return port
+
+
+def _v_old_model(ctx, ev):
+    return _ctx_val(ctx, 'old_model', '')
+
+
+def _v_new_model(ctx, ev):
+    return _ctx_val(ctx, 'new_model', '')
+
+
+def _v_mt_status(ctx, ev):
+    v = _ctx_val(ctx, 'memotrace_status', '')
+    if v != '':
+        return v
+    mt = _svc('memotrace') or {}
+    return '运行中' if mt.get('running') else '未运行'
+
+
+def _v_mt_msg(ctx, ev):
+    v = _ctx_val(ctx, 'memotrace_msg_count', '')
+    if v != '':
+        return v
+    mt = _svc('memotrace') or {}
+    return mt.get('mt_msg_count', '')
+
+
+def _v_mt_contact(ctx, ev):
+    v = _ctx_val(ctx, 'memotrace_contact_count', '')
+    if v != '':
+        return v
+    mt = _svc('memotrace') or {}
+    return mt.get('mt_contact_count', '')
+
+
+def _v_mt_decrypted(ctx, ev):
+    v = _ctx_val(ctx, 'memotrace_decrypted', '')
+    if v != '':
+        return v
+    mt = _svc('memotrace') or {}
+    return '可用' if mt.get('mt_decrypted') else '不可用'
+
+
+def _v_contact_name(ctx, ev):
+    return _ctx_val(ctx, 'contact_name', '')
+
+
+def _v_msg_count(ctx, ev):
+    return _ctx_val(ctx, 'msg_count', '')
+
+
+def _v_media_count(ctx, ev):
+    return _ctx_val(ctx, 'media_count', '')
+
+
+def _v_change(ctx, ev, key):
+    return _ctx_val(ctx, key, '')
+
+
+def _v_title(ctx, ev):
+    v = _ctx_val(ctx, 'title', '')
+    return v if v != '' else (ev.get('name') or '')
+
+
+def _v_event(ctx, ev):
+    v = _ctx_val(ctx, 'event', '')
+    return v if v != '' else (ev.get('desc') or '')
+
+
+def _v_change(ctx, ev, key):
+    return _ctx_val(ctx, key, '')
+
+
+LIVE = {
+    'title': _v_title,
+    'event': _v_event,
+    'machine': _v_machine,
+    'time': _v_time,
+    'severity': _v_severity,
+    'cpu_percent': _v_cpu,
+    'memory_percent': _v_mem_pct,
+    'memory_total': _v_mem_total,
+    'memory_used': _v_mem_used,
+    'disk_percent': _v_disk_pct,
+    'disk_total': _v_disk_total,
+    'disk_used': _v_disk_used,
+    'disk_available': _v_disk_avail,
+    'load': _v_load,
+    'uptime': _v_uptime,
+    'process_count': _v_proc_count,
+    'wechat_status': _v_wechat_status,
+    'wechat_pid': _v_wechat_pid,
+    'wechat_version': _v_wechat_version,
+    'main_domain': _v_main_domain,
+    'lan_ip': _v_lan_ip,
+    'public_ip': _v_public_ip,
+    'ipv6': _v_ipv6,
+    'gateway': _v_gateway,
+    'proxy_rules': _v_proxy_rules,
+    'ports': _v_ports,
+    'ddns_status': _v_ddns_status,
+    'ddns_domains': _v_ddns_domains,
+    'ssl_domain': _v_ssl_domain,
+    'ssl_issuer': _v_ssl_issuer,
+    'ssl_expire_date': _v_ssl_expire,
+    'ssl_days_left': _v_ssl_days,
+    'panel_password': _v_panel_password,
+    'pwd_type': _v_pwd_type,
+    'channel_count': _v_channel_count,
+    'backup_type': _v_backup_type,
+    'backup_file': _v_backup_file,
+    'backup_size': _v_backup_size,
+    'upload_summary': _v_upload_summary,
+    'upload_details': _v_upload_details,
+    'backup_error': _v_backup_error,
+    'netdisk_list': _v_netdisk_list,
+    'backup_count': _v_backup_count,
+    'backup_last': _v_backup_last,
+    'openclaw_status': _v_openclaw_status,
+    'openclaw_model': _v_openclaw_model,
+    'openclaw_bound': _v_openclaw_bound,
+    'openclaw_port': _v_openclaw_port,
+    'old_model': _v_old_model,
+    'new_model': _v_new_model,
+    'memotrace_status': _v_mt_status,
+    'memotrace_msg_count': _v_mt_msg,
+    'memotrace_contact_count': _v_mt_contact,
+    'memotrace_decrypted': _v_mt_decrypted,
+    'contact_name': _v_contact_name,
+    'msg_count': _v_msg_count,
+    'media_count': _v_media_count,
+}
+
+CHANGE_TAGS = ['change_panel_password', 'change_vnc_password', 'change_rdp_password',
+               'change_rdp_user', 'change_domain', 'change_env', 'change_notify',
+               'change_netdisk']
+
+# 配置变更明细类内容项：值全部来自事件上下文
+for _k in CHANGE_TAGS:
+    LIVE[_k] = (lambda key: (lambda ctx, ev: _v_change(ctx, ev, key)))(_k)
+
+
+def resolve(tag_id, ctx, ev):
+    """取某个内容项的值：先看事件上下文，再看实时读数。"""
+    fn = LIVE.get(tag_id)
+    if not fn:
+        return ''
+    try:
+        return str(fn(ctx, ev))
+    except Exception:
+        return ''
+
+
+# ─────────────────────────────────────────────────────────────
+# 四、勾选配置的读写
+# ─────────────────────────────────────────────────────────────
+def default_selection():
+    """每个事件的默认勾选内容项。"""
+    out = {}
+    for e in EVENT_CATALOG:
+        eid = e['id']
+        tags = ['title', 'event', 'time']
+        if e['group'] == 'resource':
+            tags += ['cpu_percent', 'memory_percent', 'disk_percent']
+        if eid == 'cpu_high':
+            tags += ['cpu_percent']
+        if eid == 'memory_high':
+            tags += ['memory_percent', 'memory_total', 'memory_used']
+        if eid == 'disk_high':
+            tags += ['disk_percent', 'disk_total', 'disk_used', 'disk_available']
+        if eid in ('backup_done', 'backup_uploaded'):
+            tags += ['backup_type', 'backup_file', 'backup_size',
+                     'upload_summary', 'upload_details']
+        if eid == 'backup_failed':
+            tags += ['backup_type', 'backup_error', 'upload_summary']
+        if eid == 'ssl_expiring':
+            tags += ['ssl_domain', 'ssl_days_left', 'ssl_expire_date']
+        if eid in ('password_change', 'rdp_vnc_password_change'):
+            tags += ['pwd_type']
+        if eid == 'config_saved':
+            tags += ['wechat_status'] + CHANGE_TAGS
+        if eid == 'openclaw_model_changed':
+            tags += ['openclaw_model', 'old_model', 'new_model']
+        if eid == 'memotrace_decrypted':
+            tags += ['contact_name', 'msg_count', 'media_count']
+        if eid in ('wechat_offline', 'wechat_online', 'wechat_restart'):
+            tags += ['wechat_status', 'wechat_pid']
+        if eid in ('openclaw_offline', 'openclaw_online'):
+            tags += ['openclaw_status']
+        if eid in ('memotrace_offline', 'memotrace_online'):
+            tags += ['memotrace_status']
+        if eid in ('ddns_offline', 'ddns_online'):
+            tags += ['ddns_status', 'ddns_domains']
+        out[eid] = tags
+    return out
+
+
+def load_tags():
+    """读取内容项勾选配置。
+
+    结构：{"selection": {event_id: [tag_id...]}, "events": {event_id: {...}}}
+    未配置过的事件回落到默认值。
+    """
+    stored = {}
+    try:
+        if os.path.exists(NOTIFY_TAGS_FILE):
+            with open(NOTIFY_TAGS_FILE, 'r', encoding='utf-8') as f:
+                stored = json.load(f) or {}
+    except Exception:
+        stored = {}
+    if not isinstance(stored, dict):
+        stored = {}
+    sel = stored.get('selection')
+    sel = sel if isinstance(sel, dict) else {}
+    defaults = default_selection()
+    for eid, tags in defaults.items():
+        if eid not in sel:
+            sel[eid] = list(tags)
+    events = stored.get('events')
+    events = events if isinstance(events, dict) else {}
+    return {'selection': sel, 'events': events}
+
+
+def save_tags(data):
+    """保存内容项勾选与事件设置。"""
+    sel = data.get('selection') if isinstance(data, dict) else None
+    events = data.get('events') if isinstance(data, dict) else None
+    if not isinstance(sel, dict):
+        return {'success': False, 'msg': '内容项选择格式不正确'}
+    clean = {}
+    valid_ids = set(ITEM_MAP.keys())
+    for eid, tags in sel.items():
+        if eid not in EVENT_MAP:
+            continue
+        if not isinstance(tags, list):
+            continue
+        clean[eid] = [t for t in tags if t in valid_ids]
+    payload = {'selection': clean}
+    if isinstance(events, dict):
+        ev_clean = {}
+        for eid, cfg in events.items():
+            if eid not in EVENT_MAP or not isinstance(cfg, dict):
+                continue
+            entry = {}
+            if 'enabled' in cfg:
+                entry['enabled'] = bool(cfg['enabled'])
+            try:
+                if cfg.get('throttle_minutes') is not None:
+                    entry['throttle_minutes'] = max(0, int(cfg['throttle_minutes']))
+            except (TypeError, ValueError):
+                pass
+            if entry:
+                ev_clean[eid] = entry
+        payload['events'] = ev_clean
+    try:
+        os.makedirs(os.path.dirname(NOTIFY_TAGS_FILE), exist_ok=True)
+        with open(NOTIFY_TAGS_FILE, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.chmod(NOTIFY_TAGS_FILE, 0o600)
+    except Exception as e:
+        return {'success': False, 'msg': '保存失败: %s' % e}
+    return {'success': True, 'msg': '已保存内容项选择'}
+
+
+# ─────────────────────────────────────────────────────────────
+# 五、消息组装
+# ─────────────────────────────────────────────────────────────
+def build_message(event_id, ctx=None, tag_ids=None):
+    """按勾选的内容项拼装通知正文。
+
+    返回 (标题, 正文)。正文按内容大类分组，只包含勾选且该事件可用的项。
+    """
+    ctx = ctx or {}
+    ev = EVENT_MAP.get(event_id) or {'id': event_id, 'name': event_id,
+                                     'severity': 'info', 'desc': ''}
+    if tag_ids is None:
+        tag_ids = load_tags()['selection'].get(event_id, [])
+    picked = [t for t in (tag_ids or []) if t in ITEM_MAP]
+    lines = []
+    for g in TAG_GROUPS:
+        chosen = [it for it in g['items']
+                  if it['id'] in picked and applicable(it, event_id)]
+        if not chosen:
+            continue
+        lines.append('【%s】' % g['name'])
+        for it in chosen:
+            val = resolve(it['id'], ctx, ev)
+            if val is None or str(val).strip() == '':
+                continue
+            unit = it.get('unit')
+            if unit and not str(val).endswith(unit):
+                val = '%s%s' % (val, unit)
+            lines.append('%s %s：%s' % (it.get('icon', ''), it['label'], val))
+    if not lines:
+        lines = ['（本事件未勾选任何内容项）']
+    title = ev.get('name') or event_id
+    return title, '\n'.join(lines)
+
+
+def catalog_payload():
+    """给前端：内容大类 + 事件目录 + 当前勾选。"""
+    tags = load_tags()
+    groups = []
+    for g in TAG_GROUPS:
+        groups.append({
+            'id': g['id'], 'name': g['name'], 'icon': g['icon'], 'desc': g.get('desc', ''),
+            'items': [{'id': i['id'], 'label': i['label'], 'icon': i.get('icon', ''),
+                       'desc': i.get('desc', ''), 'unit': i.get('unit', ''),
+                       'sample': i.get('sample', ''),
+                       'events': i.get('events') or []}
+                      for i in g['items']],
+        })
+    events = []
+    for e in EVENT_CATALOG:
+        ev = dict(e)
+        ev['severity_label'] = SEVERITY_LABEL.get(e.get('severity', 'info'), '信息')
+        ev['selected'] = tags['selection'].get(e['id'], [])
+        ev['event_cfg'] = tags['events'].get(e['id'], {})
+        events.append(ev)
+    return {'groups': groups, 'event_groups': EVENT_GROUPS, 'events': events,
+            'selection': tags['selection'], 'event_cfg': tags['events'],
+            'defaults': default_selection()}

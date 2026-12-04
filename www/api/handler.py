@@ -20,6 +20,7 @@ from . import config as cfg
 from . import utils
 from . import monitor
 from . import notification
+from . import notify_catalog
 from . import ssl
 from . import proxy
 from . import system_tools
@@ -97,12 +98,66 @@ def _build_test_kwargs(event_id):
                 'new_model': 'openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'}
     if event_id == 'memotrace_decrypted':
         return {'contact_name': '文件传输助手', 'msg_count': '1280', 'media_count': '42'}
-    if event_id == 'backup_done':
-        return {'backup_file': 'wechat_backup_20260809_120000.bin',
+    if event_id in ('backup_done', 'backup_uploaded', 'backup_failed'):
+        return {'backup_type': '系统配置备份',
+                'backup_file': 'wechat_backup_20260809_120000.bin',
                 'backup_size': '12.3 KB',
+                'upload_summary': '2/2 成功',
+                'upload_details': '• 阿里云盘: 成功 — 上传完成\n• 百度网盘: 成功 — 上传完成',
+                'error': '示例错误信息',
                 'file_count': '12',
                 'backup_items': '• env.sh\n• proxy.json\n• templates.json\n• full.crt\n• private.key\n• ddns.toml\n• notify_channels.json\n• openclaw.json'}
     return {}
+
+
+def _notify_config_saved(changes, extra=None):
+    """配置类变更回执通知（后台线程，不阻塞保存响应）。
+
+    changes: {'change_panel_password': '已修改', ...} —— 对应通知页
+    「配置变更明细」卡片里的内容项，用户勾选哪几项就只发哪几项。
+    """
+    from threading import Thread
+
+    def _bg():
+        try:
+            wx_state = '未知'
+            try:
+                import subprocess as _sp
+                _down = _sp.run(['pgrep', '-f', '/wechat/program/wechat/wechat'],
+                                timeout=3, stdout=_sp.DEVNULL,
+                                stderr=_sp.DEVNULL).returncode != 0
+                wx_state = '未运行' if _down else '在线'
+            except Exception:
+                pass
+            kwargs = dict(changes or {})
+            if extra:
+                kwargs.update(extra)
+            kwargs['微信状态'] = wx_state
+            notification.send_notification_v2('config_saved', **kwargs)
+        except Exception:
+            pass
+
+    Thread(target=_bg, daemon=True).start()
+
+
+def _notify_netdisk_config_saved(post_data):
+    """网盘配置保存后的变更回执（走 config_saved 事件的「网盘配置」内容项）。"""
+    labels = {'scp': 'SSH/SCP', 'rclone': 'rclone', 'webdav': 'WebDAV',
+              'aliyunpan': '阿里云盘', 'bypy': '百度网盘'}
+    path_keys = {'BACKUP_REMOTE': 'scp', 'BACKUP_RCLONE_REMOTE': 'rclone',
+                 'BACKUP_WEBDAV_URL': 'webdav', 'BACKUP_ALIYUNPAN_PATH': 'aliyunpan',
+                 'BACKUP_BAIDU_PATH': 'bypy'}
+    parts = []
+    for key, t in path_keys.items():
+        if key in post_data:
+            parts.append('%s路径' % labels[t])
+    for t, label in labels.items():
+        if 'enable_' + t in post_data:
+            on = str(post_data.get('enable_' + t)).lower() in ('1', 'true', 'yes', 'on')
+            parts.append('%s%s' % (label, '启用' if on else '停用'))
+    if not parts:
+        return
+    _notify_config_saved({'change_netdisk': '、'.join(parts)})
 
 
 def _secure_sensitive_files():
@@ -1023,6 +1078,20 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             })
         if endpoint == 'templates':
             return self.send_json(notification.load_templates())
+        if endpoint == 'notify_tags':
+            payload = notify_catalog.catalog_payload()
+            tpls = notification.load_templates()
+            for ev in payload['events']:
+                tpl = tpls.get(ev['id'], {}) or {}
+                ev['enabled'] = bool(tpl.get('enabled', True))
+                ev['throttle_minutes'] = tpl.get('throttle_minutes', 10)
+            return self.send_json(payload)
+        if endpoint == 'notify_preview':
+            event_id = params.get('event', ['wechat_offline'])[0]
+            sel = notify_catalog.load_tags()['selection']
+            title, content = notify_catalog.build_message(
+                event_id, _build_test_kwargs(event_id), sel.get(event_id, []))
+            return self.send_json({'success': True, 'title': title, 'content': content})
         if endpoint == 'channels':
             return self.send_json(notification.load_channels())
         if endpoint == 'channel_defs':
@@ -1482,6 +1551,39 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 pass
             return self.send_json({'success': False, 'msg': '模板数据格式错误'}, 400)
 
+        # /api/notify_tags —— 通知内容项（复选框）选择 + 事件开关/静默分钟
+        if endpoint == 'notify_tags':
+            try:
+                body = self.read_body().decode('utf-8', 'ignore')
+                if body.strip().startswith('{'):
+                    payload = json.loads(body)
+                    result = notify_catalog.save_tags(payload)
+                    if result.get('success'):
+                        # 事件开关与静默分钟写回模板（模板只承担这两项职责）
+                        events = payload.get('events')
+                        if isinstance(events, dict):
+                            templates = notification.load_templates()
+                            changed = False
+                            for eid, ecfg in events.items():
+                                if eid not in templates or not isinstance(ecfg, dict):
+                                    continue
+                                tpl = templates[eid]
+                                if 'enabled' in ecfg:
+                                    tpl['enabled'] = bool(ecfg['enabled'])
+                                if 'throttle_minutes' in ecfg:
+                                    try:
+                                        tpl['throttle_minutes'] = max(0, int(ecfg['throttle_minutes']))
+                                    except (TypeError, ValueError):
+                                        pass
+                                changed = True
+                            if changed:
+                                notification.save_templates(templates)
+                        _notify_config_saved({'change_notify': '通知内容项选择已更新'})
+                    return self.send_json(result)
+            except Exception:
+                import traceback; traceback.print_exc()
+            return self.send_json({'success': False, 'msg': '内容项数据格式错误'}, 400)
+
         # /api/channels (?channel=xxx 为单渠道保存，不带参数为全量保存)
         if endpoint == 'channels':
             try:
@@ -1683,16 +1785,24 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             # 组装保存摘要（必须在启动后台线程之前完成，消除竞态）：
             # 对比保存前的 env 快照，得出本次真正改动的字段，避免无信息量的「全部配置」回执
             _saved_parts = []
+            # 结构化变更项：对应通知页「配置变更明细」卡片里的复选框，用户勾哪几项就发哪几项
+            _changes = {}
             if 'proxy_data' in post_data:
                 _saved_parts.append('代理规则' if proxy_msg == ' | 代理规则已保存' else '代理规则(失败)')
+                _changes['change_domain'] = ('代理规则已更新'
+                                            if proxy_msg == ' | 代理规则已保存' else '代理规则保存失败')
             if vnc_ok:
                 _saved_parts.append('VNC 密码')
+                _changes['change_vnc_password'] = '已修改'
             if rdp_ok:
                 _saved_parts.append('RDP 密码')
+                _changes['change_rdp_password'] = '已修改'
             if rdp_user_ok:
                 _saved_parts.append('RDP 用户')
+                _changes['change_rdp_user'] = '已修改'
             if password_changed:
                 _saved_parts.append('面板密码')
+                _changes['change_panel_password'] = '已修改'
             # 其余业务字段（域名/开关/端口等）：与保存前快照对比，值真正变化的才计入
             _special_keys = {'proxy_data', 'VNC_PASSWORD', 'RDP_PASSWORD', 'RDP_USER', 'panel_password'}
             _biz_cn = {
@@ -1719,6 +1829,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                     _biz_saved.append('%s: %s→%s' % (_name, _old_v if _old_v else '空', v if v else '空'))
             if _biz_saved:
                 _saved_parts.append('基础设置(' + '、'.join(_biz_saved) + ')')
+                _changes['change_env'] = '、'.join(_biz_saved)
             # 域名配置：仅当本次真正重新应用了域名且值有变化才提示
             if domain_msg and ('DOMAIN_NAME' in post_data or 'DOMAIN_ENABLED' in post_data):
                 _domain_changed = (
@@ -1727,6 +1838,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 )
                 if _domain_changed:
                     _saved_parts.append('域名配置')
+                    _changes['change_domain'] = '域名配置已更新'
             _summary = '（' + '、'.join(_saved_parts) + '）' if _saved_parts else ''
 
             # 后台异步任务：DDNS启动、通知发送（不阻塞保存响应）
@@ -1748,17 +1860,10 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 if rdp_ok:
                     notification.send_notification_v2('rdp_vnc_password_change', pwd_type='RDP 登录')
                 # 配置保存回执：只在有实际改动时发送；无改动不打扰。
-                # 摘要作为参数传入，避免线程内引用尚未赋值的外层变量。
+                # 正文由用户在通知页勾选的「配置变更明细」内容项拼装。
                 if not _summary:
                     return
-                try:
-                    import subprocess as _sp
-                    _down = _sp.run(['pgrep', '-f', '/wechat/program/wechat/wechat'],
-                                    timeout=3, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL).returncode != 0
-                    _wx_state = '在线' if not _down else '未运行'
-                except Exception:
-                    _wx_state = '未知'
-                notification.send_notification_v2('config_saved', 微信状态=_wx_state, 保存内容=_summary)
+                _notify_config_saved(_changes, {'保存内容': _summary})
             Thread(target=_bg_tasks, daemon=True).start()
 
             return self.send_json({'success': True,
@@ -1810,7 +1915,10 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 data_key = 'enable_' + t
                 if data_key in post_data:
                     post_data[key] = '1' if str(post_data.get(data_key)).lower() in ('1', 'true', 'yes', 'on') else ''
-            return self.send_json(backup_config.save(post_data))
+            result = backup_config.save(post_data)
+            if result.get('success'):
+                _notify_netdisk_config_saved(post_data)
+            return self.send_json(result)
 
         if endpoint == 'local_backup':
             return self.send_json(local_backup.create(

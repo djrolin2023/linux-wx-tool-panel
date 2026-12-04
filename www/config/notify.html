@@ -10,7 +10,7 @@
       <!-- ====== TAB 切换 ====== -->
       <div class="notify-tabs" id="notifyTabs">
         <button type="button" class="ntab active" onclick="switchNotifyTab('channels')">&#x1F4E1; 通知渠道</button>
-        <button type="button" class="ntab" onclick="switchNotifyTab('templates')">&#x1F4CB; 通知模板</button>
+        <button type="button" class="ntab" onclick="switchNotifyTab('content')">&#x1F4E6; 发送内容</button>
       </div>
 
       <!-- ====== 通知渠道面板 ====== -->
@@ -23,8 +23,11 @@
         </div>
       </div>
 
-      <!-- ====== 通知模板面板 ====== -->
-      <div class="notify-panel" id="notifyPanel-templates" style="display:none">
+      <!-- ====== 发送内容面板（内容项复选框）===== -->
+      <div class="notify-panel" id="notifyPanel-content" style="display:none">
+        <div style="font-size:.75rem;color:var(--text-muted);margin-bottom:12px">
+          左侧选事件，右侧按<b>内容大类卡片</b>勾选这条通知要带哪些内容。发送时按卡片分组拼装正文，勾了哪些就发哪些。
+        </div>
         <div class="tpl-layout">
           <!-- 左侧：事件树 -->
           <div class="tpl-tree">
@@ -33,41 +36,22 @@
             </div>
             <div id="tplTreeList">加载中...</div>
           </div>
-          <!-- 右侧：编辑器 -->
+          <!-- 右侧：事件设置 + 内容大类卡片 -->
           <div class="tpl-editor-pane">
             <div id="tplEditorArea">
-              <div class="tpl-empty">&#x1F447; 请选择左侧事件进行编辑</div>
+              <div class="tpl-empty">&#x1F447; 请选择左侧事件进行配置</div>
             </div>
-            <!-- 变量参考（右侧底部折叠） -->
             <div class="var-ref">
               <div class="var-ref-header" onclick="var el=this.nextElementSibling;el.classList.toggle('open');this.classList.toggle('open')">
-                <span style="font-weight:700;font-size:.82rem">&#x1F4CB; 可用变量说明（点击展开）</span><span class="arrow">&#9654;</span>
+                <span style="font-weight:700;font-size:.82rem">&#x1F4CB; 消息是怎么拼出来的（点击展开）</span><span class="arrow">&#9654;</span>
               </div>
               <div class="var-ref-body">
-                <div><span class="cat cat-basic">通用变量（所有事件可用）</span></div>
-                <div class="var-table">
-                  <span class="var-name">{机器名}</span><span class="var-desc">当前主机名</span>
-                  <span class="var-name">{当前时间}</span><span class="var-desc">日期时间，格式 <b>2026-08-08 23:15:05</b></span>
-                </div>
-                <div><span class="cat cat-perf">性能变量（CPU/内存/磁盘告警）</span></div>
-                <div class="var-table">
-                  <span class="var-name">{cpu_percent}</span><span class="var-desc">CPU 使用率%，如 <b>85</b></span>
-                  <span class="var-name">{memory_percent}</span><span class="var-desc">内存使用率%，如 <b>72</b></span>
-                  <span class="var-name">{memory_total}</span><span class="var-desc">内存总量 GB</span>
-                  <span class="var-name">{memory_used}</span><span class="var-desc">已用内存 GB</span>
-                  <span class="var-name">{disk_percent}</span><span class="var-desc">磁盘使用率%，如 <b>68</b></span>
-                  <span class="var-name">{disk_total}</span><span class="var-desc">磁盘总容量 GB</span>
-                  <span class="var-name">{disk_used}</span><span class="var-desc">已用磁盘 GB</span>
-                  <span class="var-name">{disk_available}</span><span class="var-desc">剩余磁盘 GB</span>
-                </div>
-                <div><span class="cat cat-ssl">SSL 证书变量（ssl_expiring）</span></div>
-                <div class="var-table">
-                  <span class="var-name">{ssl_days_left}</span><span class="var-desc">证书剩余天数，如 <b>87</b></span>
-                  <span class="var-name">{ssl_domain}</span><span class="var-desc">证书绑定的域名</span>
-                  <span class="var-name">{ssl_expire_date}</span><span class="var-desc">过期日期 <b>2026-08-23</b></span>
-                </div>
-                <div style="margin-top:10px;font-size:.7rem;color:var(--text-muted);line-height:1.6">
-                  &#x1F4A1; 使用 <code style="background:var(--code-bg);color:var(--danger);padding:1px 4px;border-radius:3px;font-weight:700">{变量名}</code> 格式嵌入模板，发送时会自动替换为实际值。不支持的变量会替换为空。
+                <div style="font-size:.74rem;line-height:1.9;color:var(--text,#555)">
+                  <div>· 标题 = 事件名（左侧事件），<b>标题名</b>内容项决定正文首行是否重复该标题。</div>
+                  <div>· 正文 = 按<b>内容大类卡片</b>分组，每个大类一个小标题，下列为该大类里被勾选的内容项。</div>
+                  <div>· 内容项的值优先取<b>事件自带参数</b>（如备份文件名、CPU 百分比），没有就取<b>实时读数</b>（如证书剩余天数、网盘清单）。</div>
+                  <div>· 实时读数取自面板快照，最多旧 60 秒，不会为了发通知去做重扫描。</div>
+                  <div>· 事件左树的「停用」= 该事件不发通知；「静默(分钟)」= 该事件的最短间隔。</div>
                 </div>
               </div>
             </div>
@@ -146,7 +130,7 @@
     .tpl-tree-item.lv-info .tpl-dot{background:#1677ff}
     .tpl-editor-pane{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px}
     .tpl-empty{padding:60px 20px;text-align:center;color:var(--text-muted,#999);font-size:.85rem;background:var(--card-bg,#fafbfc);border:1px dashed var(--border,#e0e0e0);border-radius:10px}
-    .tpl-editor{background:var(--card-bg,#fff);border:1px solid var(--border,#e8e8e8);border-radius:10px;padding:16px}
+    .tpl-editor{background:var(--card-bg,#fff);border:1px solid var(--border,#e8e8e8);border-radius:10px;padding:16px;min-width:0;overflow:hidden}
     .tpl-editor-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:10px}
     .tpl-editor-head h4{margin:0;font-size:.95rem;display:flex;align-items:center;gap:8px}
     .tpl-key{font-size:.7rem;color:var(--text-muted,#999);font-weight:400;background:var(--code-bg,#f0f0f0);padding:1px 6px;border-radius:4px}
@@ -158,6 +142,24 @@
     .tpl-editor textarea{font-family:monospace;resize:vertical;line-height:1.6}
     .tpl-editor input:focus,.tpl-editor textarea:focus{outline:none;border-color:var(--primary,#07C160);box-shadow:0 0 0 2px rgba(7,193,96,.1)}
     .tpl-editor-actions{display:flex;gap:8px;margin-top:6px}
+    /* ── 内容项卡片（每个卡片 = 一个内容大类）── */
+    .tg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr));gap:12px;margin:12px 0}
+    .tg-card{border:1px solid var(--border,#e8e8e8);border-radius:10px;background:var(--card-bg,#fafbfc);padding:10px 12px;overflow:hidden;min-width:0}
+    .tg-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+    .tg-card-title{font-weight:600;font-size:.82rem;display:flex;align-items:center;gap:5px}
+    .tg-card-acts{display:flex;gap:8px;font-size:.7rem;flex-shrink:0}
+    .tg-card-acts a{color:var(--primary,#07C160);cursor:pointer;text-decoration:none}
+    .tg-card-acts a:hover{text-decoration:underline}
+    .tg-card-desc{font-size:.68rem;color:var(--text-muted,#999);margin-bottom:6px;line-height:1.5}
+    .tg-card-items{border-top:1px dashed var(--border,#e8e8e8);padding-top:6px}
+    .tg-item{display:flex;align-items:center;gap:6px;font-size:.78rem;padding:3px 0;cursor:pointer;line-height:1.4}
+    .tg-item input{margin:0;flex-shrink:0}
+    .tg-item-ic{flex-shrink:0}
+    .tg-item-label{color:var(--text,#333)}
+    .tg-item-unit{font-size:.66rem;color:var(--text-muted,#999);background:var(--code-bg,#f0f0f0);padding:0 4px;border-radius:3px}
+    .tg-item-desc{font-size:.66rem;color:var(--text-muted,#999);padding:0 0 4px 20px;line-height:1.5}
+    .tg-evcfg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+    .tpl-tree-item .tpl-off{font-size:.62rem;color:var(--text-muted,#999);border:1px solid var(--border,#ddd);border-radius:3px;padding:0 4px;margin-left:4px}
     /* 变量参考折叠 */
     .var-ref{border:1px solid var(--border,#e8e8e8);border-radius:10px;background:var(--card-bg,#fafbfc);overflow:hidden}
     .var-ref-header{padding:10px 14px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;user-select:none}

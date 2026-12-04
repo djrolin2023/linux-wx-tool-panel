@@ -149,5 +149,30 @@ elif [ "$_transport" != "scp" ] || [ -n "${BACKUP_REMOTE:-}" ]; then
     log "WARN 异地备份失败，本地备份仍保留"
 fi
 
+# ── 结果通知（走面板通知系统的模板与频率限制；参数经环境变量传入避免转义问题）──
+_backup_size="$(du -h "$ARCHIVE" 2>/dev/null | cut -f1)"
+_backup_name="$(basename "$ARCHIVE")"
+if [ "$_upload_ok" -eq 1 ]; then
+    _backup_summary="异地备份成功（方式: $_transport）"
+else
+    _backup_summary="未上传异地备份"
+fi
+BK_TYPE="自动备份" BK_NAME="$_backup_name" BK_SIZE="$_backup_size" \
+BK_SUMMARY="$_backup_summary" BK_DETAIL="" \
+python3 -c "
+import os, sys
+sys.path.insert(0,'/wechat/www')
+try:
+    from api.notification import send_event
+    send_event('backup_done',
+        backup_type=os.environ.get('BK_TYPE',''),
+        backup_file=os.environ.get('BK_NAME',''),
+        backup_size=os.environ.get('BK_SIZE',''),
+        upload_summary=os.environ.get('BK_SUMMARY',''),
+        upload_details=os.environ.get('BK_DETAIL',''))
+except Exception as e:
+    sys.stderr.write('notify failed: %s\n' % e)
+" >>"$LOG" 2>&1 || true
+
 find "$BACKUP_DIR" -maxdepth 1 -type f -name 'wechat-config-*' -mtime +"$RETENTION_DAYS" -delete
 log "备份完成: $ARCHIVE ($(du -h "$ARCHIVE" | cut -f1))"
