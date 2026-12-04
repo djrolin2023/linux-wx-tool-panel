@@ -1132,7 +1132,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             })
         if endpoint == 'backup_config':
             if params.get('action', [''])[0] == 'test':
-                return self.send_json(backup_config.test())
+                return self.send_json(backup_config.test(params.get('transport', [''])[0]))
             return self.send_json(backup_config.get())
         if endpoint == 'full_backup':
             if params.get('action', [''])[0] == 'sizes':
