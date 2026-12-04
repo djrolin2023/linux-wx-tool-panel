@@ -14,6 +14,17 @@ TS="$(date +%Y%m%d-%H%M%S)"
 ARCHIVE="$BACKUP_DIR/wechat-config-$TS.tar.gz"
 [ -f "$ENV_FILE" ] && source "$ENV_FILE" 2>/dev/null || true
 
+# 面板把异地备份配置写入 www/config/env.sh，而本脚本原本只读 config/env.sh，
+# 导致 BACKUP_TRANSPORT 等键读不到、静默退回 scp。这里面板值优先，
+# 且只提取 BACKUP_* 键，避免两处 env 的 VNC_PORT 等同名项相互覆盖。
+PANEL_ENV="$ROOT/www/config/env.sh"
+if [ -f "$PANEL_ENV" ]; then
+    while IFS= read -r key; do
+        val=$(bash -c 'source "$1" >/dev/null 2>&1; printf "%s" "${!2:-}"' _ "$PANEL_ENV" "$key")
+        export "$key=$val"
+    done < <(grep -oE '^BACKUP_[A-Z0-9_]+=' "$PANEL_ENV" | tr -d '=')
+fi
+
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
 
 mkdir -p "$BACKUP_DIR" "$(dirname "$LOG")"
