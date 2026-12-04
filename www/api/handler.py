@@ -1085,12 +1085,17 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 tpl = tpls.get(ev['id'], {}) or {}
                 ev['enabled'] = bool(tpl.get('enabled', True))
                 ev['throttle_minutes'] = tpl.get('throttle_minutes', 10)
+                # 事件开关与静默分钟以模板为准（模板是发送时的实际依据），
+                # 同步回 event_cfg，避免前端保存时用旧值覆盖模板。
+                cfg = payload['event_cfg'].setdefault(ev['id'], {})
+                cfg['enabled'] = ev['enabled']
+                cfg['throttle_minutes'] = ev['throttle_minutes']
             return self.send_json(payload)
         if endpoint == 'notify_preview':
             event_id = params.get('event', ['wechat_offline'])[0]
             sel = notify_catalog.load_tags()['selection']
             title, content = notify_catalog.build_message(
-                event_id, _build_test_kwargs(event_id), sel.get(event_id, []))
+                event_id, _build_test_kwargs(event_id), sel)
             return self.send_json({'success': True, 'title': title, 'content': content})
         if endpoint == 'channels':
             return self.send_json(notification.load_channels())
@@ -1485,13 +1490,13 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             event_id = post_data.get('event') or params.get('event', ['wechat_offline'])[0]
             tags = notify_catalog.load_tags()
             sel = post_data.get('selection')
-            if not isinstance(sel, dict):
+            if not isinstance(sel, (list, dict)):
                 sel = tags['selection']
             order = post_data.get('order')
             if not isinstance(order, dict):
                 order = tags.get('order')
             title, content = notify_catalog.build_message(
-                event_id, _build_test_kwargs(event_id), sel.get(event_id, []), order)
+                event_id, _build_test_kwargs(event_id), sel, order)
             return self.send_json({'success': True, 'title': title, 'content': content})
 
         # /api/legal_law_match —— 关键词 → 法律法规确定性匹配（不依赖大模型）

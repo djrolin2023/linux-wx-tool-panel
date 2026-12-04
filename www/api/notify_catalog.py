@@ -307,6 +307,34 @@ for _g in TAG_GROUPS:
             _flat.append(_it)
     _g['items'] = _flat
 
+# 子组级「适用事件」默认值：内容项全局共用一份勾选，但每个通知只带自己领域的内容。
+# 未列出的子组（如 通用信息 / 基础配置 / 域名反代 / 通知）视为通用信息，所有事件都可带。
+SUBGROUP_EVENTS = {
+    'service/rdp': ['wechat_offline', 'wechat_online', 'wechat_restart', 'config_saved'],
+    'service/ssl': ['ssl_expiring'],
+    'service/ddns': ['ddns_offline', 'ddns_online'],
+    'resource/cpu': ['cpu_high'],
+    'resource/mem': ['memory_high'],
+    'resource/disk': ['disk_high'],
+    'resource/misc': ['cpu_high', 'memory_high', 'disk_high'],
+    'backup/create': ['backup_done', 'backup_uploaded', 'backup_failed'],
+    'backup/auto': ['backup_done', 'backup_uploaded'],
+    'backup/netdisk': ['backup_done', 'backup_uploaded', 'backup_failed'],
+    'memotrace/status': ['memotrace_offline', 'memotrace_online'],
+    'memotrace/export': ['memotrace_decrypted'],
+    'openclaw/gateway': ['openclaw_offline', 'openclaw_online'],
+    'openclaw/model': ['openclaw_model_changed'],
+    'change/detail': ['config_saved'],
+}
+for _g in TAG_GROUPS:
+    for _sg in _g['subgroups']:
+        _evs = SUBGROUP_EVENTS.get('%s/%s' % (_g['id'], _sg['id']))
+        if not _evs:
+            continue
+        for _it in _sg['items']:
+            if not _it.get('events'):
+                _it['events'] = list(_evs)
+
 
 # ─────────────────────────────────────────────────────────────
 # 二、事件目录（左侧事件树）
@@ -398,6 +426,15 @@ def items_for_event(event_id):
             out.append({'group': g['id'], 'name': g['name'], 'icon': g['icon'],
                         'desc': g.get('desc', ''), 'items': picked})
     return out
+
+
+def selected_for_event(event_id, selection=None):
+    """某事件最终会带上的内容项 id 列表（全局勾选 ∩ 事件适用范围）。"""
+    if selection is None:
+        selection = load_tags()['selection']
+    sel_set = set(selection or [])
+    return [i['id'] for i in ITEM_MAP.values()
+            if i['id'] in sel_set and applicable(i, event_id)]
 
 
 # ─────────────────────────────────────────────────────────────
@@ -903,43 +940,17 @@ def resolve(tag_id, ctx, ev):
 # 四、勾选配置的读写
 # ─────────────────────────────────────────────────────────────
 def default_selection():
-    """每个事件的默认勾选内容项。"""
-    out = {}
-    for e in EVENT_CATALOG:
-        eid = e['id']
-        tags = ['title', 'event', 'time']
-        if e['group'] == 'resource':
-            tags += ['cpu_percent', 'memory_percent', 'disk_percent']
-        if eid == 'cpu_high':
-            tags += ['cpu_percent']
-        if eid == 'memory_high':
-            tags += ['memory_percent', 'memory_total', 'memory_used']
-        if eid == 'disk_high':
-            tags += ['disk_percent', 'disk_total', 'disk_used', 'disk_available']
-        if eid in ('backup_done', 'backup_uploaded'):
-            tags += ['backup_type', 'backup_file', 'backup_size',
-                     'upload_summary', 'upload_details']
-        if eid == 'backup_failed':
-            tags += ['backup_type', 'backup_error', 'upload_summary']
-        if eid == 'ssl_expiring':
-            tags += ['ssl_domain', 'ssl_days_left', 'ssl_expire_date']
-        if eid in ('password_change', 'rdp_vnc_password_change'):
-            tags += ['pwd_type']
-        if eid == 'config_saved':
-            tags += ['wechat_status'] + CHANGE_TAGS
-        if eid == 'openclaw_model_changed':
-            tags += ['openclaw_model', 'old_model', 'new_model']
-        if eid == 'memotrace_decrypted':
-            tags += ['contact_name', 'msg_count', 'media_count']
-        if eid in ('wechat_offline', 'wechat_online', 'wechat_restart'):
-            tags += ['wechat_status', 'wechat_pid']
-        if eid in ('openclaw_offline', 'openclaw_online'):
-            tags += ['openclaw_status']
-        if eid in ('memotrace_offline', 'memotrace_online'):
-            tags += ['memotrace_status']
-        if eid in ('ddns_offline', 'ddns_online'):
-            tags += ['ddns_status', 'ddns_domains']
-        out[eid] = tags
+    """默认勾选的内容项（全局一份，所有事件共用）。
+
+    内容项与事件的对应关系由各自的 events 作用域决定：
+    勾了「CPU 使用率」只有 cpu_high 这类事件会带它。
+    """
+    out = ['title', 'event', 'machine', 'time', 'severity']
+    for _g in TAG_GROUPS:
+        for _sg in _g['subgroups']:
+            for _it in _sg['items']:
+                if _it['id'] not in out:
+                    out.append(_it['id'])
     return out
 
 
@@ -986,12 +997,33 @@ def _merge_order(stored):
     return base
 
 
+def _clean_selection(sel, allow_empty=False):
+    """把落盘的 selection 归一为「全局一份」的内容项 id 列表。
+
+    兼容旧版按事件存储的结构 {"event_id": [tag_id...]}：
+    取所有事件的并集（内容项全局共用一份），再按适用性过滤不会串味。
+    """
+    valid = set(ITEM_MAP.keys())
+    out = []
+    if isinstance(sel, dict):
+        for _eid in sorted(sel.keys()):
+            for t in (sel.get(_eid) or []):
+                if isinstance(t, str) and t in valid and t not in out:
+                    out.append(t)
+    elif isinstance(sel, list):
+        for t in sel:
+            if isinstance(t, str) and t in valid and t not in out:
+                out.append(t)
+    if not out and not allow_empty:
+        out = default_selection()
+    return out
+
+
 def load_tags():
     """读取内容项勾选配置。
 
-    结构：{"selection": {event_id: [tag_id...]}, "events": {event_id: {...}},
+    结构：{"selection": [tag_id...]（全局一份）, "events": {event_id: {...}},
            "order": {"groups": [...], "subgroups": {...}, "items": {...}}}
-    未配置过的事件回落到默认值。
     """
     stored = {}
     try:
@@ -1002,12 +1034,11 @@ def load_tags():
         stored = {}
     if not isinstance(stored, dict):
         stored = {}
-    sel = stored.get('selection')
-    sel = sel if isinstance(sel, dict) else {}
-    defaults = default_selection()
-    for eid, tags in defaults.items():
-        if eid not in sel:
-            sel[eid] = list(tags)
+    # 「从未配置过」才回落默认值；用户主动清空（空列表）要保留为空
+    if 'selection' in stored:
+        sel = _clean_selection(stored.get('selection'), allow_empty=True)
+    else:
+        sel = default_selection()
     events = stored.get('events')
     events = events if isinstance(events, dict) else {}
     order = _merge_order(stored.get('order'))
@@ -1018,16 +1049,9 @@ def save_tags(data):
     """保存内容项勾选、事件设置与三级顺序。"""
     sel = data.get('selection') if isinstance(data, dict) else None
     events = data.get('events') if isinstance(data, dict) else None
-    if not isinstance(sel, dict):
+    if sel is None or not isinstance(sel, (list, dict)):
         return {'success': False, 'msg': '内容项选择格式不正确'}
-    clean = {}
-    valid_ids = set(ITEM_MAP.keys())
-    for eid, tags in sel.items():
-        if eid not in EVENT_MAP:
-            continue
-        if not isinstance(tags, list):
-            continue
-        clean[eid] = [t for t in tags if t in valid_ids]
+    clean = _clean_selection(sel, allow_empty=True)
     payload = {'selection': clean}
     if isinstance(events, dict):
         ev_clean = {}
@@ -1065,13 +1089,16 @@ def build_message(event_id, ctx=None, tag_ids=None, order=None):
 
     返回 (标题, 正文)。正文按「大类 → 子组 → 条目」三级树输出，
     顺序取用户在通知页拖拽保存的 order（缺省用目录默认顺序），
-    只包含勾选且该事件可用的条目。
+    只包含已勾选且该事件适用的条目（内容项全局共用一份勾选）。
     """
     ctx = ctx or {}
     ev = EVENT_MAP.get(event_id) or {'id': event_id, 'name': event_id,
                                      'severity': 'info', 'desc': ''}
     if tag_ids is None:
-        tag_ids = load_tags()['selection'].get(event_id, [])
+        tag_ids = load_tags()['selection']
+    if isinstance(tag_ids, dict):
+        # 兼容旧版按事件存的字典结构
+        tag_ids = _clean_selection(tag_ids, allow_empty=True)
     if order is None:
         order = _merge_order(load_tags().get('order'))
     picked = [t for t in (tag_ids or []) if t in ITEM_MAP]
@@ -1146,19 +1173,25 @@ def catalog_payload():
                 items.append({'id': i['id'], 'label': i['label'], 'icon': i.get('icon', ''),
                               'desc': i.get('desc', ''), 'unit': i.get('unit', ''),
                               'sample': i.get('sample', ''),
+                              # shared=True 的内容项（通用信息）全局共用：勾一次对所有事件生效
+                              'shared': bool(gid == 'common'),
                               'events': i.get('events') or []})
             subgroups.append({'id': sg['id'], 'name': sg['name'], 'icon': sg.get('icon', ''),
                               'desc': sg.get('desc', ''), 'items': items})
         groups.append({'id': g['id'], 'name': g['name'], 'icon': g['icon'],
                        'desc': g.get('desc', ''), 'subgroups': subgroups})
     events = []
+    sel_set = set(tags['selection'] or [])
     for e in EVENT_CATALOG:
         ev = dict(e)
         ev['severity_label'] = SEVERITY_LABEL.get(e.get('severity', 'info'), '信息')
-        ev['selected'] = tags['selection'].get(e['id'], [])
+        # 该事件最终会带上的内容项（全局勾选 ∩ 事件适用范围）
+        ev['selected'] = [i['id'] for i in ITEM_MAP.values()
+                          if i['id'] in sel_set and applicable(i, e['id'])]
         ev['event_cfg'] = tags['events'].get(e['id'], {})
         events.append(ev)
     return {'groups': groups, 'event_groups': EVENT_GROUPS, 'events': events,
             'selection': tags['selection'], 'event_cfg': tags['events'],
             'order': order,
+            'default_order': default_order(),
             'defaults': default_selection()}
