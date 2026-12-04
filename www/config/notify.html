@@ -74,6 +74,10 @@
     .ct-layout{display:grid;grid-template-columns:236px minmax(0,1fr);gap:10px;align-items:start}
     @media(max-width:1100px){.ct-layout{grid-template-columns:212px minmax(0,1fr)}}
     @media(max-width:820px){.ct-layout{grid-template-columns:1fr}}
+    /* 嵌在“服务配置”二级菜单内：左栏收窄，把宽度让给右侧事件明细 */
+    .settings-body .ct-layout{grid-template-columns:180px minmax(0,1fr)}
+    @media(max-width:1100px){.settings-body .ct-layout{grid-template-columns:168px minmax(0,1fr)}}
+    @media(max-width:820px){.settings-body .ct-layout{grid-template-columns:1fr}}
 
     /* 左：层级树 */
     .ct-side{border:1px solid var(--border,#e8e8e8);border-radius:10px;background:var(--card-bg,#fafbfc);
@@ -90,41 +94,20 @@
     .ct-sec{font-size:.62rem;font-weight:700;color:var(--text-muted,#999);letter-spacing:.6px;
       padding:7px 7px 3px;margin-top:2px}
     .ct-sec:first-child{margin-top:0}
-    /* 层级节点（大类 / 子组） */
+    /* 层级节点（只列大类，事件/条目明细在右侧） */
     .ct-lv{display:flex;align-items:center;gap:5px;padding:4px 7px;border-radius:6px;font-size:.75rem;
       color:var(--text,#444);cursor:pointer;transition:all .13s;user-select:none;margin-bottom:1px}
     .ct-lv:hover{background:var(--primary-bg,#e8f9ef);color:var(--primary,#07C160)}
     .ct-lv.active{background:var(--primary-bg,#e8f9ef);color:var(--primary,#07C160);font-weight:600}
-    .ct-lv-caret{width:12px;flex-shrink:0;font-size:.62rem;color:var(--text-muted,#999);text-align:center}
     .ct-lv-nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .ct-lv-cnt{font-size:.6rem;color:var(--text-muted,#999);background:var(--code-bg,#f0f0f0);
       padding:0 5px;border-radius:8px;flex-shrink:0}
     .ct-lv.cg .tg-grab{font-size:.7rem}
     .ct-shared{font-size:.56rem;padding:0 5px;border-radius:8px;background:rgba(7,193,96,.14);
       color:var(--primary,#07C160);flex-shrink:0}
-    /* 子组行（内容大类下） */
-    .ct-sub{display:flex;align-items:center;gap:5px;padding:3px 7px 3px 20px;border-radius:6px;
-      font-size:.72rem;color:var(--text-muted,#666);cursor:pointer;transition:all .13s;user-select:none;margin-bottom:1px}
-    .ct-sub:hover{background:rgba(7,193,96,.06);color:var(--primary,#07C160)}
-    .ct-sub.active{background:rgba(7,193,96,.1);color:var(--primary,#07C160);font-weight:600}
-    .ct-sub .ct-lv-nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    /* 事件行 */
-    .ct-ev{display:flex;align-items:center;gap:6px;padding:4px 7px 4px 22px;border-radius:6px;font-size:.74rem;
-      color:var(--text,#444);cursor:pointer;transition:all .13s;user-select:none;margin-bottom:1px}
-    .ct-ev:hover{background:var(--primary-bg,#e8f9ef);color:var(--primary,#07C160)}
-    .ct-ev.active{background:var(--primary,#07C160);color:#fff;font-weight:600}
-    .ct-ev .dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;background:#bbb}
-    .ct-ev.lv-warn .dot{background:#fa8c16}
-    .ct-ev.lv-crit .dot{background:#f5222d}
-    .ct-ev.active .dot{background:#fff}
-    .ct-ev .ico{font-size:.78rem;flex-shrink:0}
-    .ct-ev .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .ct-ev .off{font-size:.56rem;opacity:.7;flex-shrink:0}
-    .ct-ev.active .off{opacity:.9}
     /* 事件前的「变更了是否要发送」复选框 */
     .ct-ev-cb{display:inline-flex;align-items:center;flex-shrink:0;cursor:pointer}
     .ct-ev-cb input{margin:0;width:13px;height:13px;cursor:pointer;accent-color:var(--primary,#07C160)}
-    .ct-ev.active .ct-ev-cb input{accent-color:#fff}
 
     /* 右：内容区 */
     .ct-main{min-width:0}
@@ -172,6 +155,9 @@
       padding:0 5px;border-radius:8px;flex-shrink:0}
     .ct-row-desc{flex:1 1 auto;min-width:0;font-size:.7rem;color:var(--text-muted,#999);
       overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    /* 嵌套在二级菜单内时，优先保证事件名可读 */
+    .settings-body .ct-row-lv{flex-basis:56%}
+    .settings-body .ct-row-tag{display:none}
     /* 全局共用提示 */
     .ct-shared-note{font-size:.7rem;color:var(--primary,#07C160);background:rgba(7,193,96,.08);
       border:1px solid rgba(7,193,96,.2);border-radius:8px;padding:6px 10px;margin-bottom:9px;line-height:1.6}
@@ -278,8 +264,8 @@
     <!-- ====== 发送内容（层级 | 事件 主从表）===== -->
     <div class="nf-panel" id="notifyPanel-content" style="display:none">
       <div class="nf-hint">
-        左侧是<b>层级</b>：上半部分是<b>事件大类</b>（服务监控、系统资源…），展开后每个事件前面有复选框，表示<b>变更了是否要发送</b>；
-        下半部分是<b>内容大类</b>（通用信息、服务配置…），点开后在右侧勾选要带的条目。
+        左侧只列<b>大类</b>：上半部分是<b>事件大类</b>（服务监控、系统资源…），点选后右侧列出该类的事件，每行前面的复选框表示<b>变更了是否要发送</b>；
+        下半部分是<b>内容大类</b>（通用信息、服务配置…），点选后在右侧勾选要带的条目。
         <b>通用信息</b>（标题名 / 事项 / 机器名 / 时间 / 严重级别）全局共用一份，所有事件都适用，只配一次。
         每条内容项后面标着它适用于哪些事件；拖动 <b>⠿</b> 手柄可调整<b>大类</b>、<b>子组</b>、<b>条目</b>的先后顺序（正文按这个顺序拼装）。
       </div>
@@ -296,8 +282,6 @@
         <div class="ct-main">
           <div id="evHead"></div>
           <div class="ct-tools">
-            <button class="btn btn-default btn-sm" onclick="tagExpandAll(true)" title="展开全部层级">&#x1F4C5; 展开</button>
-            <button class="btn btn-default btn-sm" onclick="tagExpandAll(false)" title="折叠全部层级">&#x1F4C6; 折叠</button>
             <button class="btn btn-default btn-sm" onclick="tagResetCurrent()" title="恢复默认勾选的内容项">&#x21BB; 默认勾选</button>
             <button class="btn btn-default btn-sm" onclick="tagResetOrder()" title="恢复大类/子组/条目的默认顺序">&#x21BB; 默认顺序</button>
             <span class="sp"></span>
