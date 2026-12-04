@@ -340,7 +340,62 @@ function backupTab(tab){
   if(remote)remote.style.display=tab==='remote'?'block':'none';
   if(tl)tl.className='btn '+(tab==='remote'?'btn-default':'btn-primary')+' btn-sm';
   if(tr)tr.className='btn '+(tab==='remote'?'btn-primary':'btn-default')+' btn-sm';
-  if(tab==='remote'){loadRemoteBackups();fullBackupSizes();}
+  if(tab==='remote'){loadRemoteBackups();renderNetdiskCards();}
+  else{updateNetdiskHint();}
+}
+
+// ── 网盘启用卡片 ──
+var NETDISKS=[['scp','SSH / SCP'],['rclone','rclone'],['webdav','WebDAV'],['aliyunpan','阿里云盘'],['bypy','百度网盘']];
+function renderNetdiskCards(){
+  var box=document.getElementById('netdiskCards');if(!box)return;
+  fetch('/api/backup_config?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    var c=d.config||{},html='';
+    NETDISKS.forEach(function(x){
+      var ek={'scp':'SCP','rclone':'RCLONE','webdav':'WEBDAV','aliyunpan':'ALIYUNPAN','bypy':'BAIDU'}[t];
+      var on=['1','true','yes','on'].indexOf(String(c['BACKUP_ENABLE_'+ek]||'').toLowerCase())>=0;
+      var need={'scp':'BACKUP_REMOTE','rclone':'BACKUP_RCLONE_REMOTE','webdav':'BACKUP_WEBDAV_URL','aliyunpan':'BACKUP_ALIYUNPAN_PATH','bypy':'BACKUP_BAIDU_PATH'}[t];
+      var configured=!!(c[need]||'').trim();
+      html+='<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px">'+
+        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:.82rem;font-weight:600">'+rbEsc(x[1])+
+        '<label style="display:flex;align-items:center;gap:4px;font-size:.72rem;color:var(--text-muted)">'+
+        '<input type="checkbox" class="ndEnable" data-t="'+t+'" '+(on?'checked':'')+'> 启用</label></div>'+
+        '<div style="font-size:.72rem;color:var(--text-muted);margin-top:6px">'+(configured?'✓ 已配置':'未配置（在下方填写）')+'</div></div>';
+    });
+    box.innerHTML=html;
+    box.querySelectorAll('.ndEnable').forEach(function(cb){
+      cb.onchange=function(){
+        var payload={};payload['enable_'+cb.dataset.t]=cb.checked?'1':'';
+        fetch('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+          .then(function(r){return r.json()}).then(function(d){updateNetdiskHint();})
+          .catch(function(){cb.checked=!cb.checked});
+      };
+    });
+    updateNetdiskHint();
+  }).catch(function(e){box.textContent='加载失败: '+e.message});
+}
+function updateNetdiskHint(){
+  var cb=document.getElementById('lbUpload'),hint=document.getElementById('lbNetdiskHint');if(!cb||!hint)return;
+  fetch('/api/netdisk?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    var n=d.count||0;cb.disabled=n===0;
+    if(n===0){cb.checked=false;hint.textContent='（未启用网盘）';}
+    else hint.textContent='（已启用 '+n+' 个）';
+  }).catch(function(){cb.disabled=true;hint.textContent='（读取失败）'});
+}
+
+// ── 本地备份统一入口 ──
+function localBackupStart(){
+  var checked=document.querySelector('input[name=lbKind]:checked');
+  var kind=checked?checked.value:'config';
+  var pw=document.getElementById('lbPassword').value;
+  var up=document.getElementById('lbUpload').checked?'1':'0';
+  if((kind==='config'||kind==='full')&&pw.length<4){mtNotice('该备份类型需要至少4位密码','error');return}
+  var el=document.getElementById('lbStatus');if(el)el.textContent='正在备份...';
+  var fd=new FormData();fd.append('kind',kind);fd.append('password',pw);fd.append('upload',up);
+  fetch('/api/local_backup',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(d){
+    if(el)el.textContent=(d.success?'✓ ':'✗ ')+(d.output||'完成');
+    if(typeof mtModal==='function')mtModal('本地备份结果',d.output||'无输出',null,{okText:'关闭'});
+    if(d.success){loadRemoteBackups();if(typeof loadBackupList==='function')loadBackupList()}
+  }).catch(function(e){if(el)el.textContent='失败: '+e.message});
 }
 function rbEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function loadRemoteBackups(){
@@ -451,50 +506,4 @@ function remoteBackupCreate(btn){
     else showAlert(d.output||'完成',d.success?'success':'error');
     loadRemoteBackups();
   }).catch(function(e){done();showAlert('异地备份失败: '+(e&&e.message?e.message:e),'error')});
-}
-
-// ── 整机分层备份 ──
-var fbTimer=null;
-function fullBackupSizes(){
-  fetch('/api/full_backup?action=sizes&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    var a=document.getElementById('fbSizeA'),b=document.getElementById('fbSizeB');
-    if(a)a.textContent=d.success?d.A_text:'计算失败';
-    if(b)b.textContent=d.success?d.B_text:'计算失败';
-  }).catch(function(){
-    var a=document.getElementById('fbSizeA'),b=document.getElementById('fbSizeB');
-    if(a)a.textContent='计算失败';if(b)b.textContent='计算失败';
-  });
-}
-function fullBackupStatus(){
-  fetch('/api/full_backup?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    var el=document.getElementById('fbStatus');if(!el)return;
-    if(d.running){
-      el.innerHTML='<b style="color:var(--primary)">运行中</b> · 当前层: '+(d.current||d.phase||'-')+
-        ' · 开始: '+(d.started||'-');
-      if(fbTimer)clearTimeout(fbTimer);
-      fbTimer=setTimeout(fullBackupStatus,10000);
-    }else{
-      if(fbTimer){clearTimeout(fbTimer);fbTimer=null}
-      el.textContent=d.result?('上次结果: '+d.result):'尚未运行';
-    }
-  }).catch(function(e){var el=document.getElementById('fbStatus');if(el)el.textContent='状态读取失败: '+e.message});
-}
-function fullMigration(){
-  document.querySelectorAll('.fbLayer').forEach(function(cb){cb.checked=(cb.value==='A'||cb.value==='B')});
-  fullBackupStart();
-}
-function fullBackupStart(){
-  var layers=[];document.querySelectorAll('.fbLayer:checked').forEach(function(cb){layers.push(cb.value)});
-  if(!layers.length){mtNotice('请至少选择一层（A/B/C/D）','error');return}
-  var pw=document.getElementById('fbPassword').value;
-  var ret=document.getElementById('fbRetention').value||'30';
-  var label=layers.join(' + ');
-  mtConfirm('整机备份','将后台执行 '+label+' 层备份（B 层约 6.1G，可能耗时较长）。\n打包期间 B 会暂停微信，结束后自动恢复。\n确认开始？',function(){
-    var fd=new FormData();fd.append('layers',layers.join(''));fd.append('password',pw);fd.append('retention',ret);
-    fetch('/api/full_backup',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(d){
-      if(typeof mtModal==='function')mtModal('整机备份',d.output||'无输出',null,{okText:'关闭'});
-      else showAlert(d.output||'完成',d.success?'success':'error');
-      fullBackupStatus();
-    }).catch(function(e){showAlert('启动失败: '+e.message,'error')});
-  });
 }

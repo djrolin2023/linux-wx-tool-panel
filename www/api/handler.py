@@ -26,6 +26,8 @@ from . import system_tools
 from . import backup_config
 from . import ddns
 from . import backup
+from . import local_backup
+from . import netdisk
 from . import remote_backup
 from . import cloud_auth
 from . import remote_dir
@@ -1120,6 +1122,12 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             mode = params.get('mode', [''])[0]
             args = params.get('args', [''])[0]
             return self.send_json(system_tools.run(tool, mode, args))
+        if endpoint == 'netdisk':
+            return self.send_json({
+                'success': True,
+                'enabled': netdisk.enabled(),
+                'count': len(netdisk.enabled()),
+            })
         if endpoint == 'backup_config':
             if params.get('action', [''])[0] == 'test':
                 return self.send_json(backup_config.test())
@@ -1768,7 +1776,18 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             return self.send_json(monitor.kill_process(pid, sig))
 
         if endpoint == 'backup_config':
+            # 网盘启用开关随配置一起落盘
+            for t, key in netdisk.ENABLE_KEYS.items():
+                data_key = 'enable_' + t
+                if data_key in post_data:
+                    post_data[key] = '1' if str(post_data.get(data_key)).lower() in ('1', 'true', 'yes', 'on') else ''
             return self.send_json(backup_config.save(post_data))
+
+        if endpoint == 'local_backup':
+            return self.send_json(local_backup.create(
+                post_data.get('kind', ''),
+                post_data.get('password', ''),
+                str(post_data.get('upload', '')).lower() in ('1', 'true', 'yes', 'on')))
 
         if endpoint == 'full_backup':
             return self.send_json(full_backup.start(
