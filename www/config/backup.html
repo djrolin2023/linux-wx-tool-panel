@@ -20,9 +20,6 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
           <input type="password" id="lbPassword" placeholder="密码（配置/全盘备份必填，至少4位）" style="flex:1;min-width:220px;font-size:.8rem;padding:6px 8px">
-          <label style="font-size:.8rem;display:flex;align-items:center;gap:4px">
-            <input type="checkbox" id="lbUpload"> 保存到网盘<span id="lbNetdiskHint" style="color:var(--text-muted)"></span>
-          </label>
         </div>
         <div class="btn-group">
           <button class="btn btn-primary btn-sm" onclick="localBackupStart()">开始备份</button>
@@ -59,20 +56,35 @@
       </div>
     </div>
 
-    <!-- 3. 自动备份时间 -->
+    <!-- 3. 自动备份 -->
     <div class="card" style="margin-top:14px">
-      <div class="card-header"><span class="icon">&#x23F0;</span>自动备份时间
-        <span class="diag-header-hint">每日自动执行一次配置备份</span>
+      <div class="card-header"><span class="icon">&#x23F0;</span>自动备份
+        <span class="diag-header-hint">从上一次备份算起，每隔一段周期执行一次</span>
       </div>
       <div class="card-body">
-        <div id="sysSchedOut" style="font-size:.8rem;margin-bottom:8px">加载中...</div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-          <span style="font-size:.8rem">每天</span>
-          <input type="number" id="sysSchedHour" min="0" max="23" placeholder="时" style="width:70px;font-size:.8rem;padding:6px">
-          <span style="font-size:.8rem">:</span>
-          <input type="number" id="sysSchedMinute" min="0" max="59" placeholder="分" style="width:70px;font-size:.8rem;padding:6px">
+        <div id="sysSchedOut" style="font-size:.8rem;margin-bottom:10px;background:var(--bg-secondary);padding:8px 10px;border-radius:8px">加载中...</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
+          <span style="font-size:.8rem">周期</span>
+          <select id="schedPreset" onchange="schedPresetChange()" style="font-size:.8rem;padding:6px 8px;min-width:130px">
+            <option value="1d">一天</option><option value="3d">三天</option>
+            <option value="7d">一星期</option><option value="30d">一个月</option>
+            <option value="custom">自定义</option>
+          </select>
+          <label style="font-size:.8rem;display:flex;align-items:center;gap:4px">
+            <input type="checkbox" id="schedNextDay0"> 从次日 0 时开始
+          </label>
+        </div>
+        <div id="schedCustom" style="display:none;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;font-size:.8rem">
+          <span>年<input type="number" id="schedY" min="0" max="5" placeholder="0-5" style="width:70px;font-size:.8rem;padding:6px"></span>
+          <span>月<input type="number" id="schedMo" min="0" max="11" placeholder="0-11" style="width:70px;font-size:.8rem;padding:6px"></span>
+          <span>日<input type="number" id="schedD" min="0" max="31" placeholder="0-31" style="width:70px;font-size:.8rem;padding:6px"></span>
+          <span>时<input type="number" id="schedH" min="0" max="23" placeholder="0-23" style="width:70px;font-size:.8rem;padding:6px"></span>
+          <span>分<input type="number" id="schedM" min="1" max="59" placeholder="1-59" style="width:70px;font-size:.8rem;padding:6px"></span>
+          <span style="color:var(--text-muted)">分必填 1-59，其余可空/0</span>
+        </div>
+        <div class="btn-group">
           <button class="btn btn-default btn-sm" onclick="sysSchedRefresh()">查看</button>
-          <button class="btn btn-primary btn-sm" onclick="sysSchedApply()">应用时间</button>
+          <button class="btn btn-primary btn-sm" onclick="sysSchedApply()">应用周期</button>
         </div>
       </div>
     </div>

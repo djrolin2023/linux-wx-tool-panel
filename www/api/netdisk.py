@@ -94,6 +94,30 @@ def upload_to_all(filepath):
             'ok': sum(1 for r in results if r['success'])}
 
 
+def upload_local(name):
+    """把本地已有备份包上传到所有启用网盘。"""
+    import re as _re
+    if not name or not _re.match(r'^[A-Za-z0-9_\-.]+$', name):
+        return {'success': False, 'output': '文件名不合法'}
+    paths = [os.path.join('/wechat/backup', name),
+             os.path.join('/wechat/backup/auto', name)]
+    filepath = None
+    for p in paths:
+        if os.path.isfile(p):
+            filepath = p
+            break
+    if not filepath:
+        return {'success': False, 'output': '未找到本地备份: %s' % name}
+    result = upload_to_all(filepath)
+    notify_backup_result('网盘上传', filepath, result)
+    if not result['count']:
+        return {'success': False, 'output': '未配置启用网盘，无法上传'}
+    out = '上传至云盘: %d/%d 成功\n' % (result['ok'], result['count'])
+    for r in result['results']:
+        out += '• %s: %s — %s\n' % (r['name'], '成功' if r['success'] else '失败', r.get('detail', ''))
+    return {'success': result['ok'] > 0, 'output': out.strip(), 'upload': result}
+
+
 def notify_backup_result(kind, filepath, upload=None, error=None):
     """备份/上传结果通知：成功失败都发，含文件名、大小、渠道。"""
     try:
