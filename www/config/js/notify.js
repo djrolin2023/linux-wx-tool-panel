@@ -488,12 +488,32 @@ function testChannel(cid) {
 /* ── 发送内容（左：层级树 = 事件大类 + 内容大类；右：所选大类的明细）── */
 
 var tagData = {groups:[], event_groups:[], events:[], selection:[], event_cfg:{}, defaults:[], order:null};
+
+/* 精简后的通知主题：一个主题同时收纳相关事件与正文内容项
+   ev = 事件大类 id 列表；ct = 内容大类 id 列表；gid = 用于正文大类拖拽排序的主 id */
+var TAG_THEMES = [
+  {id:'common',   name:'通用信息',   icon:'ℹ️', ev:[],                 ct:['common'],             gid:'common'},
+  {id:'service',  name:'服务与网络', icon:'🖥️', ev:['services','security'], ct:['service'],          gid:'service'},
+  {id:'resource', name:'系统资源',   icon:'📈', ev:['resource'],        ct:['resource'],           gid:'resource'},
+  {id:'change',   name:'配置变更',   icon:'📝', ev:['change'],          ct:['change'],             gid:'change'},
+  {id:'backup',   name:'备份与网盘', icon:'📦', ev:['backup'],          ct:['backup'],             gid:'backup'},
+  {id:'extra',    name:'AI 与留痕',  icon:'🤖', ev:['ai','memotrace'],  ct:['openclaw','memotrace'], gid:'openclaw'}
+];
 var currentEv = '';        // 选中的事件 id
-var selEvGrp = '';         // 选中的事件大类 id
-var selCtGrp = '';         // 选中的内容大类 id
-var rightMode = 'ev';      // 右侧明细：ev=事件列表  ct=内容项
-var evSearchQ = '';        // 事件搜索词（左树与右侧事件表同步过滤）
+var selTheme = '';         // 选中的主题 id
+var evSearchQ = '';        // 事件搜索词（左栏与右侧事件表同步过滤）
 var dragState = null;      // 拖拽状态 {level:'group'|'sub'|'item', gid, sid, iid}
+var tagSaveTimer = null;   // 自动保存防抖
+var tagSaveHint = '改动会自动保存';
+
+function themeById(id){
+  for(var i=0;i<TAG_THEMES.length;i++) if(TAG_THEMES[i].id===id) return TAG_THEMES[i];
+  return null;
+}
+function themeByEventGroup(gid){
+  for(var i=0;i<TAG_THEMES.length;i++) if(TAG_THEMES[i].ev.indexOf(gid)>=0) return TAG_THEMES[i];
+  return null;
+}
 
 function currentEventId(){
   return currentEv || '';
@@ -576,54 +596,47 @@ function tagTreeAll(){
   return out;
 }
 
-/* ── 左栏：层级（事件大类 + 内容大类，只做导航，明细统一在右侧）── */
+/* ── 左栏：精简主题导航（一个主题 = 相关事件 + 相关正文内容）── */
 function renderEventChips(){
   var box=document.getElementById('evChips');
   if(!box)return;
   var q=(evSearchQ||'').trim().toLowerCase();
-  var html='';
-  var evTotal=(tagData.events||[]).length;
-  var evMatch=0;
+  var html='<div class="ct-sec">通知主题</div>';
+  var evTotal=(tagData.events||[]).length, evMatch=0;
 
-  /* 事件大类 */
-  html+='<div class="ct-sec">事件大类</div>';
-  (tagData.event_groups||[]).forEach(function(g){
-    var all=(tagData.events||[]).filter(function(e){return e.group===g.id;});
-    var hit=all;
-    if(q){
-      hit=all.filter(function(e){
-        return ((e.name||'')+(e.id||'')+(e.desc||'')).toLowerCase().indexOf(q)>=0;
-      });
-      if(!hit.length && (g.name||'').toLowerCase().indexOf(q)<0) return;
-    }
+  TAG_THEMES.forEach(function(t){
+    var all=(tagData.events||[]).filter(function(e){return t.ev.indexOf(e.group)>=0;});
+    var hit=q?all.filter(function(e){
+      return ((e.name||'')+(e.id||'')+(e.desc||'')).toLowerCase().indexOf(q)>=0;
+    }):all;
+    if(q&&!hit.length&&(t.name||'').toLowerCase().indexOf(q)<0)return;
     evMatch+=hit.length;
+
     var onCount=all.filter(function(e){return e.enabled!==false;}).length;
-    var allOn=all.length>0 && onCount===all.length;
-    html+='<div class="ct-lv eg'+(selEvGrp===g.id?' active':'')+'" onclick="selectEvGroup(\''+esc(g.id)+'\')" title="'+esc(g.name)+'：点击在右侧查看该组事件">';
-    html+='<label class="ct-ev-cb" onclick="event.stopPropagation()" title="整组开关：批量启用/停用该组事件">'+
-          '<input type="checkbox"'+(allOn?' checked':'')+' onchange="tagSetGroupSend(\''+esc(g.id)+'\',this.checked)"></label>';
-    html+='<span class="ct-lv-nm">'+esc(g.name)+'</span>';
-    html+='<span class="ct-lv-cnt">'+(q?(hit.length+'/'+all.length):(onCount+'/'+all.length))+'</span>';
+    var allOn=all.length>0&&onCount===all.length;
+    var cp=0,ca=0;
+    t.ct.forEach(function(gid){
+      var g=null;
+      tagTreeAll().forEach(function(x){if(x.id===gid)g=x});
+      if(!g)return;
+      g.subgroups.forEach(function(sg){sg.items.forEach(function(it){ca++;if(selHas(it.id))cp++;})});
+    });
+
+    html+='<div class="ct-lv th'+(selTheme===t.id?' active':'')+'" data-theme="'+esc(t.id)+'" data-level="group" data-gid="'+esc(t.gid)+'" onclick="selectTheme(\''+esc(t.id)+'\')" ondragover="tagNodeDragOver(event,this)" ondrop="tagDropNode(event,this)" title="'+esc(t.name)+'：右侧查看该主题的事件与正文内容">';
+    html+='<span class="tg-grab" draggable="true" title="拖动调整正文大类顺序" ondragstart="tagDragStart(event,\'group\',\''+esc(t.gid)+'\')" ondragend="tagDragEnd(event)">&#x2807;</span>';
+    html+='<span class="ct-lv-nm">'+esc(t.name)+'</span>';
+    html+='<span class="ct-lv-cnt" title="事件 '+onCount+'/'+all.length+' · 正文 '+cp+'/'+ca+'">'+(all.length?(onCount+'/'+all.length):'—')+' · '+cp+'/'+ca+'</span>';
+    if(all.length){
+      html+='<label class="ct-sw ct-lv-sw" onclick="event.stopPropagation()" title="整组开关：启用/停用该主题的所有事件">'+
+            '<input type="checkbox"'+(allOn?' checked':'')+' onchange="tagSetGroupSend(\''+esc(t.id)+'\',this.checked)"><span class="slider"></span></label>';
+    }
     html+='</div>';
   });
 
-  /* 内容大类 */
-  html+='<div class="ct-sec">内容大类</div>';
-  tagTreeAll().forEach(function(g){
-    var gp=0,ga=0;
-    g.subgroups.forEach(function(sg){sg.items.forEach(function(it){ga++;if(selHas(it.id))gp++;})});
-    html+='<div class="ct-lv cg'+(selCtGrp===g.id?' active':'')+'" data-level="group" data-gid="'+esc(g.id)+'" onclick="selectContentGroup(\''+esc(g.id)+'\')" ondragover="tagNodeDragOver(event,this)" ondrop="tagDropNode(event,this)" title="'+esc(g.name)+'：点击在右侧查看并勾选内容项">';
-    html+='<span class="tg-grab" draggable="true" title="拖动调整大类顺序（决定正文里的先后）" ondragstart="tagDragStart(event,\'group\',\''+esc(g.id)+'\')" ondragend="tagDragEnd(event)">&#x2807;</span>';
-    html+='<span class="ct-lv-nm">'+esc(g.name)+'</span>';
-    if(g.shared)html+='<span class="ct-shared" title="全局共用：所有事件都适用，只配一次">共用</span>';
-    html+='<span class="ct-lv-cnt">'+gp+'/'+ga+'</span>';
-    html+='</div>';
-  });
-
-  if(!html)html='<div class="rec-empty">没有匹配的内容</div>';
+  if(!html)html='<div class="rec-empty">没有匹配的主题</div>';
   box.innerHTML=html;
   var cnt=document.getElementById('ctEvCount');
-  if(cnt)cnt.textContent=q?(evMatch+'/'+evTotal+' 个事件'):(evTotal+' 个事件');
+  if(cnt)cnt.textContent=q?(evMatch+'/'+evTotal+' 个事件'):(TAG_THEMES.length+' 个主题');
 }
 
 function filterEventChips(q){
@@ -632,22 +645,15 @@ function filterEventChips(q){
   renderContentPanel();
 }
 
-/* 选中事件大类 → 右侧显示该类下的事件列表 */
-function selectEvGroup(gid){
-  selEvGrp=gid;
-  rightMode='ev';
-  var items=(tagData.events||[]).filter(function(e){return e.group===gid;});
+/* 选中主题 → 右侧同时显示该主题的事件与正文内容 */
+function selectTheme(id){
+  var t=themeById(id);
+  if(!t)return;
+  selTheme=id;
+  var items=(tagData.events||[]).filter(function(e){return t.ev.indexOf(e.group)>=0;});
   if(!currentEv||!items.some(function(e){return e.id===currentEv;})){
     currentEv=items.length?items[0].id:'';
   }
-  renderEventChips();
-  renderContentPanel();
-}
-
-/* 选中内容大类 → 右侧显示该类下的子组与条目 */
-function selectContentGroup(gid){
-  selCtGrp=gid;
-  rightMode='ct';
   renderEventChips();
   renderContentPanel();
 }
@@ -656,8 +662,10 @@ function selectContentGroup(gid){
 function selectEvent(k){
   currentEv=k;
   var ev=tagEventById(k);
-  if(ev){ selEvGrp=ev.group; rightMode='ev'; }
-  renderEventChips();
+  if(ev){
+    var t=themeByEventGroup(ev.group);
+    if(t&&selTheme!==t.id){selTheme=t.id;renderEventChips();}
+  }
   renderContentPanel();
 }
 
@@ -680,64 +688,64 @@ function renderContentPanel(){
         '<span class="ev-ctl">实际会带 <b>'+tagEvItemCount(ev.id)+'</b> 项内容</span>'+
         '</div>';
     }else{
-      head.innerHTML='<div class="ct-main-head"><span class="ev-desc">在左侧选择事件大类或内容大类，右侧显示其明细</span></div>';
+      head.innerHTML='<div class="ct-main-head"><span class="ev-desc">左侧选主题，右侧同时配置该主题的通知事件与正文内容</span></div>';
     }
   }
 
-  var html='';
-  if(rightMode==='ct'&&selCtGrp){
-    html=renderContentDetail(selCtGrp);
-  }else{
-    html=renderEventDetail(selEvGrp);
-  }
-  box.innerHTML=html;
+  box.innerHTML=renderEventDetail(selTheme)+renderContentDetail(selTheme);
   tagRefreshCounts();
 }
 
-/* 右栏：事件大类下的事件列表（勾选框 = 变更了是否要发送） */
-function renderEventDetail(gid){
-  var g=null;
-  (tagData.event_groups||[]).forEach(function(x){if(x.id===gid)g=x});
+/* 右栏：主题下的事件列表（右侧拨动开关 = 变更了是否要发送） */
+function renderEventDetail(tid){
+  var t=themeById(tid);
+  if(!t||!t.ev.length)return '';
   var q=(evSearchQ||'').trim().toLowerCase();
   var items=(tagData.events||[]).filter(function(e){
-    if(e.group!==gid)return false;
+    if(t.ev.indexOf(e.group)<0)return false;
     if(!q)return true;
     return ((e.name||'')+(e.id||'')+(e.desc||'')).toLowerCase().indexOf(q)>=0;
   });
-  if(!g)return '<div class="rec-empty">请在左侧选择一个事件大类</div>';
-  if(!items.length)return '<div class="rec-empty">没有匹配的事件</div>';
-  var onCount=items.filter(function(e){return e.enabled!==false;}).length;
   var html='<div class="ct-table">';
-  html+='<div class="ct-table-head"><span class="ct-th-lv">事件</span><span class="ct-th-ev">说明</span></div>';
+  html+='<div class="ct-table-head"><span class="ct-th-lv">通知事件</span><span class="ct-th-ev">说明</span><span class="ct-th-sw">发送</span></div>';
+  if(!items.length){
+    html+='<div class="rec-empty">没有匹配的事件</div></div>';
+    return html;
+  }
   items.forEach(function(e){
     var on=(e.enabled!==false);
     var lv=e.severity==='critical'?'lv-crit':(e.severity==='warning'?'lv-warn':'');
     html+='<div class="ct-row'+(e.id===currentEv?' active':'')+'" data-key="'+esc(e.id)+'" onclick="selectEvent(\''+e.id+'\')">';
     html+='<span class="ct-row-lv">';
-    html+='<label class="ct-ev-cb" onclick="event.stopPropagation()" title="变更了是否要发送">'+
-          '<input type="checkbox"'+(on?' checked':'')+' onchange="tagSetEventSend(\''+e.id+'\',this.checked)"></label>';
     html+='<span class="ct-row-dot '+lv+'"></span>';
     html+='<span class="ct-row-ico">'+(e.icon||'')+'</span>';
     html+='<span class="ct-row-nm">'+esc(e.name)+'</span>';
     html+='<span class="ct-row-tag">'+esc(e.severity_label||'信息')+'</span>';
     html+='</span>';
     html+='<span class="ct-row-desc">'+esc(e.desc||'')+' · 实际会带 '+tagEvItemCount(e.id)+' 项内容</span>';
+    html+='<span class="ct-row-sw"><label class="ct-sw" onclick="event.stopPropagation()" title="变更了是否要发送">'+
+          '<input type="checkbox"'+(on?' checked':'')+' onchange="tagSetEventSend(\''+e.id+'\',this.checked)"><span class="slider"></span></label></span>';
     html+='</div>';
   });
   html+='</div>';
   return html;
 }
 
-/* 右栏：内容大类下的子组与条目（全局共用一份，可拖拽排序） */
-function renderContentDetail(gid){
-  var g=null;
-  tagTreeAll().forEach(function(x){if(x.id===gid)g=x});
-  if(!g)return '<div class="rec-empty">请在左侧选择一个内容大类</div>';
-  var html='<div class="ct-subtree">';
-  if(g.shared){
-    html+='<div class="ct-shared-note">该大类全局共用：所有事件都适用，勾一次即可，不用每个事件单独配。</div>';
-  }
-  g.subgroups.forEach(function(sg){
+/* 右栏：主题下的正文内容（全局共用一份，可拖拽排序） */
+function renderContentDetail(tid){
+  var t=themeById(tid);
+  if(!t||!t.ct.length)return '';
+  var html='';
+  t.ct.forEach(function(gid){
+    var g=null;
+    tagTreeAll().forEach(function(x){if(x.id===gid)g=x});
+    if(!g)return;
+    html+='<div class="ct-subtree">';
+    html+='<div class="ct-sec">正文 · '+esc(g.name)+(g.shared?'（全局共用）':'')+'</div>';
+    if(g.shared){
+      html+='<div class="ct-shared-note">该大类全局共用：所有事件都适用，勾一次即可，不用每个事件单独配。</div>';
+    }
+    g.subgroups.forEach(function(sg){
     var sp=0;
     sg.items.forEach(function(it){if(selHas(it.id))sp++});
     html+='<div class="tg-node sub" data-level="sub" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" ondragover="tagNodeDragOver(event,this)" ondrop="tagDropNode(event,this)">';
@@ -757,20 +765,22 @@ function renderContentDetail(gid){
       var applies=tagApplies(it,currentEv);
       html+='<div class="tg-item'+(applies?'':' off')+'" data-level="item" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" data-iid="'+esc(it.id)+'" ondragover="tagItemDragOver(event,this)" ondrop="tagDropItem(event,this)">';
       html+='<span class="tg-grab" draggable="true" title="拖动调整条目顺序" ondragstart="tagDragStart(event,\'item\',\''+esc(g.id)+'\',\''+esc(sg.id)+'\',\''+esc(it.id)+'\')" ondragend="tagDragEnd(event)">&#x2807;</span>';
-      html+='<label style="flex:1;min-width:0;cursor:pointer">';
+      html+='<div class="tg-item-main" onclick="tagToggleMain(this)" title="点击切换该内容项">';
       html+='<span class="tg-item-row">';
-      html+='<input type="checkbox" data-tag="'+esc(it.id)+'"'+(on?' checked':'')+' onchange="tagToggle(this)">';
       html+='<span class="tg-item-ic">'+(it.icon||'')+'</span><span class="tg-item-label">'+esc(it.label)+'</span>'+
             (it.unit?'<span class="tg-item-unit">'+esc(it.unit)+'</span>':'')+
             '<span class="tg-item-scope" title="适用事件：'+esc(tagScopeText(it))+'">'+esc(tagScopeText(it))+'</span>';
       html+='</span>';
       if(it.desc)html+='<span class="tg-item-desc">'+esc(it.desc)+'</span>';
-      html+='</label>';
+      html+='</div>';
+      html+='<span class="tg-item-sw"><label class="ct-sw" onclick="event.stopPropagation()" title="是否随通知发送该内容">'+
+            '<input type="checkbox" data-tag="'+esc(it.id)+'"'+(on?' checked':'')+' onchange="tagToggle(this)"><span class="slider"></span></label></span>';
       html+='</div>';
     });
     html+='</div></div></div>';
+    });
+    html+='</div>';
   });
-  html+='</div>';
   return html;
 }
 
@@ -872,10 +882,68 @@ function tagDropNode(e, el){
   tagMarkDirty();
 }
 
-/* 标记顺序已改动 */
-function tagMarkDirty(){
+/* 自动保存：勾选、开关、静默时间或顺序改动后 500ms 落盘 */
+function scheduleTagSave(){
+  tagSaveHint='正在保存…';
+  updateTagTip();
+  clearTimeout(tagSaveTimer);
+  tagSaveTimer=setTimeout(function(){saveTagSelection(true);},500);
+}
+
+function updateTagTip(){
+  var gTotal=0,gPick=0,evPick=0;
+  tagTreeAll().forEach(function(g){
+    g.subgroups.forEach(function(sg){
+      sg.items.forEach(function(it){
+        gTotal++;
+        if(selHas(it.id))gPick++;
+        if(tagApplies(it,currentEv)&&selHas(it.id))evPick++;
+      });
+    });
+  });
+  var ev=tagEventById(currentEv);
+  var tipText='内容项全局共用一份：已勾选 '+gPick+'/'+gTotal+' 项'+
+    (ev?('；当前事件「'+ev.name+'」实际会带 '+evPick+' 项'):'')+
+    ' · '+tagSaveHint;
   var tip=document.getElementById('tgTip');
-  if(tip)tip.textContent='顺序已调整，记得点「保存发送配置」才会生效。';
+  if(tip)tip.textContent=tipText;
+
+  var badge=document.getElementById('tagSaveStatus');
+  if(!badge)return;
+  var cls='save-status';
+  if(tagSaveHint.indexOf('正在保存')===0)cls+=' saving';
+  else if(tagSaveHint.indexOf('已自动保存')===0)cls+=' ok';
+  else if(tagSaveHint.indexOf('保存失败')===0)cls+=' err';
+  badge.className=cls;
+  badge.textContent=tagSaveHint;
+}
+
+/* 标记顺序已改动 */
+function tagMarkDirty(){ scheduleTagSave(); }
+
+/* 保存内容项勾选（全局一份）+ 事件开关/静默分钟 + 三级顺序 */
+function saveTagSelection(silent){
+  clearTimeout(tagSaveTimer);
+  fetch('/api/notify_tags',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({selection:selList(), events:tagData.event_cfg, order:tagData.order})
+  }).then(function(r){return r.json()}).then(function(d){
+    if(d.success){
+      tagSaveHint='已自动保存 '+new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      updateTagTip();
+      if(!silent)showPopup('发送配置已保存','success');
+      if(typeof loadNotifyStats==='function')loadNotifyStats();
+    }else{
+      tagSaveHint='保存失败：'+(d.msg||'未知错误');
+      updateTagTip();
+      showPopup('保存失败: '+(d.msg||'未知错误'),'error');
+    }
+  }).catch(function(e){
+    tagSaveHint='保存失败：'+e.message;
+    updateTagTip();
+    showPopup('保存失败: '+e.message,'error');
+  });
 }
 
 /* 恢复默认顺序（取目录定义的原始顺序，而不是当前已保存的顺序） */
@@ -898,8 +966,16 @@ function tagResetOrder(){
   }
   renderContentPanel();
   renderEventChips();
-  tagMarkDirty();
-  showPopup('已恢复默认顺序，记得点「保存发送配置」','success');
+  scheduleTagSave();
+  showPopup('已恢复默认顺序，正在自动保存','success');
+}
+
+/* 点击内容项文字区域 = 切换右侧开关 */
+function tagToggleMain(el){
+  var row=el.closest?el.closest('.tg-item'):null;
+  if(!row)return;
+  var cb=row.querySelector('input[data-tag]');
+  if(cb)cb.click();
 }
 
 /* 勾选/取消一个内容项（全局共用一份；就地更新计数，不整树重渲染） */
@@ -908,35 +984,34 @@ function tagToggle(cb){
   if(cb.checked) selAdd(tag);
   else selDel(tag);
   tagRefreshCounts();
+  scheduleTagSave();
 }
 
-/* 重算各大类/子组的「已勾/总数」计数与底部提示 */
+/* 重算子组计数与主题行的「事件/正文」计数 */
 function tagRefreshCounts(){
   var tree=tagTreeAll();
-  var gTotal=0,gPick=0,evPick=0;
   tree.forEach(function(g){
-    var gp=0,ga=0;
     g.subgroups.forEach(function(sg){
       var sp=0;
-      sg.items.forEach(function(it){
-        ga++;
-        if(selHas(it.id)){sp++;gp++;}
-        if(tagApplies(it,currentEv)&&selHas(it.id))evPick++;
-      });
+      sg.items.forEach(function(it){if(selHas(it.id))sp++;});
       var node=document.querySelector('#evPanel .tg-node.sub[data-gid="'+g.id+'"][data-sid="'+sg.id+'"] .tg-node-count');
       if(node)node.textContent=sp+'/'+sg.items.length;
     });
-    gTotal+=ga;gPick+=gp;
-    var cnt=document.querySelector('#evChips .ct-lv.cg[data-gid="'+g.id+'"] .ct-lv-cnt');
-    if(cnt)cnt.textContent=gp+'/'+ga;
   });
-  var tip=document.getElementById('tgTip');
-  var ev=tagEventById(currentEv);
-  if(tip){
-    tip.textContent='内容项全局共用一份：已勾选 '+gPick+'/'+gTotal+' 项'+
-      (ev?('；当前事件「'+ev.name+'」实际会带 '+evPick+' 项'):'')+
-      '。拖动 ⠿ 可调整大类 / 子组 / 条目顺序，改动后记得点「保存发送配置」。';
-  }
+  TAG_THEMES.forEach(function(t){
+    var node=document.querySelector('#evChips .ct-lv[data-theme="'+t.id+'"] .ct-lv-cnt');
+    if(!node)return;
+    var all=(tagData.events||[]).filter(function(e){return t.ev.indexOf(e.group)>=0;});
+    var on=all.filter(function(e){return e.enabled!==false;}).length;
+    var cp=0,ca=0;
+    t.ct.forEach(function(gid){
+      var g=null;
+      tree.forEach(function(x){if(x.id===gid)g=x});
+      if(g)g.subgroups.forEach(function(sg){sg.items.forEach(function(it){ca++;if(selHas(it.id))cp++;})});
+    });
+    node.textContent=(all.length?(on+'/'+all.length):'—')+' · '+cp+'/'+ca;
+  });
+  updateTagTip();
 }
 
 /* 某个子组内全选 / 清空（全局共用一份） */
@@ -954,6 +1029,7 @@ function tagSubAll(gid, sid, on){
   renderContentPanel();
   renderEventChips();
   if(typeof loadNotifyStats==='function') loadNotifyStats();
+  scheduleTagSave();
 }
 
 /* 事件级设置（静默分钟） */
@@ -962,6 +1038,7 @@ function tagSetEventCfg(k, field, val){
   var cfg=tagData.event_cfg[k]=tagData.event_cfg[k]||{};
   cfg[field]=val;
   renderEventChips();
+  scheduleTagSave();
 }
 
 /* 单个事件：变更了是否要发送 */
@@ -972,12 +1049,15 @@ function tagSetEventSend(k, on){
   renderEventChips();
   renderContentPanel();
   if(typeof loadNotifyStats==='function') loadNotifyStats();
+  scheduleTagSave();
 }
 
-/* 事件分组：整组开关 */
-function tagSetGroupSend(gid, on){
+/* 主题整组开关：启用/停用该主题下的所有事件 */
+function tagSetGroupSend(tid, on){
+  var t=themeById(tid);
+  if(!t)return;
   (tagData.events||[]).forEach(function(e){
-    if(e.group!==gid)return;
+    if(t.ev.indexOf(e.group)<0)return;
     e.enabled=!!on;
     var cfg=tagData.event_cfg[e.id]=tagData.event_cfg[e.id]||{};
     cfg.enabled=!!on;
@@ -985,6 +1065,7 @@ function tagSetGroupSend(gid, on){
   renderEventChips();
   renderContentPanel();
   if(typeof loadNotifyStats==='function') loadNotifyStats();
+  scheduleTagSave();
 }
 
 /* 恢复默认勾选（全局一份） */
@@ -994,19 +1075,8 @@ function tagResetCurrent(){
   tagData.selection=def.slice();
   renderContentPanel();
   renderEventChips();
-  showPopup('已恢复默认勾选，记得点「保存发送配置」','success');
-}
-
-/* 保存内容项勾选（全局一份）+ 事件开关/静默分钟 + 三级顺序 */
-function saveTagSelection(){
-  fetch('/api/notify_tags',{
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({selection:selList(), events:tagData.event_cfg, order:tagData.order})
-  }).then(function(r){return r.json()}).then(function(d){
-    showPopup(d.success?'发送配置已保存':('保存失败: '+(d.msg||'未知错误')), d.success?'success':'error');
-    if(d.success)loadNotifyTags();
-  }).catch(function(e){showPopup('保存失败: '+e.message,'error')});
+  scheduleTagSave();
+  showPopup('已恢复默认勾选，正在自动保存','success');
 }
 
 /* 预览该事件按当前勾选拼出来的消息（不发送） */
@@ -1075,10 +1145,15 @@ function loadNotifyTags(){
       currentEv = (tagData.events||[]).length ? tagData.events[0].id : '';
     }
     var ev=tagEventById(currentEv);
-    if(ev&&!selEvGrp) selEvGrp=ev.group;
-    // 首次进入默认展示事件大类；之后保持用户当前所在的大类
-    if(!selEvGrp&&!selCtGrp&&ev) selEvGrp=ev.group;
-    if(!selCtGrp&&(tagData.groups||[]).length) selCtGrp=tagData.groups[0].id;
+    // 首次进入默认展示第一个主题，之后保持用户当前主题
+    if(!selTheme){
+      var t=(ev?themeByEventGroup(ev.group):null)||TAG_THEMES[0];
+      selTheme=t.id;
+      if(!ev){
+        var first=(tagData.events||[]).filter(function(e){return t.ev.indexOf(e.group)>=0;})[0];
+        currentEv=first?first.id:'';
+      }
+    }
     renderEventChips();
     renderContentPanel();
     if(typeof loadNotifyStats==='function') loadNotifyStats();
