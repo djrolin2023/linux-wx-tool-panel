@@ -21,214 +21,292 @@ from datetime import datetime
 from .config import NOTIFY_TAGS_FILE, load_env
 
 # ─────────────────────────────────────────────────────────────
-# 一、内容大类（= 页面卡片）
+# 一、内容目录（大类 → 子组 → 条目 三层树）
 # ─────────────────────────────────────────────────────────────
+# 大类：按面板功能域划分，如「服务配置」「备份管理」
+# 子组：大类下的具体功能模块，如「基础配置」「远程桌面」「创建备份」
+# 条目：卡片里的一个复选框 = 一个可发送的内容项
 TAG_GROUPS = [
     {
         'id': 'common', 'name': '通用信息', 'icon': 'ℹ️',
         'desc': '每条通知都适用的基本信息',
-        'items': [
-            {'id': 'title', 'label': '标题名', 'icon': '🏷️',
-             'desc': '通知标题，如「配置已保存」「微信掉线」', 'sample': '配置已保存'},
-            {'id': 'event', 'label': '事项', 'icon': '📌',
-             'desc': '发生了什么事的文字说明', 'sample': '面板配置已保存'},
-            {'id': 'machine', 'label': '机器名', 'icon': '🖥️',
-             'desc': '本机主机名', 'sample': 'wechat-server'},
-            {'id': 'time', 'label': '时间', 'icon': '🕐',
-             'desc': '通知发出时间', 'sample': '2026-12-05 15:04:05'},
-            {'id': 'severity', 'label': '严重级别', 'icon': '🚦',
-             'desc': '信息 / 警告 / 严重', 'sample': '信息'},
+        'subgroups': [
+            {'id': 'basic', 'name': '基本信息', 'icon': '🏷️',
+             'desc': '标题、事项、机器、时间、级别',
+             'items': [
+                 {'id': 'title', 'label': '标题名', 'icon': '🏷️',
+                  'desc': '通知标题，如「配置已保存」「微信掉线」', 'sample': '配置已保存'},
+                 {'id': 'event', 'label': '事项', 'icon': '📌',
+                  'desc': '发生了什么事的文字说明', 'sample': '面板配置已保存'},
+                 {'id': 'machine', 'label': '机器名', 'icon': '🖥️',
+                  'desc': '本机主机名', 'sample': 'wechat-server'},
+                 {'id': 'time', 'label': '时间', 'icon': '🕐',
+                  'desc': '通知发出时间', 'sample': '2026-12-05 15:04:05'},
+                 {'id': 'severity', 'label': '严重级别', 'icon': '🚦',
+                  'desc': '信息 / 警告 / 严重', 'sample': '信息'},
+             ]},
+        ],
+    },
+    {
+        'id': 'service', 'name': '服务配置', 'icon': '⚙️',
+        'desc': '面板基础配置与各功能模块的运行信息',
+        'subgroups': [
+            {'id': 'basic', 'name': '基础配置', 'icon': '🔧',
+             'desc': '面板密码、端口、网关等基础设置',
+             'items': [
+                 {'id': 'panel_password', 'label': '面板密码状态', 'icon': '🔑',
+                  'desc': '面板登录密码是否已自定义', 'sample': '已自定义'},
+                 {'id': 'pwd_type', 'label': '密码类型', 'icon': '🖥️',
+                  'desc': '本次变更的是 VNC 还是 RDP 密码',
+                  'events': ['password_change', 'rdp_vnc_password_change'], 'sample': 'VNC 直连'},
+                 {'id': 'ports', 'label': '端口映射', 'icon': '🔌',
+                  'desc': '对外暴露的端口与对应服务', 'sample': '80→面板, 8060→noVNC'},
+                 {'id': 'gateway', 'label': '默认网关', 'icon': '🚪',
+                  'desc': '局域网默认网关', 'sample': '192.168.1.1'},
+                 {'id': 'lan_ip', 'label': '内网 IP', 'icon': '🏠',
+                  'desc': '本机局域网地址', 'sample': '192.168.1.10'},
+             ]},
+            {'id': 'rdp', 'name': '远程桌面', 'icon': '🖥️',
+             'desc': '远程桌面里能看到的信息',
+             'items': [
+                 {'id': 'wechat_status', 'label': '微信运行状态', 'icon': '📴',
+                  'desc': '微信进程是否在运行', 'sample': '运行中'},
+                 {'id': 'wechat_pid', 'label': '微信进程 PID', 'icon': '🔢',
+                  'desc': '微信主进程号', 'sample': '1234'},
+                 {'id': 'wechat_version', 'label': '微信版本', 'icon': '🏷️',
+                  'desc': '已安装的微信版本号', 'sample': '4.0.6.17'},
+             ]},
+            {'id': 'domain', 'name': '域名反代', 'icon': '🔗',
+             'desc': '主域名、出口 IP 与反代规则',
+             'items': [
+                 {'id': 'main_domain', 'label': '主域名', 'icon': '🔗',
+                  'desc': '面板配置的主域名', 'sample': 'wx.wl.gd.cn'},
+                 {'id': 'public_ip', 'label': '外网 IP', 'icon': '🌍',
+                  'desc': '本机公网 IPv4', 'sample': '1.2.3.4'},
+                 {'id': 'ipv6', 'label': 'IPv6 地址', 'icon': '6️⃣',
+                  'desc': '本机公网 IPv6', 'sample': '240e:xxxx::1'},
+                 {'id': 'proxy_rules', 'label': '反代规则数', 'icon': '🔀',
+                  'desc': '当前生效的反向代理规则条数', 'sample': '10'},
+             ]},
+            {'id': 'ssl', 'name': 'SSL 证书', 'icon': '🔒',
+             'desc': '当前生效证书的信息',
+             'items': [
+                 {'id': 'ssl_domain', 'label': '证书域名', 'icon': '🔐',
+                  'desc': '当前生效证书绑定的域名', 'sample': 'wx.wl.gd.cn'},
+                 {'id': 'ssl_issuer', 'label': '证书签发者', 'icon': '📜',
+                  'desc': '证书签发机构', 'sample': "Let's Encrypt"},
+                 {'id': 'ssl_expire_date', 'label': '证书到期日', 'icon': '📅',
+                  'desc': '证书过期日期', 'sample': '2026-12-25'},
+                 {'id': 'ssl_days_left', 'label': '证书剩余天数', 'icon': '⏳', 'unit': '天',
+                  'desc': '距离证书过期还有多少天', 'sample': '20'},
+             ]},
+            {'id': 'ddns', 'name': 'DDNS', 'icon': '📡',
+             'desc': 'DDNS-GO 解析状态',
+             'items': [
+                 {'id': 'ddns_status', 'label': 'DDNS 状态', 'icon': '📡',
+                  'desc': 'DDNS-GO 服务运行状态', 'sample': '运行中'},
+                 {'id': 'ddns_domains', 'label': 'DDNS 域名', 'icon': '🏷️',
+                  'desc': '交给 DDNS 解析的域名清单', 'sample': 'wx.wl.gd.cn'},
+             ]},
+            {'id': 'notify', 'name': '通知', 'icon': '🔔',
+             'desc': '通知渠道自身的状态',
+             'items': [
+                 {'id': 'channel_count', 'label': '通知渠道数', 'icon': '📡',
+                  'desc': '当前已启用的通知渠道数量', 'sample': '3'},
+             ]},
         ],
     },
     {
         'id': 'resource', 'name': '系统资源', 'icon': '📈',
         'desc': 'CPU / 内存 / 磁盘 / 负载等实时读数',
-        'items': [
-            {'id': 'cpu_percent', 'label': 'CPU 使用率', 'icon': '🔥', 'unit': '%',
-             'desc': '当前 CPU 使用率', 'sample': '12.7'},
-            {'id': 'memory_percent', 'label': '内存使用率', 'icon': '💧', 'unit': '%',
-             'desc': '当前内存使用率', 'sample': '43.1'},
-            {'id': 'memory_total', 'label': '内存总量', 'icon': '🧠',
-             'desc': '物理内存总量', 'sample': '3050MB'},
-            {'id': 'memory_used', 'label': '内存已用', 'icon': '🧠',
-             'desc': '已使用内存', 'sample': '1800MB'},
-            {'id': 'disk_percent', 'label': '磁盘使用率', 'icon': '💾', 'unit': '%',
-             'desc': '根分区使用率', 'sample': '63'},
-            {'id': 'disk_total', 'label': '磁盘总量', 'icon': '💾',
-             'desc': '根分区总容量', 'sample': '40G'},
-            {'id': 'disk_used', 'label': '磁盘已用', 'icon': '💾',
-             'desc': '根分区已用容量', 'sample': '25G'},
-            {'id': 'disk_available', 'label': '磁盘剩余', 'icon': '💾',
-             'desc': '根分区可用容量', 'sample': '15G'},
-            {'id': 'load', 'label': '系统负载', 'icon': '⚖️',
-             'desc': '1/5/15 分钟平均负载', 'sample': '0.52 0.48 0.41'},
-            {'id': 'uptime', 'label': '运行时长', 'icon': '⏱️',
-             'desc': '本机已运行时长', 'sample': '3 天 2 小时'},
-            {'id': 'process_count', 'label': '进程数', 'icon': '🧩',
-             'desc': '当前进程总数', 'sample': '187'},
+        'subgroups': [
+            {'id': 'cpu', 'name': 'CPU', 'icon': '🔥',
+             'desc': '处理器占用率',
+             'items': [
+                 {'id': 'cpu_percent', 'label': 'CPU 使用率', 'icon': '🔥', 'unit': '%',
+                  'desc': '当前 CPU 使用率', 'sample': '12.7'},
+             ]},
+            {'id': 'mem', 'name': '内存', 'icon': '💧',
+             'desc': '内存占用情况',
+             'items': [
+                 {'id': 'memory_percent', 'label': '内存使用率', 'icon': '💧', 'unit': '%',
+                  'desc': '当前内存使用率', 'sample': '43.1'},
+                 {'id': 'memory_total', 'label': '内存总量', 'icon': '🧠',
+                  'desc': '物理内存总量', 'sample': '3050MB'},
+                 {'id': 'memory_used', 'label': '内存已用', 'icon': '🧠',
+                  'desc': '已使用内存', 'sample': '1800MB'},
+             ]},
+            {'id': 'disk', 'name': '磁盘', 'icon': '💾',
+             'desc': '根分区容量占用',
+             'items': [
+                 {'id': 'disk_percent', 'label': '磁盘使用率', 'icon': '💾', 'unit': '%',
+                  'desc': '根分区使用率', 'sample': '63'},
+                 {'id': 'disk_total', 'label': '磁盘总量', 'icon': '💾',
+                  'desc': '根分区总容量', 'sample': '40G'},
+                 {'id': 'disk_used', 'label': '磁盘已用', 'icon': '💾',
+                  'desc': '根分区已用容量', 'sample': '25G'},
+                 {'id': 'disk_available', 'label': '磁盘剩余', 'icon': '💾',
+                  'desc': '根分区可用容量', 'sample': '15G'},
+             ]},
+            {'id': 'misc', 'name': '负载与进程', 'icon': '⚖️',
+             'desc': '负载、运行时长与进程数',
+             'items': [
+                 {'id': 'load', 'label': '系统负载', 'icon': '⚖️',
+                  'desc': '1/5/15 分钟平均负载', 'sample': '0.52 0.48 0.41'},
+                 {'id': 'uptime', 'label': '运行时长', 'icon': '⏱️',
+                  'desc': '本机已运行时长', 'sample': '3 天 2 小时'},
+                 {'id': 'process_count', 'label': '进程数', 'icon': '🧩',
+                  'desc': '当前进程总数', 'sample': '187'},
+             ]},
         ],
     },
     {
-        'id': 'wechat', 'name': '微信状态', 'icon': '💬',
-        'desc': '微信进程与版本信息',
-        'items': [
-            {'id': 'wechat_status', 'label': '微信运行状态', 'icon': '📴',
-             'desc': '微信进程是否在运行', 'sample': '运行中'},
-            {'id': 'wechat_pid', 'label': '微信进程 PID', 'icon': '🔢',
-             'desc': '微信主进程号', 'sample': '1234'},
-            {'id': 'wechat_version', 'label': '微信版本', 'icon': '🏷️',
-             'desc': '已安装的微信版本号', 'sample': '4.0.6.17'},
-        ],
-    },
-    {
-        'id': 'network', 'name': '网络与域名', 'icon': '🌐',
-        'desc': '域名、IP、反代与 DDNS',
-        'items': [
-            {'id': 'main_domain', 'label': '主域名', 'icon': '🔗',
-             'desc': '面板配置的主域名', 'sample': 'wx.wl.gd.cn'},
-            {'id': 'lan_ip', 'label': '内网 IP', 'icon': '🏠',
-             'desc': '本机局域网地址', 'sample': '192.168.1.10'},
-            {'id': 'public_ip', 'label': '外网 IP', 'icon': '🌍',
-             'desc': '本机公网 IPv4', 'sample': '1.2.3.4'},
-            {'id': 'ipv6', 'label': 'IPv6 地址', 'icon': '6️⃣',
-             'desc': '本机公网 IPv6', 'sample': '240e:xxxx::1'},
-            {'id': 'gateway', 'label': '默认网关', 'icon': '🚪',
-             'desc': '局域网默认网关', 'sample': '192.168.1.1'},
-            {'id': 'proxy_rules', 'label': '反代规则数', 'icon': '🔀',
-             'desc': '当前生效的反向代理规则条数', 'sample': '10'},
-            {'id': 'ports', 'label': '端口映射', 'icon': '🔌',
-             'desc': '对外暴露的端口与对应服务', 'sample': '80→面板, 8060→noVNC'},
-            {'id': 'ddns_status', 'label': 'DDNS 状态', 'icon': '📡',
-             'desc': 'DDNS-GO 服务运行状态', 'sample': '运行中'},
-            {'id': 'ddns_domains', 'label': 'DDNS 域名', 'icon': '🏷️',
-             'desc': '交给 DDNS 解析的域名清单', 'sample': 'wx.wl.gd.cn'},
-        ],
-    },
-    {
-        'id': 'security', 'name': '安全与证书', 'icon': '🔒',
-        'desc': 'SSL 证书、面板密码与渠道情况',
-        'items': [
-            {'id': 'ssl_domain', 'label': '证书域名', 'icon': '🔐',
-             'desc': '当前生效证书绑定的域名', 'sample': 'wx.wl.gd.cn'},
-            {'id': 'ssl_issuer', 'label': '证书签发者', 'icon': '📜',
-             'desc': '证书签发机构', 'sample': "Let's Encrypt"},
-            {'id': 'ssl_expire_date', 'label': '证书到期日', 'icon': '📅',
-             'desc': '证书过期日期', 'sample': '2026-12-25'},
-            {'id': 'ssl_days_left', 'label': '证书剩余天数', 'icon': '⏳', 'unit': '天',
-             'desc': '距离证书过期还有多少天', 'sample': '20'},
-            {'id': 'panel_password', 'label': '面板密码状态', 'icon': '🔑',
-             'desc': '面板登录密码是否已自定义', 'sample': '已自定义'},
-            {'id': 'pwd_type', 'label': '密码类型', 'icon': '🖥️',
-             'desc': '本次变更的是 VNC 还是 RDP 密码',
-             'events': ['password_change', 'rdp_vnc_password_change'], 'sample': 'VNC 直连'},
-            {'id': 'channel_count', 'label': '通知渠道数', 'icon': '📡',
-             'desc': '当前已启用的通知渠道数量', 'sample': '3'},
-        ],
-    },
-    {
-        'id': 'backup', 'name': '备份与网盘', 'icon': '📦',
+        'id': 'backup', 'name': '备份管理', 'icon': '📦',
         'desc': '备份文件与网盘上传情况',
-        'items': [
-            {'id': 'backup_type', 'label': '备份类型', 'icon': '🗂️',
-             'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
-             'desc': '本次备份的类型', 'sample': '系统配置备份'},
-            {'id': 'backup_file', 'label': '备份文件名', 'icon': '📄',
-             'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
-             'desc': '生成的备份文件名字', 'sample': 'wechat_backup_20261205_150405.bin'},
-            {'id': 'backup_size', 'label': '备份大小', 'icon': '📏',
-             'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
-             'desc': '备份文件体积', 'sample': '12.3 KB'},
-            {'id': 'upload_summary', 'label': '网盘上传结果', 'icon': '☁️',
-             'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
-             'desc': '各网盘上传成功数，如 2/3 成功', 'sample': '2/3 成功'},
-            {'id': 'upload_details', 'label': '网盘渠道明细', 'icon': '🧾',
-             'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
-             'desc': '每个网盘逐条的成功/失败详情', 'sample': '• 阿里云盘: 成功'},
-            {'id': 'backup_error', 'label': '备份错误', 'icon': '❗',
-             'events': ['backup_failed'],
-             'desc': '失败原因原文', 'sample': '磁盘空间不足'},
-            {'id': 'netdisk_list', 'label': '已启用网盘', 'icon': '☁️',
-             'desc': '当前启用并已配置好的网盘清单', 'sample': '阿里云盘'},
-            {'id': 'backup_count', 'label': '本机备份数量', 'icon': '🗃️',
-             'desc': '本机留存的备份文件个数', 'sample': '12'},
-            {'id': 'backup_last', 'label': '最近备份时间', 'icon': '🕘',
-             'desc': '最近一次备份发生的时间', 'sample': '2026-12-05 03:30:00'},
-        ],
-    },
-    {
-        'id': 'openclaw', 'name': 'OpenClaw AI', 'icon': '🦞',
-        'desc': '小龙虾网关与模型状态',
-        'items': [
-            {'id': 'openclaw_status', 'label': '网关状态', 'icon': '🟢',
-             'desc': 'OpenClaw 网关是否运行', 'sample': '运行中'},
-            {'id': 'openclaw_model', 'label': '当前模型', 'icon': '🤖',
-             'desc': '默认使用的模型标识', 'sample': 'deepseek/deepseek-chat'},
-            {'id': 'openclaw_bound', 'label': '微信绑定', 'icon': '🔗',
-             'desc': '是否已绑定微信通道', 'sample': '已绑定'},
-            {'id': 'openclaw_port', 'label': '网关端口', 'icon': '🔌',
-             'desc': 'OpenClaw 网关监听端口', 'sample': '18789'},
-            {'id': 'old_model', 'label': '原模型', 'icon': '⬅️',
-             'events': ['openclaw_model_changed'],
-             'desc': '更换前的模型标识', 'sample': '旧模型'},
-            {'id': 'new_model', 'label': '新模型', 'icon': '➡️',
-             'events': ['openclaw_model_changed'],
-             'desc': '更换后的模型标识', 'sample': '新模型'},
+        'subgroups': [
+            {'id': 'create', 'name': '创建备份', 'icon': '🗂️',
+             'desc': '本次备份的类型与产物',
+             'items': [
+                 {'id': 'backup_type', 'label': '备份类型', 'icon': '🗂️',
+                  'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
+                  'desc': '本次备份的类型', 'sample': '系统配置备份'},
+                 {'id': 'backup_file', 'label': '备份文件名', 'icon': '📄',
+                  'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
+                  'desc': '生成的备份文件名字', 'sample': 'wechat_backup_20261205_150405.bin'},
+                 {'id': 'backup_size', 'label': '备份大小', 'icon': '📏',
+                  'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
+                  'desc': '备份文件体积', 'sample': '12.3 KB'},
+                 {'id': 'backup_error', 'label': '备份错误', 'icon': '❗',
+                  'events': ['backup_failed'],
+                  'desc': '失败原因原文', 'sample': '磁盘空间不足'},
+             ]},
+            {'id': 'auto', 'name': '自动备份', 'icon': '🕘',
+             'desc': '定时备份的留存情况',
+             'items': [
+                 {'id': 'backup_count', 'label': '本机备份数量', 'icon': '🗃️',
+                  'desc': '本机留存的备份文件个数', 'sample': '12'},
+                 {'id': 'backup_last', 'label': '最近备份时间', 'icon': '🕘',
+                  'desc': '最近一次备份发生的时间', 'sample': '2026-12-05 03:30:00'},
+             ]},
+            {'id': 'netdisk', 'name': '网盘上传', 'icon': '☁️',
+             'desc': '各网盘的上传结果',
+             'items': [
+                 {'id': 'upload_summary', 'label': '网盘上传结果', 'icon': '☁️',
+                  'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
+                  'desc': '各网盘上传成功数，如 2/3 成功', 'sample': '2/3 成功'},
+                 {'id': 'upload_details', 'label': '网盘渠道明细', 'icon': '🧾',
+                  'events': ['backup_done', 'backup_uploaded', 'backup_failed'],
+                  'desc': '每个网盘逐条的成功/失败详情', 'sample': '• 阿里云盘: 成功'},
+                 {'id': 'netdisk_list', 'label': '已启用网盘', 'icon': '📡',
+                  'desc': '当前启用并已配置好的网盘清单', 'sample': '阿里云盘'},
+             ]},
         ],
     },
     {
         'id': 'memotrace', 'name': '留痕 MemoTrace', 'icon': '🔍',
         'desc': '留痕服务与解密统计',
-        'items': [
-            {'id': 'memotrace_status', 'label': '留痕服务状态', 'icon': '🟢',
-             'desc': '留痕服务是否运行', 'sample': '运行中'},
-            {'id': 'memotrace_msg_count', 'label': '消息总数', 'icon': '💬',
-             'desc': '已入库的聊天消息条数', 'sample': '12800'},
-            {'id': 'memotrace_contact_count', 'label': '联系人数', 'icon': '👥',
-             'desc': '已入库的联系人个数', 'sample': '86'},
-            {'id': 'memotrace_decrypted', 'label': '解密状态', 'icon': '🔓',
-             'desc': '解密库是否可用', 'sample': '可用'},
-            {'id': 'contact_name', 'label': '解密对象', 'icon': '👤',
-             'events': ['memotrace_decrypted'],
-             'desc': '本次解密针对的会话对象', 'sample': '文件传输助手'},
-            {'id': 'msg_count', 'label': '解密消息数', 'icon': '🔢',
-             'events': ['memotrace_decrypted'],
-             'desc': '本次解密处理的消息条数', 'sample': '1280'},
-            {'id': 'media_count', 'label': '解密媒体数', 'icon': '🖼️',
-             'events': ['memotrace_decrypted'],
-             'desc': '本次解密导出的媒体文件个数', 'sample': '42'},
+        'subgroups': [
+            {'id': 'status', 'name': '服务状态', 'icon': '🟢',
+             'desc': '留痕服务运行情况',
+             'items': [
+                 {'id': 'memotrace_status', 'label': '留痕服务状态', 'icon': '🟢',
+                  'desc': '留痕服务是否运行', 'sample': '运行中'},
+                 {'id': 'memotrace_msg_count', 'label': '消息总数', 'icon': '💬',
+                  'desc': '已入库的聊天消息条数', 'sample': '12800'},
+                 {'id': 'memotrace_contact_count', 'label': '联系人数', 'icon': '👥',
+                  'desc': '已入库的联系人个数', 'sample': '86'},
+                 {'id': 'memotrace_decrypted', 'label': '解密状态', 'icon': '🔓',
+                  'desc': '解密库是否可用', 'sample': '可用'},
+             ]},
+            {'id': 'export', 'name': '解密记录', 'icon': '📤',
+             'desc': '每次解密导出的内容',
+             'items': [
+                 {'id': 'contact_name', 'label': '解密对象', 'icon': '👤',
+                  'events': ['memotrace_decrypted'],
+                  'desc': '本次解密针对的会话对象', 'sample': '文件传输助手'},
+                 {'id': 'msg_count', 'label': '解密消息数', 'icon': '🔢',
+                  'events': ['memotrace_decrypted'],
+                  'desc': '本次解密处理的消息条数', 'sample': '1280'},
+                 {'id': 'media_count', 'label': '解密媒体数', 'icon': '🖼️',
+                  'events': ['memotrace_decrypted'],
+                  'desc': '本次解密导出的媒体文件个数', 'sample': '42'},
+             ]},
         ],
     },
     {
-        'id': 'change', 'name': '配置变更明细', 'icon': '✏️',
+        'id': 'openclaw', 'name': 'OpenClaw AI', 'icon': '🦞',
+        'desc': '小龙虾网关与模型状态',
+        'subgroups': [
+            {'id': 'gateway', 'name': '网关', 'icon': '🟢',
+             'desc': '网关运行与绑定状态',
+             'items': [
+                 {'id': 'openclaw_status', 'label': '网关状态', 'icon': '🟢',
+                  'desc': 'OpenClaw 网关是否运行', 'sample': '运行中'},
+                 {'id': 'openclaw_bound', 'label': '微信绑定', 'icon': '🔗',
+                  'desc': '是否已绑定微信通道', 'sample': '已绑定'},
+                 {'id': 'openclaw_port', 'label': '网关端口', 'icon': '🔌',
+                  'desc': 'OpenClaw 网关监听端口', 'sample': '18789'},
+             ]},
+            {'id': 'model', 'name': '模型', 'icon': '🤖',
+             'desc': '当前与历史模型',
+             'items': [
+                 {'id': 'openclaw_model', 'label': '当前模型', 'icon': '🤖',
+                  'desc': '默认使用的模型标识', 'sample': 'deepseek/deepseek-chat'},
+                 {'id': 'old_model', 'label': '原模型', 'icon': '⬅️',
+                  'events': ['openclaw_model_changed'],
+                  'desc': '更换前的模型标识', 'sample': '旧模型'},
+                 {'id': 'new_model', 'label': '新模型', 'icon': '➡️',
+                  'events': ['openclaw_model_changed'],
+                  'desc': '更换后的模型标识', 'sample': '新模型'},
+             ]},
+        ],
+    },
+    {
+        'id': 'change', 'name': '配置变更', 'icon': '✏️',
         'desc': '改了哪些设置（配置保存类通知用）',
-        'items': [
-            {'id': 'change_panel_password', 'label': '面板密码', 'icon': '🔑',
-             'events': ['config_saved'],
-             'desc': '面板登录密码是否被修改', 'sample': '已修改'},
-            {'id': 'change_vnc_password', 'label': 'VNC 密码', 'icon': '🖥️',
-             'events': ['config_saved'],
-             'desc': 'VNC 直连密码是否被修改', 'sample': '已修改'},
-            {'id': 'change_rdp_password', 'label': 'RDP 密码', 'icon': '🔐',
-             'events': ['config_saved'],
-             'desc': 'RDP 登录密码是否被修改', 'sample': '已修改'},
-            {'id': 'change_rdp_user', 'label': 'RDP 用户', 'icon': '👤',
-             'events': ['config_saved'],
-             'desc': 'RDP 登录用户名是否被修改', 'sample': '已修改'},
-            {'id': 'change_domain', 'label': '域名与反代', 'icon': '🌐',
-             'events': ['config_saved'],
-             'desc': '域名 / 反向代理规则是否被修改', 'sample': '反代规则已更新'},
-            {'id': 'change_env', 'label': '基础设置', 'icon': '⚙️',
-             'events': ['config_saved'],
-             'desc': '端口、开关、阈值等基础配置的改动明细', 'sample': 'VNC_PORT: 5901→5902'},
-            {'id': 'change_notify', 'label': '通知配置', 'icon': '🔔',
-             'events': ['config_saved'],
-             'desc': '通知渠道 / 内容项选择是否被修改', 'sample': '通知配置已更新'},
-            {'id': 'change_netdisk', 'label': '网盘配置', 'icon': '☁️',
-             'events': ['config_saved'],
-             'desc': '网盘路径、账号或启用状态是否被修改', 'sample': '网盘配置已更新'},
+        'subgroups': [
+            {'id': 'detail', 'name': '变更明细', 'icon': '📋',
+             'desc': '逐项列出本次改动',
+             'items': [
+                 {'id': 'change_panel_password', 'label': '面板密码', 'icon': '🔑',
+                  'events': ['config_saved'],
+                  'desc': '面板登录密码是否被修改', 'sample': '已修改'},
+                 {'id': 'change_vnc_password', 'label': 'VNC 密码', 'icon': '🖥️',
+                  'events': ['config_saved'],
+                  'desc': 'VNC 直连密码是否被修改', 'sample': '已修改'},
+                 {'id': 'change_rdp_password', 'label': 'RDP 密码', 'icon': '🔐',
+                  'events': ['config_saved'],
+                  'desc': 'RDP 登录密码是否被修改', 'sample': '已修改'},
+                 {'id': 'change_rdp_user', 'label': 'RDP 用户', 'icon': '👤',
+                  'events': ['config_saved'],
+                  'desc': 'RDP 登录用户名是否被修改', 'sample': '已修改'},
+                 {'id': 'change_domain', 'label': '域名与反代', 'icon': '🌐',
+                  'events': ['config_saved'],
+                  'desc': '域名 / 反向代理规则是否被修改', 'sample': '反代规则已更新'},
+                 {'id': 'change_env', 'label': '基础设置', 'icon': '⚙️',
+                  'events': ['config_saved'],
+                  'desc': '端口、开关、阈值等基础配置的改动明细', 'sample': 'VNC_PORT: 5901→5902'},
+                 {'id': 'change_notify', 'label': '通知配置', 'icon': '🔔',
+                  'events': ['config_saved'],
+                  'desc': '通知渠道 / 内容项选择是否被修改', 'sample': '通知配置已更新'},
+                 {'id': 'change_netdisk', 'label': '网盘配置', 'icon': '☁️',
+                  'events': ['config_saved'],
+                  'desc': '网盘路径、账号或启用状态是否被修改', 'sample': '网盘配置已更新'},
+             ]},
         ],
     },
 ]
+
+# 兼容旧结构：把三层目录拍平成「大类 → 条目」列表，并生成 id → 条目 索引
+for _g in TAG_GROUPS:
+    _flat = []
+    for _sg in _g['subgroups']:
+        for _it in _sg['items']:
+            _it.setdefault('subgroup', _sg['id'])
+            _it.setdefault('subgroup_name', _sg['name'])
+            _flat.append(_it)
+    _g['items'] = _flat
+
 
 # ─────────────────────────────────────────────────────────────
 # 二、事件目录（左侧事件树）
@@ -291,9 +369,14 @@ EVENT_CATALOG = [
 SEVERITY_LABEL = {'info': '信息', 'warning': '警告', 'critical': '严重'}
 
 ITEM_MAP = {}
+GROUP_MAP = {}
+SUBGROUP_MAP = {}
 for _g in TAG_GROUPS:
-    for _it in _g['items']:
-        ITEM_MAP[_it['id']] = dict(_it, group=_g['id'], group_name=_g['name'])
+    GROUP_MAP[_g['id']] = _g
+    for _sg in _g['subgroups']:
+        SUBGROUP_MAP['%s/%s' % (_g['id'], _sg['id'])] = _sg
+        for _it in _sg['items']:
+            ITEM_MAP[_it['id']] = dict(_it, group=_g['id'], group_name=_g['name'])
 EVENT_MAP = {e['id']: e for e in EVENT_CATALOG}
 EVENT_GROUP_MAP = {g['id']: g for g in EVENT_GROUPS}
 
@@ -860,10 +943,54 @@ def default_selection():
     return out
 
 
+def default_order():
+    """默认顺序：大类 → 子组 → 条目（三级，取目录定义顺序）。"""
+    return {
+        'groups': [g['id'] for g in TAG_GROUPS],
+        'subgroups': {g['id']: [sg['id'] for sg in g['subgroups']] for g in TAG_GROUPS},
+        'items': {'%s/%s' % (g['id'], sg['id']): [it['id'] for it in sg['items']]
+                  for g in TAG_GROUPS for sg in g['subgroups']},
+    }
+
+
+def _merge_order(stored):
+    """把落盘的顺序与当前目录合并（新增项自动补到末尾，失效项丢弃）。"""
+    base = default_order()
+    if not isinstance(stored, dict):
+        return base
+    gs = [g for g in (stored.get('groups') or []) if isinstance(g, str) and g in GROUP_MAP]
+    for g in base['groups']:
+        if g not in gs:
+            gs.append(g)
+    base['groups'] = gs
+    sg_stored = stored.get('subgroups')
+    sg_stored = sg_stored if isinstance(sg_stored, dict) else {}
+    for gid in base['groups']:
+        valid = [sg['id'] for sg in GROUP_MAP[gid]['subgroups']]
+        ss = [s for s in (sg_stored.get(gid) or []) if isinstance(s, str) and s in valid]
+        for s in valid:
+            if s not in ss:
+                ss.append(s)
+        base['subgroups'][gid] = ss
+    it_stored = stored.get('items')
+    it_stored = it_stored if isinstance(it_stored, dict) else {}
+    for gid in base['groups']:
+        for sg in GROUP_MAP[gid]['subgroups']:
+            key = '%s/%s' % (gid, sg['id'])
+            valid = [it['id'] for it in sg['items']]
+            its = [i for i in (it_stored.get(key) or []) if isinstance(i, str) and i in valid]
+            for i in valid:
+                if i not in its:
+                    its.append(i)
+            base['items'][key] = its
+    return base
+
+
 def load_tags():
     """读取内容项勾选配置。
 
-    结构：{"selection": {event_id: [tag_id...]}, "events": {event_id: {...}}}
+    结构：{"selection": {event_id: [tag_id...]}, "events": {event_id: {...}},
+           "order": {"groups": [...], "subgroups": {...}, "items": {...}}}
     未配置过的事件回落到默认值。
     """
     stored = {}
@@ -883,11 +1010,12 @@ def load_tags():
             sel[eid] = list(tags)
     events = stored.get('events')
     events = events if isinstance(events, dict) else {}
-    return {'selection': sel, 'events': events}
+    order = _merge_order(stored.get('order'))
+    return {'selection': sel, 'events': events, 'order': order}
 
 
 def save_tags(data):
-    """保存内容项勾选与事件设置。"""
+    """保存内容项勾选、事件设置与三级顺序。"""
     sel = data.get('selection') if isinstance(data, dict) else None
     events = data.get('events') if isinstance(data, dict) else None
     if not isinstance(sel, dict):
@@ -917,6 +1045,8 @@ def save_tags(data):
             if entry:
                 ev_clean[eid] = entry
         payload['events'] = ev_clean
+    if isinstance(data.get('order'), dict):
+        payload['order'] = _merge_order(data['order'])
     try:
         os.makedirs(os.path.dirname(NOTIFY_TAGS_FILE), exist_ok=True)
         with open(NOTIFY_TAGS_FILE, 'w', encoding='utf-8') as f:
@@ -930,32 +1060,64 @@ def save_tags(data):
 # ─────────────────────────────────────────────────────────────
 # 五、消息组装
 # ─────────────────────────────────────────────────────────────
-def build_message(event_id, ctx=None, tag_ids=None):
+def build_message(event_id, ctx=None, tag_ids=None, order=None):
     """按勾选的内容项拼装通知正文。
 
-    返回 (标题, 正文)。正文按内容大类分组，只包含勾选且该事件可用的项。
+    返回 (标题, 正文)。正文按「大类 → 子组 → 条目」三级树输出，
+    顺序取用户在通知页拖拽保存的 order（缺省用目录默认顺序），
+    只包含勾选且该事件可用的条目。
     """
     ctx = ctx or {}
     ev = EVENT_MAP.get(event_id) or {'id': event_id, 'name': event_id,
                                      'severity': 'info', 'desc': ''}
     if tag_ids is None:
         tag_ids = load_tags()['selection'].get(event_id, [])
+    if order is None:
+        order = _merge_order(load_tags().get('order'))
     picked = [t for t in (tag_ids or []) if t in ITEM_MAP]
+    picked_set = set(picked)
     lines = []
-    for g in TAG_GROUPS:
-        chosen = [it for it in g['items']
-                  if it['id'] in picked and applicable(it, event_id)]
-        if not chosen:
+    for gid in order.get('groups', []):
+        g = GROUP_MAP.get(gid)
+        if not g:
+            continue
+        # 先算出该大类下实际有条目的子组
+        sub_blocks = []
+        for sid in order.get('subgroups', {}).get(gid, []):
+            sg = SUBGROUP_MAP.get('%s/%s' % (gid, sid))
+            if not sg:
+                continue
+            item_lines = []
+            for itid in order.get('items', {}).get('%s/%s' % (gid, sid), []):
+                it = ITEM_MAP.get(itid)
+                if not it or itid not in picked_set:
+                    continue
+                if not applicable(it, event_id):
+                    continue
+                val = resolve(itid, ctx, ev)
+                if val is None or str(val).strip() == '':
+                    continue
+                unit = it.get('unit')
+                if unit and not str(val).endswith(unit):
+                    val = '%s%s' % (val, unit)
+                item_lines.append('%s %s：%s' % (it.get('icon', ''), it['label'], val))
+            if item_lines:
+                sub_blocks.append((sg['name'], item_lines))
+        if not sub_blocks:
             continue
         lines.append('【%s】' % g['name'])
-        for it in chosen:
-            val = resolve(it['id'], ctx, ev)
-            if val is None or str(val).strip() == '':
-                continue
-            unit = it.get('unit')
-            if unit and not str(val).endswith(unit):
-                val = '%s%s' % (val, unit)
-            lines.append('%s %s：%s' % (it.get('icon', ''), it['label'], val))
+        if len(sub_blocks) == 1:
+            # 只有一个子组时直接展开，不额外起一行
+            lines.extend(sub_blocks[0][1])
+        else:
+            for i, (sname, item_lines) in enumerate(sub_blocks):
+                last_sub = (i == len(sub_blocks) - 1)
+                lines.append(('└' if last_sub else '├') + ' ' + sname)
+                for j, ln in enumerate(item_lines):
+                    if last_sub:
+                        lines.append('   ' + ln)
+                    else:
+                        lines.append('│  ' + ln)
     if not lines:
         lines = ['（本事件未勾选任何内容项）']
     title = ev.get('name') or event_id
@@ -963,18 +1125,32 @@ def build_message(event_id, ctx=None, tag_ids=None):
 
 
 def catalog_payload():
-    """给前端：内容大类 + 事件目录 + 当前勾选。"""
+    """给前端：三层内容树（大类 → 子组 → 条目）+ 事件目录 + 当前勾选 + 顺序。"""
     tags = load_tags()
+    order = tags['order']
     groups = []
-    for g in TAG_GROUPS:
-        groups.append({
-            'id': g['id'], 'name': g['name'], 'icon': g['icon'], 'desc': g.get('desc', ''),
-            'items': [{'id': i['id'], 'label': i['label'], 'icon': i.get('icon', ''),
-                       'desc': i.get('desc', ''), 'unit': i.get('unit', ''),
-                       'sample': i.get('sample', ''),
-                       'events': i.get('events') or []}
-                      for i in g['items']],
-        })
+    for gid in order.get('groups', []):
+        g = GROUP_MAP.get(gid)
+        if not g:
+            continue
+        subgroups = []
+        for sid in order.get('subgroups', {}).get(gid, []):
+            sg = SUBGROUP_MAP.get('%s/%s' % (gid, sid))
+            if not sg:
+                continue
+            items = []
+            for itid in order.get('items', {}).get('%s/%s' % (gid, sid), []):
+                i = ITEM_MAP.get(itid)
+                if not i:
+                    continue
+                items.append({'id': i['id'], 'label': i['label'], 'icon': i.get('icon', ''),
+                              'desc': i.get('desc', ''), 'unit': i.get('unit', ''),
+                              'sample': i.get('sample', ''),
+                              'events': i.get('events') or []})
+            subgroups.append({'id': sg['id'], 'name': sg['name'], 'icon': sg.get('icon', ''),
+                              'desc': sg.get('desc', ''), 'items': items})
+        groups.append({'id': g['id'], 'name': g['name'], 'icon': g['icon'],
+                       'desc': g.get('desc', ''), 'subgroups': subgroups})
     events = []
     for e in EVENT_CATALOG:
         ev = dict(e)
@@ -984,4 +1160,5 @@ def catalog_payload():
         events.append(ev)
     return {'groups': groups, 'event_groups': EVENT_GROUPS, 'events': events,
             'selection': tags['selection'], 'event_cfg': tags['events'],
+            'order': order,
             'defaults': default_selection()}

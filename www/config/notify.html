@@ -1,183 +1,227 @@
-<!-- ====== 通知配置 ====== -->
+<!-- ====== 通知配置（重新设计：顶部概览 + 三标签页） ====== -->
 <div class="svc-pane" data-pane="notify">
-  <div class="card"><div class="card-header"><span class="icon">&#x1F514;</span>通知系统配置</div>
-  <div class="card-body">
-    <div class="form-group">
-      <div class="toggle-group"><label class="toggle"><input type="checkbox" name="NOTIFY_ENABLED" id="NOTIFY_ENABLED" onchange="toggleNotify()"><span class="slider"></span></label><span>启用通知系统</span></div>
-    </div>
-    <div id="notifyConfigArea">
-
-      <!-- ====== TAB 切换 ====== -->
-      <div class="notify-tabs" id="notifyTabs">
-        <button type="button" class="ntab active" onclick="switchNotifyTab('channels')">&#x1F4E1; 通知渠道</button>
-        <button type="button" class="ntab" onclick="switchNotifyTab('content')">&#x1F4E6; 发送内容</button>
-      </div>
-
-      <!-- ====== 通知渠道面板 ====== -->
-      <div class="notify-panel" id="notifyPanel-channels">
-        <div style="font-size:.75rem;color:var(--text-muted);margin-bottom:12px">
-          勾选需要启用的渠道（未配置的渠道复选框置灰不可选）。配置正确后方可勾选启用，支持同时使用多个渠道。
-        </div>
-        <div id="channelList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;width:100%">
-          加载中...
-        </div>
-      </div>
-
-      <!-- ====== 发送内容面板（内容项复选框）===== -->
-      <div class="notify-panel" id="notifyPanel-content" style="display:none">
-        <div style="font-size:.75rem;color:var(--text-muted);margin-bottom:12px">
-          左侧选事件，右侧按<b>内容大类卡片</b>勾选这条通知要带哪些内容。发送时按卡片分组拼装正文，勾了哪些就发哪些。
-        </div>
-        <div class="tpl-layout">
-          <!-- 左侧：事件树 -->
-          <div class="tpl-tree">
-            <div class="tpl-tree-search">
-              <input type="text" id="tplSearch" placeholder="&#x1F50D; 搜索事件..." oninput="filterTplTree(this.value)">
-            </div>
-            <div id="tplTreeList">加载中...</div>
-          </div>
-          <!-- 右侧：事件设置 + 内容大类卡片 -->
-          <div class="tpl-editor-pane">
-            <div id="tplEditorArea">
-              <div class="tpl-empty">&#x1F447; 请选择左侧事件进行配置</div>
-            </div>
-            <div class="var-ref">
-              <div class="var-ref-header" onclick="var el=this.nextElementSibling;el.classList.toggle('open');this.classList.toggle('open')">
-                <span style="font-weight:700;font-size:.82rem">&#x1F4CB; 消息是怎么拼出来的（点击展开）</span><span class="arrow">&#9654;</span>
-              </div>
-              <div class="var-ref-body">
-                <div style="font-size:.74rem;line-height:1.9;color:var(--text,#555)">
-                  <div>· 标题 = 事件名（左侧事件），<b>标题名</b>内容项决定正文首行是否重复该标题。</div>
-                  <div>· 正文 = 按<b>内容大类卡片</b>分组，每个大类一个小标题，下列为该大类里被勾选的内容项。</div>
-                  <div>· 内容项的值优先取<b>事件自带参数</b>（如备份文件名、CPU 百分比），没有就取<b>实时读数</b>（如证书剩余天数、网盘清单）。</div>
-                  <div>· 实时读数取自面板快照，最多旧 60 秒，不会为了发通知去做重扫描。</div>
-                  <div>· 事件左树的「停用」= 该事件不发通知；「静默(分钟)」= 该事件的最短间隔。</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-    </div>
-  </div></div>
-
   <style>
-    /* 防止通知面板内容在窄容器下溢出卡片/出框 */
-    .settings-body{min-width:0;overflow-x:hidden}
-    #channelList{width:100%}
-    .ch-card{border:1px solid var(--border,#e8e8e8);border-radius:10px;padding:10px 12px;background:var(--card-bg,#fafbfc);position:relative;transition:all .2s;overflow:hidden}
-    .ch-card .ch-header{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;overflow:hidden}
-    .ch-card .ch-name{font-weight:600;font-size:.82rem;display:flex;align-items:center;gap:5px;cursor:default;flex:1 1 0;min-width:0;overflow:hidden}
-    .ch-card .ch-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .ch-card .ch-name .ch-icon{font-size:1rem;flex-shrink:0}
-    .ch-card .ch-badge{font-size:.62rem;padding:1px 5px;border-radius:3px;background:rgba(7,193,96,.1);color:var(--w,#07C160);white-space:nowrap;flex-shrink:0}
-    .ch-card .ch-badge.need-config{background:rgba(255,152,0,.1);color:#ff9800}
-    .ch-card .ch-actions{display:flex;align-items:center;gap:4px;flex-shrink:0;min-width:0}
-    .ch-card .ch-toggle{width:36px;height:20px;position:relative;display:inline-block;flex-shrink:0}
+    /* ── 通知配置整体布局 ── */
+    .nf-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+      padding:2px 0 12px;border-bottom:1px solid var(--border);margin-bottom:14px}
+    .nf-title{display:flex;align-items:center;gap:8px;font-size:.95rem;font-weight:700}
+    .nf-title .icon{font-size:1.05rem}
+    .nf-switch{display:flex;align-items:center;gap:8px;font-size:.82rem;cursor:pointer;
+      padding:5px 12px;border:1px solid var(--border);border-radius:20px;background:var(--card-bg)}
+    .nf-switch.on{border-color:var(--primary);color:var(--primary)}
+    .nf-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+    .nf-stat{border:1px solid var(--border);border-radius:10px;padding:9px 12px;background:var(--card-bg)}
+    .nf-stat b{display:block;font-size:1.15rem;line-height:1.4}
+    .nf-stat span{font-size:.7rem;color:var(--text-muted)}
+    .nf-stat.ok b{color:var(--success,#52c41a)}
+    .nf-stat.warn b{color:var(--warning,#ff9800)}
+
+    /* ── 标签页 ── */
+    .nf-tabs{display:flex;gap:4px;margin-bottom:14px;border-bottom:2px solid var(--border);flex-wrap:wrap}
+    .nf-tabs .ntab{padding:8px 18px;border:none;background:none;font-size:.82rem;font-weight:500;
+      color:var(--text-muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}
+    .nf-tabs .ntab:hover{color:var(--primary)}
+    .nf-tabs .ntab.active{color:var(--primary);border-bottom-color:var(--primary)}
+    .nf-panel{animation:fadeIn .2s ease}
+    .nf-hint{font-size:.75rem;color:var(--text-muted);margin-bottom:12px;line-height:1.7}
+
+    /* ── 渠道卡片 ── */
+    .ch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:12px;width:100%}
+    .ch-card{border:1px solid var(--border,#e8e8e8);border-radius:10px;padding:12px 14px;background:var(--card-bg,#fafbfc);transition:all .2s;overflow:hidden}
     .ch-card:hover{border-color:var(--primary-bg-hover,#d0d0d0);box-shadow:0 1px 4px rgba(0,0,0,.04)}
-    .ch-card.disabled{opacity:.55;pointer-events:none}
+    .ch-card.disabled{opacity:.55}
+    .ch-card.on{border-color:var(--primary);box-shadow:0 0 0 1px rgba(7,193,96,.15)}
+    .ch-card .ch-header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+    .ch-card .ch-name{font-weight:600;font-size:.85rem;display:flex;align-items:center;gap:6px;flex:1 1 0;min-width:0}
+    .ch-card .ch-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ch-card .ch-name .ch-icon{font-size:1.05rem;flex-shrink:0}
+    .ch-card .ch-badge{font-size:.62rem;padding:1px 6px;border-radius:9px;background:rgba(7,193,96,.1);color:var(--primary,#07C160);white-space:nowrap;flex-shrink:0}
+    .ch-card .ch-badge.need-config{background:rgba(255,152,0,.12);color:#ff9800}
+    .ch-card .ch-desc{font-size:.7rem;color:var(--text-muted,#999);margin:6px 0;line-height:1.5}
+    .ch-card .ch-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+    .ch-card .ch-btn{font-size:.7rem;padding:3px 9px;border-radius:6px;border:1px solid var(--border,#d0d0d0);
+      background:var(--card-bg,#fff);cursor:pointer;transition:all .15s;color:var(--text,#555);white-space:nowrap}
+    .ch-card .ch-btn:hover{background:var(--tpl-editor-bg,#f0f0f0);border-color:#bbb}
+    .ch-card .ch-btn.test{color:var(--primary,#07C160);border-color:var(--primary,#07C160)}
+    .ch-card .ch-btn.guide{color:#1677ff;border-color:#1677ff}
+    .ch-card .ch-toggle{width:36px;height:20px;position:relative;display:inline-block;flex-shrink:0;margin-left:auto}
     .ch-card .ch-toggle input{opacity:0;width:0;height:0}
     .ch-card .ch-toggle .slider{position:absolute;cursor:pointer;inset:0;background:#ccc;border-radius:22px;transition:.3s}
     .ch-card .ch-toggle .slider::before{content:"";position:absolute;height:14px;width:14px;left:2px;bottom:2px;background:#fff;border-radius:50%;transition:.3s}
-    .ch-card .ch-toggle input:checked+.slider{background:var(--w,#07C160)}
+    .ch-card .ch-toggle input:checked+.slider{background:var(--primary,#07C160)}
     .ch-card .ch-toggle input:checked+.slider::before{transform:translateX(16px)}
     .ch-card .ch-toggle input:disabled+.slider{background:#e0e0e0;cursor:not-allowed}
-    .ch-card .ch-btn{font-size:.68rem;padding:2px 7px;border-radius:5px;border:1px solid var(--border,#d0d0d0);background:var(--card-bg,#fff);cursor:pointer;transition:all .15s;color:var(--text,#555);white-space:nowrap;flex-shrink:0}
-    .ch-card .ch-btn:hover{background:var(--tpl-editor-bg,#f0f0f0);border-color:#bbb}
-    .ch-card .ch-btn.test{color:var(--w,#07C160);border-color:var(--w,#07C160)}
-    .ch-card .ch-btn.test:hover{background:rgba(7,193,96,.06)}
-    .ch-card .ch-btn.guide{color:#1677ff;border-color:#1677ff}
-    .ch-card .ch-btn.guide:hover{background:rgba(22,119,255,.06)}
-    .ch-card .ch-config{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border,#e0e0e0);display:none}
+    .ch-card .ch-config{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border,#e0e0e0);display:none}
     .ch-card .ch-config.open{display:block}
-    .ch-card .ch-config .form-group{margin-bottom:6px}
+    .ch-card .ch-config .form-group{margin-bottom:8px}
     .ch-card .ch-config label{font-size:.72rem;color:var(--text-muted,#888);display:block;margin-bottom:2px}
-    .ch-card .ch-config input,.ch-card .ch-config select,.ch-card .ch-config textarea{width:100%;padding:6px 8px;border:1px solid var(--input-border,#ddd);border-radius:5px;font-size:.78rem;background:var(--input-bg,#fff);color:var(--text,#191919);box-sizing:border-box}
+    .ch-card .ch-config input,.ch-card .ch-config select,.ch-card .ch-config textarea{width:100%;padding:6px 8px;
+      border:1px solid var(--input-border,#ddd);border-radius:5px;font-size:.78rem;background:var(--input-bg,#fff);
+      color:var(--text,#191919);box-sizing:border-box}
     .ch-card .ch-config textarea{min-height:40px;font-family:monospace}
-    .ch-card .ch-config input:focus,.ch-card .ch-config select:focus,.ch-card .ch-config textarea:focus{outline:none;border-color:var(--w,#07C160);box-shadow:0 0 0 2px rgba(7,193,96,.08)}
+    .ch-card .ch-config input:focus,.ch-card .ch-config select:focus,.ch-card .ch-config textarea:focus{
+      outline:none;border-color:var(--primary,#07C160);box-shadow:0 0 0 2px rgba(7,193,96,.08)}
     .ch-card .ch-status{font-size:.7rem;margin-top:4px}
     .ch-card .ch-status.ok{color:var(--success,#52c41a)}
     .ch-card .ch-status.pending{color:var(--warning,#ff9800)}
     .ch-card .ch-status.error{color:var(--danger,#cf1322)}
-    .ch-card .ch-save-btn{font-size:.73rem;padding:5px 14px;border-radius:5px;border:1px solid var(--primary,#07C160);background:var(--primary,#07C160);color:#fff;cursor:pointer;transition:all .15s}
+    .ch-card .ch-save-btn{font-size:.73rem;padding:5px 14px;border-radius:5px;border:1px solid var(--primary,#07C160);
+      background:var(--primary,#07C160);color:#fff;cursor:pointer;transition:all .15s}
     .ch-card .ch-save-btn:hover{opacity:.85}
     .ch-card .ch-save-btn:disabled{opacity:.5;cursor:not-allowed}
-    /* Notify TAB */
-    .notify-tabs{display:flex;gap:4px;margin-bottom:14px;border-bottom:2px solid var(--border);padding-bottom:0}
-    .notify-tabs .ntab{padding:8px 18px;border:none;background:none;font-size:.82rem;font-weight:500;color:var(--text-muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}
-    .notify-tabs .ntab:hover{color:var(--primary)}
-    .notify-tabs .ntab.active{color:var(--primary);border-bottom-color:var(--primary)}
-    .notify-panel{animation:fadeIn .2s ease}
 
-    /* ── 模板左右分栏（群晖风格）── */
-    .tpl-layout{display:flex;gap:14px;align-items:flex-start;min-height:380px}
-    .tpl-tree{width:240px;flex-shrink:0;border:1px solid var(--border,#e8e8e8);border-radius:10px;background:var(--card-bg,#fafbfc);max-height:560px;overflow:auto}
-    .tpl-tree-search{padding:8px;border-bottom:1px solid var(--border,#e8e8e8)}
-    .tpl-tree-search input{width:100%;padding:6px 10px;border:1px solid var(--input-border,#ddd);border-radius:6px;font-size:.78rem;background:var(--input-bg,#fff);color:var(--text,#191919);box-sizing:border-box}
-    .tpl-group{border-bottom:1px solid var(--border,#eee)}
-    .tpl-group:last-child{border-bottom:none}
-    .tpl-group.collapsed .tpl-group-items{display:none}
-    .tpl-group-title{padding:8px 12px;font-size:.78rem;font-weight:600;color:var(--text-muted,#666);cursor:pointer;display:flex;align-items:center;gap:6px;user-select:none}
-    .tpl-group-title .arrow{font-size:.7rem;transition:transform .2s;display:inline-block}
-    .tpl-group.collapsed .tpl-group-title .arrow{transform:rotate(-90deg)}
-    .tpl-group-items{padding:2px 0 6px}
-    .tpl-tree-item{padding:7px 14px 7px 18px;font-size:.8rem;cursor:pointer;display:flex;align-items:center;gap:8px;color:var(--text,#333);transition:all .12s;border-left:3px solid transparent}
-    .tpl-tree-item:hover{background:rgba(7,193,96,.06)}
-    .tpl-tree-item.active{background:rgba(7,193,96,.12);border-left-color:var(--primary,#07C160);font-weight:600}
-    .tpl-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:#bbb}
-    .tpl-tree-item.lv-warn .tpl-dot{background:#fa8c16}
-    .tpl-tree-item.lv-info .tpl-dot{background:#1677ff}
-    .tpl-editor-pane{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px}
-    .tpl-empty{padding:60px 20px;text-align:center;color:var(--text-muted,#999);font-size:.85rem;background:var(--card-bg,#fafbfc);border:1px dashed var(--border,#e0e0e0);border-radius:10px}
-    .tpl-editor{background:var(--card-bg,#fff);border:1px solid var(--border,#e8e8e8);border-radius:10px;padding:16px;min-width:0;overflow:hidden}
-    .tpl-editor-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:10px}
-    .tpl-editor-head h4{margin:0;font-size:.95rem;display:flex;align-items:center;gap:8px}
-    .tpl-key{font-size:.7rem;color:var(--text-muted,#999);font-weight:400;background:var(--code-bg,#f0f0f0);padding:1px 6px;border-radius:4px}
-    .tpl-editor .row{display:flex;gap:12px;flex-wrap:wrap}
-    .tpl-editor .row .form-group{flex:1;min-width:180px}
-    .tpl-editor .form-group{margin-bottom:12px}
-    .tpl-editor .form-group label{font-size:.76rem;color:var(--text-muted,#777);display:block;margin-bottom:4px;font-weight:500}
-    .tpl-editor input[type=text],.tpl-editor input[type=number],.tpl-editor textarea{width:100%;padding:8px 10px;border:1px solid var(--input-border,#ddd);border-radius:6px;font-size:.82rem;background:var(--input-bg,#fff);color:var(--text,#191919);box-sizing:border-box;font-family:inherit}
-    .tpl-editor textarea{font-family:monospace;resize:vertical;line-height:1.6}
-    .tpl-editor input:focus,.tpl-editor textarea:focus{outline:none;border-color:var(--primary,#07C160);box-shadow:0 0 0 2px rgba(7,193,96,.1)}
-    .tpl-editor-actions{display:flex;gap:8px;margin-top:6px}
-    /* ── 内容项卡片（每个卡片 = 一个内容大类）── */
-    .tg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr));gap:12px;margin:12px 0}
-    .tg-card{border:1px solid var(--border,#e8e8e8);border-radius:10px;background:var(--card-bg,#fafbfc);padding:10px 12px;overflow:hidden;min-width:0}
-    .tg-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
-    .tg-card-title{font-weight:600;font-size:.82rem;display:flex;align-items:center;gap:5px}
-    .tg-card-acts{display:flex;gap:8px;font-size:.7rem;flex-shrink:0}
-    .tg-card-acts a{color:var(--primary,#07C160);cursor:pointer;text-decoration:none}
-    .tg-card-acts a:hover{text-decoration:underline}
-    .tg-card-desc{font-size:.68rem;color:var(--text-muted,#999);margin-bottom:6px;line-height:1.5}
-    .tg-card-items{border-top:1px dashed var(--border,#e8e8e8);padding-top:6px}
-    .tg-item{display:flex;align-items:center;gap:6px;font-size:.78rem;padding:3px 0;cursor:pointer;line-height:1.4}
+    /* ── 事件选择器（chips）── */
+    .ev-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+    .ev-bar .ev-search{flex:1 1 200px;min-width:160px;padding:6px 10px;border:1px solid var(--input-border,#ddd);
+      border-radius:8px;font-size:.78rem;background:var(--input-bg,#fff);color:var(--text,#191919);box-sizing:border-box}
+    .ev-group{margin-bottom:10px}
+    .ev-group-title{font-size:.72rem;font-weight:600;color:var(--text-muted);margin:6px 0 4px;
+      display:flex;align-items:center;gap:6px}
+    .ev-chips{display:flex;flex-wrap:wrap;gap:6px}
+    .ev-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:16px;
+      border:1px solid var(--border,#dcdcdc);background:var(--card-bg,#fff);font-size:.76rem;color:var(--text,#444);
+      cursor:pointer;transition:all .15s;user-select:none}
+    .ev-chip:hover{border-color:var(--primary);color:var(--primary)}
+    .ev-chip.active{background:var(--primary,#07C160);border-color:var(--primary,#07C160);color:#fff;font-weight:600}
+    .ev-chip .dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:#bbb}
+    .ev-chip.lv-warn .dot{background:#fa8c16}
+    .ev-chip.lv-crit .dot{background:#f5222d}
+    .ev-chip.active .dot{background:#fff}
+    .ev-chip .off{font-size:.62rem;opacity:.7}
+
+    /* ── 当前事件设置条 ── */
+    .ev-panel{border:1px solid var(--border);border-radius:10px;background:var(--card-bg);padding:12px 14px;margin-bottom:12px}
+    .ev-panel-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    .ev-panel-head .ev-name{font-size:.92rem;font-weight:700;display:flex;align-items:center;gap:6px}
+    .ev-panel-head .ev-key{font-size:.68rem;color:var(--text-muted);background:var(--code-bg,#f0f0f0);
+      padding:1px 6px;border-radius:4px;font-family:monospace}
+    .ev-panel-head .ev-desc{font-size:.73rem;color:var(--text-muted);flex:1 1 200px}
+    .ev-panel-head .ev-ctl{display:flex;align-items:center;gap:6px;font-size:.76rem;color:var(--text-muted)}
+    .ev-panel-head .ev-ctl input[type=number]{width:84px;padding:5px 8px;border:1px solid var(--input-border,#ddd);
+      border-radius:6px;font-size:.78rem;background:var(--input-bg,#fff);color:var(--text,#191919)}
+    .ev-panel-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border)}
+    .toggle{width:36px;height:20px;position:relative;display:inline-block}
+    .toggle input{opacity:0;width:0;height:0}
+    .toggle .slider{position:absolute;cursor:pointer;inset:0;background:#ccc;border-radius:22px;transition:.3s}
+    .toggle .slider::before{content:"";position:absolute;height:14px;width:14px;left:2px;bottom:2px;background:#fff;border-radius:50%;transition:.3s}
+    .toggle input:checked+.slider{background:var(--primary,#07C160)}
+    .toggle input:checked+.slider::before{transform:translateX(16px)}
+
+    /* ── 内容树（大类 → 子组 → 条目，三层）── */
+    .tg-tree{display:flex;flex-direction:column;gap:10px}
+    .tg-node{border:1px solid var(--border,#e8e8e8);border-radius:10px;background:var(--card-bg,#fafbfc);overflow:hidden}
+    .tg-node.sub{border-radius:8px;background:transparent;border-style:dashed;border-color:var(--border,#e0e0e0)}
+    .tg-node.dragging{opacity:.45}
+    .tg-node.drop-into{border-color:var(--primary,#07C160);box-shadow:0 0 0 2px rgba(7,193,96,.15)}
+    .tg-node-head{display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer;user-select:none}
+    .tg-node-head:hover{background:rgba(7,193,96,.04)}
+    .tg-node.sub .tg-node-head{padding:7px 10px}
+    .tg-caret{width:14px;flex-shrink:0;font-size:.7rem;color:var(--text-muted,#999);transition:transform .18s;text-align:center}
+    .tg-caret.closed{transform:rotate(-90deg)}
+    .tg-grab{cursor:grab;font-size:.8rem;color:var(--text-muted,#bbb);flex-shrink:0;letter-spacing:-2px}
+    .tg-grab:active{cursor:grabbing}
+    .tg-node-title{font-weight:600;font-size:.85rem;display:flex;align-items:center;gap:6px;min-width:0}
+    .tg-node.sub .tg-node-title{font-size:.8rem}
+    .tg-node-desc{font-size:.68rem;color:var(--text-muted,#999);flex:1 1 160px;min-width:0;overflow:hidden;
+      text-overflow:ellipsis;white-space:nowrap}
+    .tg-node-count{font-size:.66rem;color:var(--text-muted,#999);background:var(--code-bg,#f0f0f0);
+      padding:1px 7px;border-radius:9px;flex-shrink:0}
+    .tg-node-acts{display:flex;gap:8px;font-size:.7rem;flex-shrink:0}
+    .tg-node-acts a{color:var(--primary,#07C160);cursor:pointer;text-decoration:none}
+    .tg-node-acts a:hover{text-decoration:underline}
+    .tg-node-body{padding:0 12px 10px;border-top:1px dashed var(--border,#e8e8e8);margin-top:0}
+    .tg-node.sub .tg-node-body{border-top:none;padding:2px 0 0 4px}
+    .tg-node.closed .tg-node-body{display:none}
+    .tg-sub-wrap{margin-top:8px}
+    .tg-item{display:flex;align-items:center;gap:6px;font-size:.78rem;padding:4px 6px;cursor:pointer;
+      line-height:1.4;border-radius:6px;background:var(--card-bg,#fff);border:1px solid transparent}
+    .tg-item:hover{background:rgba(7,193,96,.05);border-color:rgba(7,193,96,.2)}
+    .tg-item.dragging{opacity:.4}
+    .tg-item.drop-before{box-shadow:inset 0 2px 0 var(--primary,#07C160)}
+    .tg-item.drop-after{box-shadow:inset 0 -2px 0 var(--primary,#07C160)}
     .tg-item input{margin:0;flex-shrink:0}
     .tg-item-ic{flex-shrink:0}
     .tg-item-label{color:var(--text,#333)}
     .tg-item-unit{font-size:.66rem;color:var(--text-muted,#999);background:var(--code-bg,#f0f0f0);padding:0 4px;border-radius:3px}
-    .tg-item-desc{font-size:.66rem;color:var(--text-muted,#999);padding:0 0 4px 20px;line-height:1.5}
-    .tg-evcfg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
-    .tpl-tree-item .tpl-off{font-size:.62rem;color:var(--text-muted,#999);border:1px solid var(--border,#ddd);border-radius:3px;padding:0 4px;margin-left:4px}
-    /* 变量参考折叠 */
-    .var-ref{border:1px solid var(--border,#e8e8e8);border-radius:10px;background:var(--card-bg,#fafbfc);overflow:hidden}
-    .var-ref-header{padding:10px 14px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;user-select:none}
-    .var-ref-header .arrow{transition:transform .2s;color:var(--text-muted)}
-    .var-ref-header.open .arrow{transform:rotate(90deg)}
-    .var-ref-body{display:none;padding:0 14px 14px}
-    .var-ref-body.open{display:block}
-    .var-ref .cat{display:inline-block;font-size:.72rem;font-weight:600;padding:2px 8px;border-radius:4px;margin:8px 0 4px}
-    .var-ref .cat-basic{background:rgba(22,119,255,.1);color:#1677ff}
-    .var-ref .cat-perf{background:rgba(250,140,22,.1);color:#fa8c16}
-    .var-ref .cat-ssl{background:rgba(7,193,96,.1);color:#07C160}
-    .var-ref .var-table{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:.76rem;line-height:1.6}
-    .var-ref .var-name{font-family:monospace;background:var(--code-bg,#f0f0f0);color:var(--danger,#cf1322);padding:1px 6px;border-radius:4px;font-weight:700;white-space:nowrap}
-    .var-ref .var-desc{color:var(--text,#555)}
-    .var-ref .var-desc b{color:var(--text,#191919)}
+    .tg-item-desc{font-size:.66rem;color:var(--text-muted,#999);padding:0 0 4px 26px;line-height:1.5}
+    .tg-item-desc.tight{padding:0 0 4px 26px}
+    .tg-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+    .tg-foot .tg-tip{font-size:.72rem;color:var(--text-muted);flex:1 1 200px}
+    .tg-empty{font-size:.72rem;color:var(--text-muted,#999);padding:6px 0 2px 26px}
+
+    /* ── 通知记录 ── */
+    .rec-list{display:flex;flex-direction:column;gap:8px}
+    .rec-item{border:1px solid var(--border);border-radius:10px;background:var(--card-bg);padding:9px 12px}
+    .rec-item.test{border-color:rgba(250,140,22,.45);background:rgba(250,140,22,.06)}
+    .rec-badge{font-size:.62rem;padding:1px 6px;border-radius:9px;background:rgba(250,140,22,.15);color:#fa8c16}
+    .rec-head{display:flex;align-items:center;gap:8px;font-size:.75rem;color:var(--text-muted);flex-wrap:wrap}
+    .rec-head .rec-title{font-weight:600;font-size:.8rem;color:var(--text,#191919)}
+    .rec-body{font-size:.74rem;color:var(--text,#555);margin-top:5px;white-space:pre-wrap;word-break:break-word;
+      max-height:96px;overflow:auto;line-height:1.6}
+    .rec-empty{text-align:center;color:var(--text-muted);font-size:.82rem;padding:28px 10px}
     @media(max-width:640px){
-      .tpl-layout{flex-direction:column}
-      .tpl-tree{width:100%;max-height:none}
+      .nf-head{align-items:flex-start}
     }
   </style>
+
+  <!-- ====== 顶部：标题 + 总开关 + 概览 ====== -->
+  <div class="nf-head">
+    <div class="nf-title"><span class="icon">&#x1F514;</span>通知配置</div>
+    <label class="nf-switch" id="nfSwitchBox">
+      <span class="toggle"><input type="checkbox" name="NOTIFY_ENABLED" id="NOTIFY_ENABLED" onchange="toggleNotify()"><span class="slider"></span></span>
+      <span id="nfSwitchText">启用通知系统</span>
+    </label>
+  </div>
+
+  <div id="notifyConfigArea">
+    <div class="nf-stats" id="nfStats"></div>
+
+    <!-- ====== 标签页 ====== -->
+    <div class="nf-tabs" id="notifyTabs">
+      <button type="button" class="ntab active" onclick="switchNotifyTab('channels')">&#x1F4E1; 通知渠道</button>
+      <button type="button" class="ntab" onclick="switchNotifyTab('content')">&#x1F4E6; 发送内容</button>
+      <button type="button" class="ntab" onclick="switchNotifyTab('records')">&#x1F5DD; 通知记录</button>
+    </div>
+
+    <!-- ====== 通知渠道 ====== -->
+    <div class="nf-panel" id="notifyPanel-channels">
+      <div class="nf-hint">
+        每个渠道一张卡片：填好参数后打开右上角开关即可启用；「测试」会立即发一条测试消息验证连通性。
+      </div>
+      <div class="ch-grid" id="channelList">加载中...</div>
+    </div>
+
+    <!-- ====== 发送内容（内容项复选框 + 树形 + 拖拽排序）===== -->
+    <div class="nf-panel" id="notifyPanel-content" style="display:none">
+      <div class="nf-hint">
+        先选<b>事件</b>，再在下面按<b>大类 → 子组 → 条目</b>三层树勾选这条通知要带哪些内容。
+        发送时按树形顺序拼装正文——勾了哪些就发哪些，没勾的不发。
+        拖动 <b>⠿</b> 手柄可调整<b>大类</b>、<b>子组</b>、<b>条目</b>的先后顺序。
+      </div>
+      <div class="ev-bar">
+        <input class="ev-search" type="text" id="evSearch" placeholder="&#x1F50D; 搜索事件..." oninput="filterEventChips(this.value)">
+        <button class="btn btn-default btn-sm" onclick="tagExpandAll(true)">&#x1F4C5; 全部展开</button>
+        <button class="btn btn-default btn-sm" onclick="tagExpandAll(false)">&#x1F4C6; 全部折叠</button>
+        <button class="btn btn-default btn-sm" onclick="tagResetCurrent()">&#x21BB; 恢复默认勾选</button>
+        <button class="btn btn-default btn-sm" onclick="tagPreview(currentEventId())">&#x1F441; 预览消息</button>
+        <button class="btn btn-default btn-sm" onclick="testNotify(currentEventId(), this)">&#x1F6A8; 测试此通知</button>
+      </div>
+      <div id="evChips"></div>
+      <div id="evPanel"></div>
+      <div class="tg-foot">
+        <span class="tg-tip" id="tgTip">勾选与顺序改动后记得点「保存内容选择」。</span>
+        <button class="btn btn-default btn-sm" onclick="tagResetOrder()">&#x21BB; 恢复默认顺序</button>
+        <button class="btn btn-primary btn-sm" onclick="saveTagSelection()">&#x1F4BE; 保存内容选择</button>
+      </div>
+    </div>
+
+    <!-- ====== 通知记录 ====== -->
+    <div class="nf-panel" id="notifyPanel-records" style="display:none">
+      <div class="nf-hint">最近发出的通知（用于核对「勾了什么」与「实际收到什么」是否一致）。</div>
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <button class="btn btn-default btn-sm" onclick="loadNotifyRecords()">&#x1F504; 刷新</button>
+      </div>
+      <div class="rec-list" id="recList">加载中...</div>
+    </div>
+  </div>
 </div>
