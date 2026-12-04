@@ -24,6 +24,7 @@ config/env.sh
 
 # 通知 / DDNS / OpenClaw 配置（含 token / API key / 登录态）
 /www/config/notify_channels.json
+/www/config/notify_tags.json
 .ddns_go_config.yaml
 /program/openclaw/
 
