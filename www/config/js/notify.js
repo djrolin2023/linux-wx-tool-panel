@@ -535,13 +535,14 @@ function tagTreeFor(ev){
   return out;
 }
 
-/* 渲染事件选择器（按大类分组的 chips） */
+/* 渲染左侧事件树（竖排列表） */
 function renderEventChips(){
   var box=document.getElementById('evChips');
   if(!box)return;
   var se=document.getElementById('evSearch');
   var q=se?(se.value||'').trim().toLowerCase():'';
   var html='';
+  var shown=0;
   (tagData.event_groups||[]).forEach(function(g){
     var items=(tagData.events||[]).filter(function(e){
       if(e.group!==g.id)return false;
@@ -549,16 +550,20 @@ function renderEventChips(){
       return ((e.name||'')+(e.id||'')+(e.desc||'')).toLowerCase().indexOf(q)>=0;
     });
     if(!items.length)return;
-    html+='<div class="ev-group"><div class="ev-group-title">'+esc(g.name)+'</div><div class="ev-chips">';
+    html+='<div class="ct-ev-group"><div class="ct-ev-group-title">'+esc(g.name)+'</div>';
     items.forEach(function(e){
+      shown++;
       var lv=e.severity==='critical'?'lv-crit':(e.severity==='warning'?'lv-warn':'');
-      html+='<span class="ev-chip '+lv+(e.id===currentEv?' active':'')+'" data-key="'+esc(e.id)+'" onclick="selectEvent(\''+e.id+'\')">'+
-            '<span class="dot"></span>'+esc(e.name)+(e.enabled?'':'<span class="off">停用</span>')+'</span>';
+      html+='<div class="ct-ev '+lv+(e.id===currentEv?' active':'')+'" data-key="'+esc(e.id)+'" onclick="selectEvent(\''+e.id+'\')" title="'+esc(e.desc||e.name)+'">'+
+            '<span class="dot"></span><span class="ico">'+(e.icon||'')+'</span>'+
+            '<span class="nm">'+esc(e.name)+'</span>'+(e.enabled?'':'<span class="off">停用</span>')+'</div>';
     });
-    html+='</div></div>';
+    html+='</div>';
   });
   if(!html)html='<div class="rec-empty">没有匹配的事件</div>';
   box.innerHTML=html;
+  var cnt=document.getElementById('ctEvCount');
+  if(cnt)cnt.textContent=shown+' 个';
 }
 
 function filterEventChips(q){ renderEventChips(); }
@@ -566,7 +571,7 @@ function filterEventChips(q){ renderEventChips(); }
 /* 选择事件 → 渲染事件设置条 + 内容树 */
 function selectEvent(k){
   currentEv=k;
-  document.querySelectorAll('.ev-chip').forEach(function(c){
+  document.querySelectorAll('.ct-ev').forEach(function(c){
     c.classList.toggle('active', c.getAttribute('data-key')===k);
   });
   renderEventPanel();
@@ -574,9 +579,14 @@ function selectEvent(k){
 
 function renderEventPanel(){
   var box=document.getElementById('evPanel');
+  var head=document.getElementById('evHead');
   if(!box)return;
   var ev=tagEventById(currentEv);
-  if(!ev){box.innerHTML='<div class="rec-empty">请先在上方选择一个事件</div>';return}
+  if(!ev){
+    if(head)head.innerHTML='';
+    box.innerHTML='<div class="rec-empty">请先在左侧选择一个事件</div>';
+    return;
+  }
   var sel=tagData.selection[currentEv]=tagData.selection[currentEv]||[];
   var tree=tagTreeFor(ev.id);
   var total=0,picked=0;
@@ -585,17 +595,19 @@ function renderEventPanel(){
     sg.items.forEach(function(it){if(sel.indexOf(it.id)>=0)picked++});
   })});
 
-  var html='<div class="ev-panel">';
-  html+='<div class="ev-panel-head">';
-  html+='<span class="ev-name">'+(ev.icon||'')+' '+esc(ev.name)+'</span>';
-  html+='<span class="ev-key">['+esc(ev.id)+']</span>';
-  html+='<span class="ev-desc">'+esc(ev.desc||'')+' · 级别：'+esc(ev.severity_label||'信息')+'</span>';
-  html+='<span class="ev-ctl">启用此事件 <label class="toggle"><input type="checkbox" onchange="tagSetEventCfg(\''+ev.id+'\',\'enabled\',this.checked)"'+(ev.enabled?' checked':'')+'><span class="slider"></span></label></span>';
-  html+='<span class="ev-ctl">静默(分钟) <input type="number" min="0" max="10080" value="'+(ev.throttle_minutes||0)+'" onchange="tagSetEventCfg(\''+ev.id+'\',\'throttle_minutes\',parseInt(this.value)||0)"></span>';
-  html+='</div>';
+  /* 事件设置条（右上） */
+  if(head){
+    head.innerHTML='<div class="ct-main-head">'+
+      '<span class="ev-name">'+(ev.icon||'')+' '+esc(ev.name)+'</span>'+
+      '<span class="ev-key">['+esc(ev.id)+']</span>'+
+      '<span class="ev-desc">'+esc(ev.desc||'')+' · 级别：'+esc(ev.severity_label||'信息')+'</span>'+
+      '<span class="ev-ctl ev-ctl-group">启用 <label class="toggle"><input type="checkbox" onchange="tagSetEventCfg(\''+ev.id+'\',\'enabled\',this.checked)"'+(ev.enabled?' checked':'')+'><span class="slider"></span></label></span>'+
+      '<span class="ev-ctl ev-ctl-group">静默(分) <input type="number" min="0" max="10080" value="'+(ev.throttle_minutes||0)+'" onchange="tagSetEventCfg(\''+ev.id+'\',\'throttle_minutes\',parseInt(this.value)||0)"></span>'+
+      '</div>';
+  }
 
   /* 内容树 */
-  html+='<div class="tg-tree">';
+  var html='<div class="tg-tree">';
   tree.forEach(function(g){
     var gKey='g:'+g.id;
     var gClosed=collapsed[gKey]?' closed':'';
@@ -638,12 +650,14 @@ function renderEventPanel(){
           var on=sel.indexOf(it.id)>=0;
           html+='<div class="tg-item" data-level="item" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" data-iid="'+esc(it.id)+'" ondragover="tagItemDragOver(event,this)" ondrop="tagDropItem(event,this)">';
           html+='<span class="tg-grab" draggable="true" title="拖动调整条目顺序" ondragstart="tagDragStart(event,\'item\',\''+esc(g.id)+'\',\''+esc(sg.id)+'\',\''+esc(it.id)+'\')" ondragend="tagDragEnd(event)">&#x2807;</span>';
-          html+='<label style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;cursor:pointer">';
+          html+='<label style="flex:1;min-width:0;cursor:pointer">';
+          html+='<span class="tg-item-row">';
           html+='<input type="checkbox" data-ev="'+esc(ev.id)+'" data-tag="'+esc(it.id)+'"'+(on?' checked':'')+' onchange="tagToggle(this)">';
           html+='<span class="tg-item-ic">'+(it.icon||'')+'</span><span class="tg-item-label">'+esc(it.label)+'</span>'+
-                (it.unit?'<span class="tg-item-unit">'+esc(it.unit)+'</span>':'')+'</label>';
+                (it.unit?'<span class="tg-item-unit">'+esc(it.unit)+'</span>':'')+'</span>';
+          if(it.desc)html+='<span class="tg-item-desc">'+esc(it.desc)+'</span>';
+          html+='</label>';
           html+='</div>';
-          if(it.desc)html+='<div class="tg-item-desc">'+esc(it.desc)+'</div>';
         });
         html+='</div>';
       }
@@ -651,7 +665,7 @@ function renderEventPanel(){
     });
     html+='</div></div>';
   });
-  html+='</div></div>';
+  html+='</div>';
   box.innerHTML=html;
   var tip=document.getElementById('tgTip');
   if(tip)tip.textContent='当前事件「'+(ev.name||'')+'」已勾选 '+picked+'/'+total+' 个内容项，顺序可拖拽调整，改动后记得点「保存内容选择」。';

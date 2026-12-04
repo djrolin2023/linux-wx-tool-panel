@@ -39,6 +39,9 @@
     document.querySelectorAll('#section-services .panel').forEach(function(p){
       p.classList.toggle('active', p.id==='panel-'+panel);
     });
+    // 通知配置页自带三标签页导航，独占全宽（不套这层二级菜单）
+    var layout=document.querySelector('#section-services .settings-layout');
+    if(layout)layout.classList.toggle('svc-wide', panel==='notify');
     // 触发该面板的数据加载
     if(panelLoaders[panel]) panelLoaders[panel]();
   }
