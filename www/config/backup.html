@@ -7,6 +7,7 @@
 
   <!-- ============ 本地备份 ============ -->
   <div id="bkPaneLocal">
+   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px">
     <!-- 1. 创建备份 -->
     <div class="card">
       <div class="card-header"><span class="icon">&#x1F4BE;</span>创建备份
@@ -28,36 +29,8 @@
       </div>
     </div>
 
-    <!-- 2. 备份列表 -->
-    <div class="card" style="margin-top:14px">
-      <div class="card-header"><span class="icon">&#x1F4C1;</span>备份列表</div>
-      <div class="card-body">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <button class="btn btn-default btn-sm" onclick="document.getElementById('backupImportInput').click()">导入配置恢复</button>
-          <button class="btn btn-default btn-sm" onclick="document.getElementById('wechatBackupImportInput').click()">导入聊天恢复</button>
-          <button class="btn btn-default btn-sm" onclick="memotraceBackupCreate(this)">备份留痕数据</button>
-          <button class="btn btn-default btn-sm" onclick="loadBackups();loadWechatBackups()">刷新</button>
-          <input type="file" id="backupImportInput" accept=".bin" style="display:none" onchange="backupImport(this)">
-          <input type="file" id="wechatBackupImportInput" accept=".zip" style="display:none" onchange="wechatBackupImport(this)">
-        </div>
-
-        <div style="font-size:.78rem;font-weight:600;margin:10px 0 6px;color:var(--text)">系统配置备份（.bin 加密）</div>
-        <div id="backupList" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
-
-        <div style="font-size:.78rem;font-weight:600;margin:16px 0 6px;color:var(--text)">聊天 / 全盘 / 留痕备份（.zip / .bin）</div>
-        <div id="wechatBackupList" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
-
-        <div style="margin-top:10px;font-size:.72rem;color:var(--text-muted)">
-          删除备份只删本机文件，已上传到网盘的副本保留。配置备份概览可<a href="javascript:void(0)" onclick="var c=document.getElementById('backupCurrentDetail');c.style.display=c.style.display==='none'?'block':'none'">展开查看</a>。
-        </div>
-        <div id="backupCurrentConfig" style="display:none;margin-top:10px;background:var(--tpl-editor-bg);border:1px solid var(--border);border-radius:8px;padding:12px">
-          <div id="backupConfigGrid"><div class="empty-state">加载中...</div></div>
-        </div>
-      </div>
-    </div>
-
     <!-- 3. 自动备份 -->
-    <div class="card" style="margin-top:14px">
+    <div class="card">
       <div class="card-header"><span class="icon">&#x23F0;</span>自动备份
         <span class="diag-header-hint">从上一次备份算起，每隔一段周期执行一次</span>
       </div>
@@ -85,6 +58,35 @@
         <div class="btn-group">
           <button class="btn btn-default btn-sm" onclick="sysSchedRefresh()">查看</button>
           <button class="btn btn-primary btn-sm" onclick="sysSchedApply()">应用周期</button>
+        </div>
+      </div>
+    </div>
+   </div><!-- /两列网格 -->
+
+    <!-- 备份列表（统一表格） -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-header"><span class="icon">&#x1F4C1;</span>备份列表
+        <span class="diag-header-hint">说明列标注备份内容；批量操作按类型自动分发</span>
+      </div>
+      <div class="card-body">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <button class="btn btn-default btn-sm" onclick="bkBulkDownload()">批量下载至本地硬盘</button>
+          <button class="btn btn-default btn-sm ndUploadBtn" title="上传至云盘" onclick="bkBulkUpload()">批量上传至云盘</button>
+          <button class="btn btn-danger btn-sm" onclick="bkBulkDelete()">批量删除</button>
+          <button class="btn btn-default btn-sm" onclick="document.getElementById('backupImportInput').click()">导入配置恢复</button>
+          <button class="btn btn-default btn-sm" onclick="document.getElementById('wechatBackupImportInput').click()">导入聊天恢复</button>
+          <button class="btn btn-default btn-sm" onclick="memotraceBackupCreate(this)">备份留痕数据</button>
+          <button class="btn btn-default btn-sm" onclick="loadAllBackups()">刷新</button>
+          <input type="file" id="backupImportInput" accept=".bin" style="display:none" onchange="backupImport(this)">
+          <input type="file" id="wechatBackupImportInput" accept=".zip" style="display:none" onchange="wechatBackupImport(this)">
+        </div>
+        <div id="backupListAll" style="font-size:.82rem"><div class="empty-state">加载中...</div></div>
+        <div style="margin-top:10px;font-size:.72rem;color:var(--text-muted)">
+          删除只删本机文件，已上传到网盘的副本保留。配置备份概览可
+          <a href="javascript:void(0)" onclick="var c=document.getElementById('backupCurrentConfig');c.style.display=c.style.display==='none'?'block':'none'">展开查看</a>。
+        </div>
+        <div id="backupCurrentConfig" style="display:none;margin-top:10px;background:var(--tpl-editor-bg);border:1px solid var(--border);border-radius:8px;padding:12px">
+          <div id="backupConfigGrid"><div class="empty-state">加载中...</div></div>
         </div>
       </div>
     </div>

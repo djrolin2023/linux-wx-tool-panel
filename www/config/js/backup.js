@@ -151,6 +151,7 @@ function renderBackupConfigGrid(grid, envVals, proxyData, sslData, tplData, over
 // ── 配置备份 ──
 function loadBackups(){
   var container=document.getElementById('backupList');
+  if(!container){if(typeof loadAllBackups==='function')loadAllBackups();return}
   container.innerHTML='<div class="empty-state">加载中...</div>';
   // 直接读取备份 API，避免 60 秒快照导致创建/删除后看不到变化
   getJSON('/api/backup_list?t='+Date.now(), function(d){
@@ -243,6 +244,7 @@ function backupImport(input){
 // ── 微信聊天记录备份 ──
 function loadWechatBackups(){
   var container=document.getElementById('wechatBackupList');
+  if(!container){if(typeof loadAllBackups==='function')loadAllBackups();return}
   container.innerHTML='<div class="empty-state">加载中...</div>';
   // 直接读取聊天备份 API，创建 MemoTrace 备份后立即可见
   getJSON('/api/chat_backup_list?t='+Date.now(), function(d){
@@ -349,7 +351,7 @@ function backupTab(tab){
     if(typeof loadBackupConfig==='function')loadBackupConfig();
     if(typeof bkSelect==='function'&&!document.getElementById('bkTransport').value)bkSelect('aliyunpan');
   }else{
-    loadBackups();loadWechatBackups();updateNetdiskHint();
+    if(typeof loadAllBackups==='function')loadAllBackups();updateNetdiskHint();
     if(typeof sysSchedRefresh==='function')sysSchedRefresh();
     if(typeof loadBackupCurrentConfig==='function')loadBackupCurrentConfig();
   }
@@ -410,7 +412,7 @@ function localBackupStart(){
   fetch('/api/local_backup',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(d){
     if(el)el.textContent=(d.success?'✓ ':'✗ ')+(d.output||'完成');
     if(typeof mtModal==='function')mtModal('本地备份结果',d.output||'无输出',null,{okText:'关闭'});
-    if(d.success){loadRemoteBackups();if(typeof loadBackupList==='function')loadBackupList()}
+    if(d.success){if(typeof loadAllBackups==='function')loadAllBackups()}
   }).catch(function(e){if(el)el.textContent='失败: '+e.message});
 }
 function rbEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
@@ -522,4 +524,79 @@ function remoteBackupCreate(btn){
     else showAlert(d.output||'完成',d.success?'success':'error');
     loadRemoteBackups();
   }).catch(function(e){done();showAlert('异地备份失败: '+(e&&e.message?e.message:e),'error')});
+}
+
+// ── 统一备份列表（合并配置 / 聊天 / 全盘 / 留痕）──
+function bkBackupDesc(name){
+  if(/^wechat_full_.*\.bin$/.test(name))return '全盘备份（系统配置 + 微信原始数据，AES256 加密）';
+  if(/^wechat_backup_.*\.bin$/.test(name))return '系统配置备份（env/反代/通知/密钥/OpenClaw，AES 加密）';
+  if(/^memotrace_backup_.*\.zip$/.test(name))return 'MemoTrace 留痕数据（分析数据/密钥/导出记录）';
+  if(/^wechat_backup_.*\.zip$/.test(name))return '微信聊天记录（files 下原始 .dat 数据）';
+  return '其他备份';
+}
+function loadAllBackups(){
+  var el=document.getElementById('backupListAll');if(!el)return;
+  el.innerHTML='<div class="empty-state">加载中...</div>';
+  Promise.all([
+    fetch('/api/backup_list?t='+Date.now()).then(function(r){return r.json()}),
+    fetch('/api/chat_backup_list?t='+Date.now()).then(function(r){return r.json()})
+  ]).then(function(rs){
+    var cfg=(rs[0]&&rs[0].backups)||[],chat=(rs[1]&&rs[1].backups)||[];
+    var all=cfg.map(function(b){b._kind='config';return b}).concat(chat.map(function(b){b._kind='chat';return b}));
+    all.sort(function(a,b){return (b.time||'').localeCompare(a.time||'')});
+    if(!all.length){el.innerHTML='<div class="empty-state">暂无备份，请在上方创建</div>';return}
+    var html='<div class="table-wrap"><table class="data-table"><thead><tr>'+
+      '<th style="width:32px"><input type="checkbox" id="bkAll" onchange="bkToggleAll(this.checked)"></th>'+
+      '<th>备份时间</th><th>文件名</th><th>说明</th><th>大小</th><th class="actions-cell">操作</th></tr></thead><tbody>';
+    all.forEach(function(b){
+      var n=escapeJs(b.name),kind=b._kind;
+      var dl=kind==='config'?"backupDownload('"+n+"')":"wechatBackupDownload('"+n+"')";
+      var rs=kind==='config'?"backupRestoreFile('"+n+"')":"wechatBackupRestore('"+n+"')";
+      var del=kind==='config'?"backupDelete('"+n+"')":"wechatBackupDelete('"+n+"')";
+      html+='<tr><td><input type="checkbox" class="bkItem" data-kind="'+kind+'" value="'+n+'"></td>'+
+        '<td>'+b.time+'</td><td style="font-family:monospace;font-size:.78rem">'+b.label+'</td>'+
+        '<td style="font-size:.74rem;color:var(--text-secondary)">'+bkBackupDesc(b.name)+'</td>'+
+        '<td>'+b.size_str+'</td><td class="actions-cell">'+
+        '<button class="btn btn-default btn-sm" title="下载至本地硬盘" onclick="'+dl+'">下载</button> '+
+        '<button class="btn btn-default btn-sm ndUploadBtn" title="上传至云盘" onclick="netdiskUpload(\''+n+'\')">上传</button> '+
+        '<button class="btn btn-default btn-sm" onclick="'+rs+'">恢复</button> '+
+        '<button class="btn btn-danger btn-sm" onclick="'+del+'">删除</button></td></tr>';
+    });
+    html+='</tbody></table></div>';
+    el.innerHTML=html;
+    if(typeof updateNetdiskHint==='function')updateNetdiskHint();
+  }).catch(function(){el.innerHTML='<div class="empty-state" style="color:var(--danger)">加载失败</div>'});
+}
+function bkToggleAll(on){document.querySelectorAll('.bkItem').forEach(function(cb){cb.checked=on})}
+function bkSelected(){
+  var out=[];document.querySelectorAll('.bkItem:checked').forEach(function(cb){out.push({name:cb.value,kind:cb.dataset.kind})});
+  return out;
+}
+function bkBulkDownload(){
+  var items=bkSelected();if(!items.length){showAlert('请先勾选备份','error');return}
+  items.forEach(function(it){
+    var url=it.kind==='config'?'/api/backup_download?name=':'/api/chat_backup_download?name=';
+    window.open(url+encodeURIComponent(it.name),'_blank');
+  });
+}
+function bkBulkUpload(){
+  var items=bkSelected();if(!items.length){showAlert('请先勾选备份','error');return}
+  var done=0,fail=0;
+  items.forEach(function(it){
+    fetch('/api/netdisk?action=upload&name='+encodeURIComponent(it.name)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+      d.success?done++:fail++;if(done+fail===items.length)showAlert('上传完成 '+done+' 个'+(fail?'，失败 '+fail+' 个':''),fail?'error':'success');
+    }).catch(function(){fail++;if(done+fail===items.length)showAlert('上传失败 '+fail+' 个','error')});
+  });
+}
+function bkBulkDelete(){
+  var items=bkSelected();if(!items.length){showAlert('请先勾选备份','error');return}
+  mtConfirm('批量删除备份','确认删除选中的 '+items.length+' 个本机备份？网盘副本不受影响。',function(){
+    var done=0,fail=0;
+    items.forEach(function(it){
+      var url=it.kind==='config'?'/api/backup_delete?name=':'/api/chat_backup_delete?name=';
+      fetch(url+encodeURIComponent(it.name)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+        d.success?done++:fail++;if(done+fail===items.length){showAlert('已删除 '+done+' 个'+(fail?'，失败 '+fail+' 个':''),fail?'error':'success');loadAllBackups()}
+      }).catch(function(){fail++;if(done+fail===items.length){showAlert('删除失败 '+fail+' 个','error');loadAllBackups()}});
+    });
+  });
 }
