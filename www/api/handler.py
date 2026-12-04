@@ -1103,7 +1103,9 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             except Exception:
                 limit = 20
             limit = max(1, min(limit, 50))
-            return self.send_json({'items': notification.get_notify_queue(limit=limit)})
+            with_content = params.get('with_content', ['0'])[0] in ('1', 'true', 'yes', 'on')
+            return self.send_json({'items': notification.get_notify_queue(
+                limit=limit, with_content=with_content)})
         if endpoint == 'test_channel':
             channel_id = params.get('channel', ['openclaw'])[0]
             ok, msg = notification.test_channel(channel_id)
@@ -1477,6 +1479,20 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                     if '=' in pair:
                         k, v = pair.split('=', 1)
                         post_data[urllib.parse.unquote(k)] = urllib.parse.unquote(v)
+
+        # /api/notify_preview —— 预览消息（可带未保存的勾选与顺序，不落盘）
+        if endpoint == 'notify_preview':
+            event_id = post_data.get('event') or params.get('event', ['wechat_offline'])[0]
+            tags = notify_catalog.load_tags()
+            sel = post_data.get('selection')
+            if not isinstance(sel, dict):
+                sel = tags['selection']
+            order = post_data.get('order')
+            if not isinstance(order, dict):
+                order = tags.get('order')
+            title, content = notify_catalog.build_message(
+                event_id, _build_test_kwargs(event_id), sel.get(event_id, []), order)
+            return self.send_json({'success': True, 'title': title, 'content': content})
 
         # /api/legal_law_match —— 关键词 → 法律法规确定性匹配（不依赖大模型）
         if endpoint == 'legal_law_match':

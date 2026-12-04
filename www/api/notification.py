@@ -1160,10 +1160,11 @@ def write_notify_queue(event_id, title, content, hostname, now_str):
         json.dump(queue, f, ensure_ascii=False)
 
 
-def get_notify_queue(limit=20):
+def get_notify_queue(limit=20, with_content=False):
     """读取最近的通知事件队列（供仪表盘告警时间线展示）。
 
-    返回倒序列表（最新在前），字段裁剪掉 content 正文避免响应过大。
+    返回倒序列表（最新在前），默认裁剪掉 content 正文避免响应过大；
+    with_content=True 时附带截断后的正文（通知记录页核对用）。
     is_test 标记由 title 的 [测试] 前缀判定，便于前端样式区分。
     """
     queue = []
@@ -1176,14 +1177,17 @@ def get_notify_queue(limit=20):
     items = []
     for q in queue:
         title = q.get('title', '') or ''
-        items.append({
+        item = {
             'id': q.get('id', ''),
             'title': title,
             'time': q.get('time', ''),
             'ts': q.get('ts', 0),
             'host': q.get('host', ''),
-            'is_test': title.startswith('[测试]') or title.startswith('[测试]'),
-        })
+            'is_test': title.startswith('[测试]'),
+        }
+        if with_content:
+            item['content'] = (q.get('content', '') or '')[:1200]
+        items.append(item)
     items.reverse()  # 最新在前
     if limit and len(items) > limit:
         items = items[:limit]
@@ -1218,9 +1222,11 @@ def send_notification_v2(event_id, is_test=False, **kwargs):
     content = tpl.get('content', '')
     try:
         from . import notify_catalog
-        selection = notify_catalog.load_tags()['selection']
+        tags = notify_catalog.load_tags()
+        selection = tags['selection']
         if event_id in selection:
-            t2, c2 = notify_catalog.build_message(event_id, kwargs, selection[event_id])
+            t2, c2 = notify_catalog.build_message(event_id, kwargs, selection[event_id],
+                                                  tags.get('order'))
             if t2:
                 title = t2
             content = c2
