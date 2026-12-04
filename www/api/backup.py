@@ -6,6 +6,7 @@ import json
 import os
 import base64
 import shutil
+import subprocess
 from datetime import datetime
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
@@ -318,6 +319,36 @@ def chat_backup_create():
         return True, f'备份成功: {fname} ({size / 1024:.1f} KB, {file_count} 个文件)'
     except Exception as e:
         return False, f'备份失败: {str(e)}'
+
+
+def full_backup_create(password):
+    """全盘备份 = 系统配置(A) + 微信原始数据(B)，流式 tar+AES256 生成 .bin。
+
+    大文件不能像配置备份那样整体读入内存用 Fernet 加密，
+    因此这里用 tar 管道给 gpg --symmetric，输出 .bin（实为加密 tar）。
+    """
+    if not password or len(password.strip()) < 4:
+        return False, '', '密码至少4位'
+    os.makedirs(CHAT_BACKUP_DIR, exist_ok=True)
+    ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+    fname = f'wechat_full_{ts}.bin'
+    fpath = os.path.join(CHAT_BACKUP_DIR, fname)
+    cmd = (
+        "tar -cf - -C /wechat config/env.sh www/config program/openclaw "
+        "www/memotrace/db_key.txt www/memotrace/all_keys.json image_aes_key.txt files "
+        "2>/dev/null | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 "
+        "--symmetric --cipher-algo AES256 -o '%s'"
+    ) % fpath
+    try:
+        p = subprocess.run(['/bin/bash', '-c', cmd], input=(password.strip() + '\n').encode(),
+                           capture_output=True, timeout=7200)
+        if p.returncode != 0 or not os.path.exists(fpath) or os.path.getsize(fpath) == 0:
+            return False, '', '全盘备份失败: ' + ((p.stderr or p.stdout or b'').decode(errors='ignore')[-200:] or '未知错误')
+        os.chmod(fpath, 0o600)
+        size = os.path.getsize(fpath)
+        return True, fpath, f'全盘备份成功: {fname} ({size / 1024 / 1024 / 1024:.2f} GB)'
+    except Exception as e:
+        return False, '', f'全盘备份失败: {e}'
 
 
 MEMOTRACE_DIR = '/wechat/www/memotrace'

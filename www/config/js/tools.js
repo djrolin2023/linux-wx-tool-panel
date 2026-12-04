@@ -885,6 +885,10 @@ function backupConfigSave(){
     BACKUP_GPG_PASSPHRASE:document.getElementById('bkPassphrase').value.trim(),
     BACKUP_RETENTION_DAYS:document.getElementById('bkRetention').value.trim()
   };
+  ['scp','rclone','webdav','aliyunpan','bypy'].forEach(function(t){
+    var cb=document.querySelector('.ndEnable[data-t="'+t+'"]');
+    if(cb)payload['enable_'+t]=cb.checked?'1':'';
+  });
   return fetch('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
     .then(function(r){return r.json()}).then(function(d){
       mtNotice(d.msg||'保存完成', d.success?'success':'error');

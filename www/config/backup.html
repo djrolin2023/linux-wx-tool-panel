@@ -2,9 +2,34 @@
 <section class="content-section" id="section-backup" style="display:none">
   <div style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:8px">
     <button type="button" id="bkTabLocal" class="btn btn-primary btn-sm" onclick="backupTab('local')">本地备份</button>
-    <button type="button" id="bkTabRemote" class="btn btn-default btn-sm" onclick="backupTab('remote')">异地备份</button>
+    <button type="button" id="bkTabRemote" class="btn btn-default btn-sm" onclick="backupTab('remote')">网盘设置</button>
   </div>
   <div id="bkPaneLocal">
+  <!-- 本地备份统一入口 -->
+  <div class="card">
+    <div class="card-header"><span class="icon">&#x1F4BE;</span>本地备份
+      <span class="diag-header-hint">备份完成后可自动上传到所有启用的网盘</span>
+    </div>
+    <div class="card-body">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-bottom:10px;font-size:.8rem">
+        <label><input type="radio" name="lbKind" value="config" checked> 系统配置备份</label>
+        <label><input type="radio" name="lbKind" value="chat"> 微信聊天记录</label>
+        <label><input type="radio" name="lbKind" value="full"> 全盘备份（配置+微信数据）</label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        <input type="password" id="lbPassword" placeholder="备份密码（全盘/配置备份必填）" style="flex:1;min-width:220px;font-size:.8rem;padding:6px 8px">
+        <label style="font-size:.8rem;display:flex;align-items:center;gap:4px">
+          <input type="checkbox" id="lbUpload"> 保存到网盘<span id="lbNetdiskHint" style="color:var(--text-muted)"></span>
+        </label>
+      </div>
+      <div class="btn-group">
+        <button class="btn btn-primary btn-sm" onclick="localBackupStart()">开始备份</button>
+      </div>
+      <div id="lbStatus" style="margin-top:10px;font-size:.78rem;color:var(--text-muted)"></div>
+      <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">全盘备份为 .bin 加密包（AES256），含系统配置与微信原始数据；可设置密码。删除本地备份不会删除网盘副本。</div>
+    </div>
+  </div>
+
   <!-- 微信聊天记录备份 -->
   <div class="card"><div class="card-header"><span class="icon">&#x1F4E6;</span>微信聊天记录备份</div>
   <div class="card-body">
@@ -56,9 +81,22 @@
   </div><!-- /bkPaneLocal -->
 
   <div id="bkPaneRemote" style="display:none">
-    <!-- 异地备份配置（由工具箱移入） -->
+    <!-- 网盘总览：一个网盘一张卡片，独立启用开关 -->
     <div class="card">
-      <div class="card-header"><span class="icon">&#x2601;</span>异地备份配置
+      <div class="card-header"><span class="icon">&#x2601;</span>网盘设置
+        <span class="diag-header-hint">每个网盘独立启用；勾选「保存到网盘」后上传到所有启用的网盘</span>
+      </div>
+      <div class="card-body">
+        <div id="netdiskCards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px">
+          <div class="empty-state">加载中...</div>
+        </div>
+        <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">开关只控制是否参与本地备份上传；具体账号与目录在下方配置区填写并保存。</div>
+      </div>
+    </div>
+
+    <!-- 异地备份配置（由工具箱移入） -->
+    <div class="card" style="margin-top:14px">
+      <div class="card-header"><span class="icon">&#x2699;</span>网盘连接配置
         <span class="diag-header-hint">选一种方式 → 看教程 → 填字段 → 保存 / 测试</span>
       </div>
       <div class="card-body">
@@ -133,35 +171,6 @@
           <input type="number" id="sysSchedMinute" min="0" max="59" placeholder="分" style="width:70px;font-size:.8rem;padding:6px">
           <button class="btn btn-default btn-sm" onclick="sysSchedRefresh()">查看</button>
           <button class="btn btn-primary btn-sm" onclick="sysSchedApply()">应用时间</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 整机分层备份 -->
-    <div class="card" style="margin-top:14px">
-      <div class="card-header"><span class="icon">&#x1F5A4;</span>整机迁移备份
-        <span class="diag-header-hint">新系统 install.sh 后恢复配置与微信数据</span>
-      </div>
-      <div class="card-body">
-        <div style="font-size:.76rem;line-height:1.8;color:var(--text-muted);background:var(--bg-secondary);padding:10px 12px;border-radius:8px;margin-bottom:10px">
-          整机迁移用于在新系统安装后恢复配置与微信数据，可整体执行，也可只备份其中一层。
-        </div>
-        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px;font-size:.8rem">
-          <label><input type="checkbox" class="fbLayer" value="A" checked> A 配置与密钥（<span id="fbSizeA">计算中…</span>）</label>
-          <label><input type="checkbox" class="fbLayer" value="B"> B 微信原始数据（<span id="fbSizeB">计算中…</span>）</label>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <input type="password" id="fbPassword" placeholder="本次加密口令（留空用配置口令）" style="flex:1;min-width:220px;font-size:.8rem;padding:6px 8px">
-          <input type="number" id="fbRetention" placeholder="本地保留天数" value="30" min="1" style="width:130px;font-size:.8rem;padding:6px 8px">
-        </div>
-        <div class="btn-group">
-          <button class="btn btn-primary btn-sm" onclick="fullMigration()">整机迁移（A+B）</button>
-          <button class="btn btn-default btn-sm" onclick="fullBackupStart()">按所选备份</button>
-          <button class="btn btn-default btn-sm" onclick="fullBackupStatus()">刷新状态</button>
-        </div>
-        <div id="fbStatus" style="margin-top:10px;font-size:.78rem;line-height:1.7;color:var(--text-muted);background:var(--bg-secondary);padding:10px 12px;border-radius:8px">尚未运行</div>
-        <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">
-          B 层打包前会暂停微信与心跳，结束后自动恢复；口令不落盘，仅本次加密使用。上传成功后本地包不立即删除，仅按保留天数清理。整机迁移包独立于上方「异地备份恢复」列表。
         </div>
       </div>
     </div>

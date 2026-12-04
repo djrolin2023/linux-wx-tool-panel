@@ -270,50 +270,23 @@ def restore(name, token):
 
 
 def delete(name):
-    """删除备份：优先清理本机副本，再按当前方式删除网盘上的同名文件。"""
+    """删除备份：只删本机副本，不删除网盘上的副本。"""
     if not _name_info(name):
         return {'success': False, 'output': '备份文件名不合法'}
-    env = cfg.load_env()
-    t, host, path = _remote_parts(env)
     removed = []
-
     for directory in ('/wechat/backup/auto', INBOX_DIR):
         fpath = os.path.join(directory, name)
         if os.path.exists(fpath):
             try:
                 os.remove(fpath)
                 removed.append('本机副本：' + fpath)
-            except Exception as e:
+            except Exception:
                 pass
-
-    ok = False
-    out = ''
-    if t == 'scp' and host and path:
-        ok, out = _run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', host,
-                        'rm -f ' + shlex.quote(path.rstrip('/') + '/' + name)])
-    elif t == 'rclone' and env.get('BACKUP_RCLONE_REMOTE'):
-        ok, out = _run(['rclone', 'deletefile',
-                        env.get('BACKUP_RCLONE_REMOTE').rstrip('/') + '/' + name])
-    elif t == 'webdav' and env.get('BACKUP_WEBDAV_URL'):
-        url = env.get('BACKUP_WEBDAV_URL').rstrip('/') + '/' + name
-        ok, out = curl_auth.run(['--max-time', '20', '-X', 'DELETE', url],
-                                env.get('BACKUP_WEBDAV_USER', ''),
-                                env.get('BACKUP_WEBDAV_PASS', ''), timeout=25)
-    elif t == 'aliyunpan' and env.get('BACKUP_ALIYUNPAN_PATH'):
-        ok, out = _run(['aliyunpan', 'delete',
-                        env.get('BACKUP_ALIYUNPAN_PATH').rstrip('/') + '/' + name])
-    elif t == 'bypy' and env.get('BACKUP_BAIDU_PATH'):
-        ok, out = _run(['bypy', 'delete',
-                        env.get('BACKUP_BAIDU_PATH').rstrip('/') + '/' + name])
-
-    if ok:
-        removed.append('网盘备份：' + name)
     if not removed:
-        return {'success': False, 'output': out or '删除失败（未找到对应备份）'}
-    msg = '已删除：\n' + '\n'.join('· ' + x for x in removed)
-    if not ok and t != 'scp':
-        msg += '\n\n网盘删除未成功：' + (out or '请检查远程配置')
-    return {'success': True, 'output': msg}
+        return {'success': False, 'output': '删除失败（未找到本机副本）'}
+    return {'success': True,
+            'output': '已删除：\n' + '\n'.join('· ' + x for x in removed)
+                      + '\n\n网盘副本未删除。'}
 
 
 def delete_many(names):
