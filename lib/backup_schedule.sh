@@ -48,7 +48,6 @@ case "${1:-show}" in
     else
       printf '上次备份: 尚未执行\n'
     fi
-    grep -q 'backup_schedule.sh check' "$CRON" 2>/dev/null && printf '调度状态: cron 每10分钟检查\n' || printf '警告: cron 未安装\n'
     ;;
   enable|disable)
     if [ "$1" = "enable" ]; then val=1; label='已启用'; else val=0; label='已关闭'; fi
