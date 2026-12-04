@@ -96,6 +96,26 @@ def backup_decrypt(data, password):
 
 
 # ========== 配置备份 ==========
+AUTO_BACKUP_DIR = os.path.join(CHAT_BACKUP_DIR, 'auto')
+
+
+def auto_backup_list():
+    """自动备份（cron 生成的 wechat-config-*.tar.gz）列表，带来源标记。"""
+    os.makedirs(AUTO_BACKUP_DIR, exist_ok=True)
+    files = []
+    for f in sorted(os.listdir(AUTO_BACKUP_DIR), reverse=True):
+        if f.startswith('wechat-config-') and f.endswith('.tar.gz'):
+            fpath = os.path.join(AUTO_BACKUP_DIR, f)
+            stat = os.stat(fpath)
+            files.append({
+                'name': f, 'label': f[:-7], 'source': 'auto', 'kind': 'config',
+                'size': stat.st_size,
+                'size_str': f'{stat.st_size / 1024 / 1024:.1f} MB',
+                'time': datetime.fromtimestamp(stat.st_mtime).strftime('%Y-%m-%d %H:%M:%S')
+            })
+    return files
+
+
 def backup_list():
     os.makedirs(BACKUP_DIR, exist_ok=True)
     files = []
@@ -106,6 +126,7 @@ def backup_list():
             files.append({
                 'name': f,
                 'label': f[:-4],
+                'source': 'manual',
                 'size': stat.st_size,
                 'size_str': f'{stat.st_size / 1024:.1f} KB' if stat.st_size < 1024 * 1024
                 else f'{stat.st_size / 1024 / 1024:.1f} MB',
@@ -282,6 +303,7 @@ def chat_backup_list():
                 'name': f,
                 'label': f[:-4],
                 'kind': 'memotrace' if f.startswith('memotrace_backup_') else 'chat',
+                'source': 'manual',
                 'size': stat.st_size,
                 'size_str': f'{stat.st_size / 1024:.1f} KB' if stat.st_size < 1024 * 1024 * 1024
                 else f'{stat.st_size / (1024 * 1024 * 1024):.1f} GB',
