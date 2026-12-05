@@ -296,13 +296,15 @@ for _g in TAG_GROUPS:
 
 # 子组级「适用事件」默认值：内容项全局共用一份勾选，但每个通知只带自己领域的内容。
 # 未列出的子组视为通用信息，所有事件都可带。
+# 注意：config_saved（配置已保存）是「变更回执」，只应带 change/detail 的变更明细，
+# 不应把服务运行状态（网关/IP/微信状态/PID 等）也带出来 —— 那些属于对应服务事件。
 SUBGROUP_EVENTS = {
-    'service/basic': ['password_change', 'rdp_vnc_password_change', 'config_saved'],
-    'service/rdp': ['wechat_offline', 'wechat_online', 'wechat_restart', 'config_saved'],
-    'service/domain': ['config_saved'],
+    'service/basic': ['password_change', 'rdp_vnc_password_change'],
+    'service/rdp': ['wechat_offline', 'wechat_online', 'wechat_restart'],
+    'service/domain': [],
     'service/ssl': ['ssl_expiring'],
     'service/ddns': ['ddns_offline', 'ddns_online'],
-    'service/notify': ['config_saved'],
+    'service/notify': [],
     'resource/cpu': ['cpu_high'],
     'resource/mem': ['memory_high'],
     'resource/disk': ['disk_high'],
@@ -318,11 +320,12 @@ SUBGROUP_EVENTS = {
 }
 for _g in TAG_GROUPS:
     for _sg in _g['subgroups']:
-        _evs = SUBGROUP_EVENTS.get('%s/%s' % (_g['id'], _sg['id']))
-        if not _evs:
+        _key = '%s/%s' % (_g['id'], _sg['id'])
+        if _key not in SUBGROUP_EVENTS:
             continue
+        _evs = SUBGROUP_EVENTS[_key]
         for _it in _sg['items']:
-            if not _it.get('events'):
+            if _it.get('events') is None:
                 _it['events'] = list(_evs)
 
 
@@ -502,9 +505,13 @@ EVENT_GROUP_MAP = {g['id']: g for g in EVENT_GROUPS}
 
 
 def applicable(item, event_id):
-    """该内容项对指定事件是否适用（events 为空表示所有事件可用）。"""
+    """该内容项对指定事件是否适用。
+
+    events 为 None（未设置）= 所有事件可用；
+    events 为空列表 = 不挂靠任何事件（纯展示项，不自动带入通知）。
+    """
     evs = item.get('events')
-    if not evs:
+    if evs is None:
         return True
     return event_id in evs
 

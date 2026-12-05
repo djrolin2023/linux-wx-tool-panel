@@ -252,7 +252,8 @@ function mtModal(title, message, onOk, opts){
   head.appendChild(h); head.appendChild(x);
   var body=document.createElement('div');
   body.style.cssText='font-size:.85rem;line-height:1.8;white-space:pre-wrap;word-break:break-word;max-height:52vh;overflow:auto;background:var(--bg-secondary);padding:12px;border-radius:8px';
-  if(opts.html) body.innerHTML=message; else body.textContent=message;
+  if(opts.node) body.appendChild(opts.node);
+  else if(opts.html) body.innerHTML=message; else body.textContent=message;
   var input=null;
   if(opts.input){
     input=document.createElement('input');

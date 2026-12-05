@@ -31,6 +31,8 @@
     .ch-card:hover{border-color:var(--primary-bg-hover,#d0d0d0);box-shadow:0 1px 4px rgba(0,0,0,.04)}
     .ch-card.disabled{opacity:.55}
     .ch-card.on{border-color:var(--primary);box-shadow:0 0 0 1px rgba(7,193,96,.15)}
+    .ch-card.clickable{cursor:pointer}
+    .ch-card.clickable:hover{border-color:var(--primary,#07C160);box-shadow:0 2px 10px rgba(7,193,96,.10)}
     .ch-card .ch-header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
     .ch-card .ch-name{font-weight:600;font-size:.85rem;display:flex;align-items:center;gap:6px;flex:1 1 0;min-width:0}
     .ch-card .ch-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -177,6 +179,17 @@
     .ns-card-tx{flex:1 1 auto;min-width:0}
     .ns-card-name{display:block;font-size:.83rem;font-weight:700;color:var(--text,#222);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .ns-card-desc{display:block;font-size:.66rem;color:var(--text-muted,#999);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ns-modal .form-group{margin-bottom:10px}
+    .ns-modal .form-group label{display:block;font-size:.74rem;color:var(--text-muted,#888);margin-bottom:3px}
+    .ns-modal .form-group input,.ns-modal .form-group select,.ns-modal .form-group textarea{
+      width:100%;padding:7px 9px;border:1px solid var(--input-border,#ddd);border-radius:6px;
+      font-size:.8rem;background:var(--input-bg,#fff);color:var(--text,#191919);box-sizing:border-box}
+    .ns-modal .form-group textarea{min-height:64px;font-family:monospace}
+    .ns-modal .form-group input:focus,.ns-modal .form-group select:focus,.ns-modal .form-group textarea:focus{
+      outline:none;border-color:var(--primary,#07C160);box-shadow:0 0 0 2px rgba(7,193,96,.08)}
+    .ns-tag-hints{font-size:.68rem;color:var(--text-muted,#999);margin-top:5px;line-height:1.8}
+    .ns-tag-code{cursor:pointer;background:var(--code-bg,#f0f0f0);padding:1px 5px;border-radius:4px;margin-right:4px}
+    .ns-help-link{font-size:.72rem;color:#1677ff;margin-top:4px}
     .ns-modal-sec{font-size:.72rem;font-weight:700;color:var(--text-muted,#888);margin:10px 0 6px;letter-spacing:.4px}
     .ns-opt{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--border,#eee);
       border-radius:8px;margin-bottom:6px;background:var(--card-bg,#fff)}
@@ -341,7 +354,7 @@
     <!-- ====== 通知渠道 ====== -->
     <div class="nf-panel" id="notifyPanel-channels">
       <div class="nf-hint">
-        每个渠道一张卡片：填好参数后打开右上角开关即可启用；「测试」会立即发一条测试消息验证连通性。
+        每个渠道一张卡片：点卡片或「⚙️ 配置」打开弹窗填写参数，卡片右上角开关保持原位控制启用；「测试」会立即发一条测试消息验证连通性。
       </div>
       <div class="ch-grid" id="channelList">加载中...</div>
     </div>
