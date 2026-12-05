@@ -838,7 +838,7 @@ function nsOpenCard(cardId){
   nsLoadCardConfig(card);
 }
 
-/* ── 卡片附加配置：阈值 / 到期档位 / 域名管理 ── */
+/* ── 卡片附加配置：阈值 / 到期档位 ── */
 function nsCardExtra(card){
   if(card.id==='resource')return nsResourceExtra();
   if(card.id==='ssl')return nsSslExtra();
@@ -874,16 +874,11 @@ function nsSslExtra(){
 }
 
 function nsDomainExtra(){
-  return '<div class="ns-modal-sec">域名管理</div>'+
-    '<div class="ns-dom-list" id="nsDomainList">加载中…</div>'+
-    '<div class="ns-thr-row"><input type="text" class="ns-dom-input" id="nsNewDomain" placeholder="example.com" autocomplete="off">'+
-    '<button class="btn btn-default btn-sm" onclick="nsAddDomain()">新增域名</button></div>'+
-    '<div class="ns-note">新增或删除主域名后会重写 Caddy 反代配置并重载，证书由 Caddy 自动签发；其它服务可继续用「域名反代」页绑定路径。</div>';
+  return '<div class="ns-empty">「域名反代」没有独立通知事件；主域名、公网 IP、IPv6 等内容项由上方卡片总开关控制是否出现在通知正文里。域名的新增/删除请到「服务配置 → 域名反代」页操作。</div>';
 }
 
-/* 读取当前配置填充弹窗（env.sh + 反代规则） */
+/* 读取当前配置填充弹窗（env.sh） */
 function nsLoadCardConfig(card){
-  if(card.id==='domain'){ nsLoadDomains(); return; }
   if(card.id!=='resource'&&card.id!=='ssl')return;
   fetch('/env.sh?t='+Date.now()).then(function(r){return r.text()}).then(function(txt){
     var env={};
@@ -944,61 +939,6 @@ function nsSaveEnv(body, okMsg){
     else showPopup('保存失败: '+((d&&(d.msg||d.error))||'未知错误'),'error');
   })
   .catch(function(e){ if(e.message!=='expired')showPopup('保存失败: '+e.message,'error'); });
-}
-
-/* ── 域名反代：新增 / 删除主域名 ── */
-var nsProxyData=null;
-function nsLoadDomains(){
-  fetch('/api/proxy?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    nsProxyData=d||{};
-    nsPaintDomains();
-  }).catch(function(e){ showPopup('读取域名失败: '+e.message,'error'); });
-}
-function nsDomainList(){
-  var raw=(nsProxyData&&nsProxyData.main_domain)||'';
-  return raw.split(',').map(function(x){return x.trim()}).filter(function(x){return x!==''});
-}
-function nsPaintDomains(){
-  var box=document.getElementById('nsDomainList');
-  if(!box)return;
-  var list=nsDomainList();
-  var html='';
-  if(!list.length)html='<div class="ns-empty">还没有主域名，先在下面新增一个</div>';
-  list.forEach(function(d){
-    html+='<div class="ns-dom-item"><span class="ns-dom-name">'+esc(d)+'</span>'+
-      '<button class="btn btn-default btn-sm" onclick="nsRemoveDomain(\''+esc(d).replace(/'/g,"")+'\')">删除</button></div>';
-  });
-  var rules=((nsProxyData&&nsProxyData.servers)||[]).filter(function(s){return s.domain&&s.domain.trim();});
-  if(rules.length){
-    html+='<div class="ns-note">规则单独绑定的域名（需在「域名反代」页改）：'+esc(rules.map(function(s){return s.domain}).join('、'))+'</div>';
-  }
-  box.innerHTML=html;
-}
-function nsAddDomain(){
-  var inp=document.getElementById('nsNewDomain');
-  if(!inp)return;
-  var v=inp.value.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'');
-  if(!v){ showPopup('请填写域名','error'); return; }
-  if(!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(v)){
-    showPopup('域名格式不正确，例如 example.com','error'); return;
-  }
-  var list=nsDomainList();
-  if(list.indexOf(v)>=0){ showPopup('该域名已存在','error'); return; }
-  list.push(v);
-  nsSaveProxyDomains(list.join(','),'已新增域名 '+v);
-}
-function nsRemoveDomain(name){
-  var list=nsDomainList().filter(function(d){return d!==name;});
-  nsSaveProxyDomains(list.join(','),'已删除域名 '+name);
-}
-function nsSaveProxyDomains(main, okMsg){
-  if(!nsProxyData)nsProxyData={};
-  nsProxyData.main_domain=main;
-  fetch('/api/proxy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(nsProxyData)})
-  .then(function(r){return r.json()}).then(function(d){
-    if(d&&d.success){ showPopup(okMsg+(d.msg?('：'+d.msg):''),'success'); nsLoadDomains(); }
-    else showPopup('保存失败: '+((d&&d.msg)||'未知错误'),'error');
-  }).catch(function(e){ showPopup('保存失败: '+e.message,'error'); });
 }
 
 /* 顶部全局卡片：通知格式设置（只保留通用信息） */
