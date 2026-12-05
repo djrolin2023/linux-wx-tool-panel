@@ -43,7 +43,7 @@
         <b style="color:var(--text)">安全说明：</b>绿色「安全」项清理后不影响系统运行；橙色「警告」与红色「危险」项可能移走手动需要的库或旧文件，请看清再勾。所有项均不碰微信数据库、MemoTrace 数据与 /wechat/config 配置。
       </div>
       <div id="sysCleanOut" style="font-size:.8rem;line-height:1.8;margin-bottom:8px">正在扫描...</div>
-      <div id="sysCleanList" style="display:grid;gap:8px;margin-bottom:10px"></div>
+      <div id="sysCleanList" class="clean-grid" style="margin-bottom:10px"></div>
       <label style="font-size:.8rem;display:flex;align-items:center;gap:4px"><input type="checkbox" id="sysCleanAll" onchange="sysCleanToggleAll(this.checked)"> 全选</label>
       <div class="btn-group" style="margin-top:8px">
         <button class="btn btn-default btn-sm" onclick="sysCleanScan()">重新扫描</button>
@@ -59,7 +59,7 @@
     </div>
     <div class="card-body">
       <div id="mtCleanupSummary" style="font-size:.82rem;line-height:1.9;margin-bottom:10px">统计加载中...</div>
-      <div id="mtCleanupList" style="display:grid;gap:8px;margin-bottom:12px"></div>
+      <div id="mtCleanupList" class="clean-grid" style="margin-bottom:12px"></div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
         <label style="font-size:.8rem;display:flex;align-items:center;gap:4px"><input type="checkbox" id="mtCleanupAll" onchange="mtToggleAll(this.checked)"> 全选</label>
         <input type="text" id="mtCleanupWxid" placeholder="可选：只清某个 wxid（留空=全部）" style="flex:1;min-width:180px;font-size:.8rem;padding:6px 8px">

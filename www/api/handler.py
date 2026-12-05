@@ -966,6 +966,38 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 return self.send_json(result)
             except Exception as e:
                 return self.send_json({'error': str(e)}, 500)
+        if endpoint == 'memotrace_proxy':
+            # 通用转发：把 /api/memotrace_proxy?path=/api/xxx 转给 memotrace(8091)。
+            # 面板直接访问 8090 时没有 /memotrace/* 的反代（Caddy 才做），
+            # 留痕清理等跨服务接口统一走这里，本地与生产都能用。
+            import urllib.request as _ur
+            _path = params.get('path', [''])[0]
+            if not re.match(r'^/api/[A-Za-z0-9_/-]{1,80}$', _path):
+                return self.send_json({'error': '非法路径'}, 400)
+            _method = params.get('method', ['GET'])[0].upper()
+            _body = None
+            if _method == 'POST':
+                try:
+                    _len = int(self.headers.get('Content-Length') or 0)
+                except (TypeError, ValueError):
+                    _len = 0
+                if _len:
+                    try:
+                        _body = self.rfile.read(_len)
+                    except Exception:
+                        _body = None
+            try:
+                _req = _ur.Request('http://127.0.0.1:8091' + _path, data=_body, method=_method)
+                if _body is not None:
+                    _req.add_header('Content-Type', 'application/json')
+                with _ur.urlopen(_req, timeout=310) as _resp:
+                    _raw = _resp.read().decode('utf-8', 'replace')
+                try:
+                    return self.send_json(json.loads(_raw))
+                except ValueError:
+                    return self.send_json({'success': True, 'output': _raw})
+            except Exception as e:
+                return self.send_json({'error': str(e)}, 500)
         # ── OpenClaw 小龙虾 ──
         if endpoint == 'openclaw/status':
             # 30s 缓存：get_status 会发起网关 HTTP 调用，前端轮询频繁

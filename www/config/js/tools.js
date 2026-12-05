@@ -181,7 +181,7 @@ function mtUpdateAfter(){
 }
 function mtCleanupStats(){
   if(!document.getElementById('mtCleanupList'))return;
-  fetch('/memotrace/api/cleanup/stats?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  fetch('/api/memotrace_proxy?path='+encodeURIComponent('/api/cleanup/stats')+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     if(d.error){document.getElementById('mtCleanupSummary').textContent='统计失败: '+d.error;return}
     mtCleanupData=d;
     var total=0;
@@ -190,11 +190,24 @@ function mtCleanupStats(){
       '磁盘分区：<b>'+mtFmtBytes(d.disk.total)+'</b> ｜ 已用 <b>'+mtFmtBytes(d.disk.used)+'</b> ｜ 当前剩余 <b>'+mtFmtBytes(d.disk.free)+'</b><br>'+
       '可清理合计：<b style="color:var(--warning)">'+mtFmtBytes(total)+'</b> ｜ 清理后预计剩余 <b id="mtCleanupAfter" style="color:var(--success)">'+mtFmtBytes(d.disk.free)+'</b>';
     var html='';
+    var mtMax=Math.max.apply(null,(d.categories||[]).map(function(c){return c.bytes||0}).concat([1]));
     (d.categories||[]).forEach(function(c){
-      html+='<label style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:6px;cursor:pointer;background:var(--bg-secondary)">'+
-        '<input type="checkbox" class="mtCat" value="'+c.id+'" data-bytes="'+(c.bytes||0)+'" onchange="mtUpdateAfter()" style="margin-top:3px">'+
-        '<span style="font-size:.8rem;line-height:1.6"><b>'+c.name+'</b> ｜ '+mtFmtBytes(c.bytes)+' （'+c.files+' 个文件）<br>'+
-        '<span style="color:var(--text-muted);font-size:.72rem">'+c.path+'：'+c.desc+'</span></span></label>';
+      var bytes=c.bytes||0, files=c.files||0;
+      // 占比条：按占最大项的比例；为 0 的项不画
+      var bar='';
+      if(bytes>0){
+        var pct=Math.max(2,bytes/mtMax*100);
+        bar='<span class="clean-card-bar"><span style="width:'+pct.toFixed(1)+'%;background:var(--primary,#07C160)"></span></span>';
+      }
+      html+='<label class="clean-card">'+
+        '<span class="clean-card-top">'+
+          '<input type="checkbox" class="mtCat" value="'+diagEsc(c.id)+'" data-bytes="'+bytes+'" onchange="mtUpdateAfter()">'+
+          '<span class="clean-card-name">'+diagEsc(c.name)+'</span>'+
+          '<span class="clean-card-size">'+mtFmtBytes(bytes)+'</span>'+
+        '</span>'+bar+
+        '<span class="clean-card-desc">'+diagEsc(c.desc)+'</span>'+
+        '<span class="clean-card-path">'+diagEsc(c.path)+'　·　'+files+' 个文件</span>'+
+        '</label>';
     });
     document.getElementById('mtCleanupList').innerHTML=html;
     var all=document.getElementById('mtCleanupAll');if(all)all.checked=false;
@@ -211,7 +224,7 @@ function mtCleanupSelected(){
   if(!cats.length){mtNotice('请先勾选要清理的内容（或点“全选”）。','error');return}
   var wxid=(document.getElementById('mtCleanupWxid')||{}).value||'';
   var body={categories:cats,wxid:wxid.trim(),dry_run:true};
-  fetch('/memotrace/api/cleanup/exports',{
+  fetch('/api/memotrace_proxy?path='+encodeURIComponent('/api/cleanup/exports')+'&method=POST',{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
   }).then(function(r){return r.json()}).then(function(d){
     if(d.error){mtNotice('统计失败: '+d.error,'error');return}
@@ -222,13 +235,13 @@ function mtCleanupSelected(){
       ' → 清理后约 '+mtFmtBytes(d.free_after||0)+'\n\n'+
       '示例：\n'+(d.preview||[]).slice(0,5).join('\n')+'\n\n确认删除？此操作不可撤销。';
     mtConfirm('确认清理生成文件', msg, function(){
-      fetch('/memotrace/api/cleanup/exports_async',{
+      fetch('/api/memotrace_proxy?path='+encodeURIComponent('/api/cleanup/exports_async')+'&method=POST',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({categories:cats,wxid:wxid.trim()})
       }).then(function(r){return r.json()}).then(function(d){
         if(!d.success){mtNotice(d.error||'启动清理失败','error');return}
         mtProgressModal('正在清理留痕生成文件',
-          '/memotrace/api/cleanup/progress?id='+encodeURIComponent(d.task),
+          '/api/memotrace_proxy?path='+encodeURIComponent('/api/cleanup/progress')+'&id='+encodeURIComponent(d.task),
           function(res){
             mtCleanupStats();
             if(res&&res.result&&res.result.files!==undefined){
@@ -415,18 +428,22 @@ function sysCleanScan(){
       var bytes=parseInt(p[2],10)||0;
       var info=CLEAN_INFO[p[0]]||{level:'safe',impact:'不影响系统运行'};
       var lv=CLEAN_LEVELS[info.level]||CLEAN_LEVELS.safe;
-      var badge='<span style="background:'+lv.color+';color:#fff;font-size:.66rem;padding:1px 6px;border-radius:10px;margin-left:6px">'+lv.label+'</span>';
+      var badge='<span style="background:'+lv.color+';color:#fff;font-size:.62rem;padding:1px 6px;border-radius:10px;flex-shrink:0">'+lv.label+'</span>';
       // 进度条：按占最大项的比例；为 0 的项不画（无内容可释放，显示空条无意义）
       var bar='';
       if(bytes>0){
         var pct=Math.max(2,bytes/max*100);
-        bar='<span style="display:block;height:5px;background:rgba(0,0,0,.15);border-radius:3px;margin-top:5px">'+
-            '<span style="display:block;height:5px;width:'+pct.toFixed(1)+'%;background:'+lv.color+';border-radius:3px"></span></span>';
+        bar='<span class="clean-card-bar"><span style="width:'+pct.toFixed(1)+'%;background:'+lv.color+'"></span></span>';
       }
-      html+='<label style="display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-secondary);cursor:pointer">'+
-        '<input type="checkbox" class="sysCleanItem" value="'+diagEsc(p[0])+'" data-bytes="'+bytes+'">'+
-        '<span style="flex:1;font-size:.78rem"><b>'+diagEsc(p[1])+'</b>'+badge+' ｜ '+mtFmtBytes(bytes)+bar+
-        '<span style="color:var(--text-muted);font-size:.7rem">'+diagEsc(p[3])+'　·　'+diagEsc(info.impact)+'</span></span></label>';
+      html+='<label class="clean-card">'+
+        '<span class="clean-card-top">'+
+          '<input type="checkbox" class="sysCleanItem" value="'+diagEsc(p[0])+'" data-bytes="'+bytes+'">'+
+          '<span class="clean-card-name">'+diagEsc(p[1])+'</span>'+badge+
+          '<span class="clean-card-size">'+mtFmtBytes(bytes)+'</span>'+
+        '</span>'+bar+
+        '<span class="clean-card-desc">'+diagEsc(info.impact)+'</span>'+
+        '<span class="clean-card-path">'+diagEsc(p[3])+'</span>'+
+        '</label>';
     });
     var el=document.getElementById('sysCleanList');if(el)el.innerHTML=html||'<div style="color:var(--text-muted)">未找到可清理项</div>';
     var all=document.getElementById('sysCleanAll');if(all)all.checked=false;
