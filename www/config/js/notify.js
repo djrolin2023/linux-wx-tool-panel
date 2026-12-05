@@ -94,36 +94,32 @@ function renderChannels() {
     var def = channelDefs[cid];
     var ch = channelData[cid] || {enabled: false, config: {}};
     var configured = isChannelConfigured(cid, ch);
-    var enabled = ch.enabled && configured;
+    var enabled = !!ch.enabled;
     var hasConfig = def.has_config;
 
     var cls = 'ch-card';
-    if (!configured && hasConfig) cls += ' disabled';
     if (enabled) cls += ' on';
     html += '<div class="'+cls+'" id="ch-card-'+cid+'">';
     html += '<div class="ch-header">';
     // 名称 + 图标
     html += '<span class="ch-name"><span class="ch-icon">'+(def.icon||'📡')+'</span><span>'+esc(def.name)+'</span></span>';
-    // 配置状态标记
+    // 配置状态标记（仅作提示，不拦截启用）
     if (!hasConfig) {
       html += '<span class="ch-badge">内置</span>';
+    } else if (enabled) {
+      html += '<span class="ch-badge"'+(configured?'':' title="尚未配置参数，不会实际发送"')+'>已启用</span>';
     } else if (configured) {
-      html += '<span class="ch-badge">'+(enabled?'已启用':'已配置')+'</span>';
+      html += '<span class="ch-badge">已配置</span>';
     } else {
       html += '<span class="ch-badge need-config">未配置</span>';
     }
-    // 启用开关
-    html += '<label class="ch-toggle" title="'+(configured?'点击启用/禁用该渠道':'请先完成配置')+'"><input type="checkbox" id="ch-cb-'+cid+'"'+(enabled?' checked':'')+(configured?'':' disabled')+' onchange="toggleChannel(\''+cid+'\',this.checked)"><span class="slider"></span></label>';
+    // 启用开关（未配置也可点，发送时后端会跳过未配好的渠道）
+    html += '<label class="ch-toggle" title="'+(configured?'点击启用/禁用该渠道':'点击启用；未完成配置时不会实际发送')+'"><input type="checkbox" id="ch-cb-'+cid+'"'+(enabled?' checked':'')+' onchange="toggleChannel(\''+cid+'\',this.checked)"><span class="slider"></span></label>';
     html += '</div>';
 
     // 描述
     if (def.desc) {
       html += '<div class="ch-desc">'+esc(def.desc)+'</div>';
-    }
-
-    // 状态文字
-    if (!configured && hasConfig) {
-      html += '<div class="ch-status pending" id="ch-status-'+cid+'">⚠️ 请完成配置后再启用</div>';
     }
 
     // 操作按钮区
@@ -154,7 +150,17 @@ function renderChannels() {
           });
           html += '</select>';
         } else if (field.type === 'textarea') {
-          html += '<textarea onchange="updateChannelConfig(\''+cid+'\',\''+field.key+'\',this.value)" id="ch-f-'+cid+'-'+field.key+'" placeholder="'+esc(field.placeholder||'')+'">'+esc(val)+'</textarea>';
+          var trows = (cid === 'smsbao' && field.key === 'template') ? ' rows="4"' : '';
+          html += '<textarea onchange="updateChannelConfig(\''+cid+'\',\''+field.key+'\',this.value)" id="ch-f-'+cid+'-'+field.key+'"'+trows+' placeholder="'+esc(field.placeholder||'')+'">'+esc(val)+'</textarea>';
+          // 短信宝自定义模板：附可点击的标签，方便插入
+          if (cid === 'smsbao' && field.key === 'template') {
+            html += '<div style="font-size:.68rem;color:var(--text-muted,#999);margin-top:5px;line-height:1.7">'+
+                    '留空则与其他渠道使用同一份正文。可用标签（点击插入）：'+
+                    ['{机器名}','{当前时间}','{标题}','{级别}','{服务名}','{事项}','{结果}','{内容}'].map(function(t){
+                      return '<code style="cursor:pointer;background:var(--code-bg,#f0f0f0);padding:1px 5px;border-radius:4px;margin-right:4px" onclick="nsInsertTag(this)">'+t+'</code>';
+                    }).join('')+
+                    '<div style="margin-top:3px">仅短信宝使用该模板，其他渠道仍按统一正文发送。</div></div>';
+          }
         } else if (field.type === 'password') {
           // 短信宝密码：已存储的是 MD5，不回填明文（避免用户误改/重复 MD5），留空即保持原值
           var pval = (cid === 'smsbao' && field.key === 'pass' && /^[a-f0-9]{32}$/.test(val||'')) ? '' : val;
@@ -206,8 +212,8 @@ function isChannelConfigured(cid, ch) {
   var fields = def.fields || [];
   for (var i = 0; i < fields.length; i++) {
     var f = fields[i];
-    // 跳过可选字段
-    if (f.key === 'topic' || f.key === 'sound' || f.key === 'headers' || f.key === 'secret') continue;
+    // 跳过可选字段（template = 短信宝自定义模板，留空表示沿用统一正文）
+    if (f.key === 'topic' || f.key === 'sound' || f.key === 'headers' || f.key === 'secret' || f.key === 'template') continue;
     if (!cfg[f.key] || cfg[f.key].toString().trim() === '') return false;
   }
   return true;
@@ -271,34 +277,34 @@ function syncChannelUI(cid) {
   var card = document.getElementById('ch-card-'+cid);
   var badge = card ? card.querySelector('.ch-badge') : null;
   if (badge && def.has_config) {
-    if (configured) {
+    if (ch.enabled) {
       badge.className = 'ch-badge';
-      badge.textContent = ch.enabled ? '已启用' : '已配置';
+      badge.textContent = '已启用';
+      badge.title = configured ? '' : '尚未配置参数，不会实际发送';
+    } else if (configured) {
+      badge.className = 'ch-badge';
+      badge.textContent = '已配置';
+      badge.title = '';
     } else {
       badge.className = 'ch-badge need-config';
       badge.textContent = '未配置';
+      badge.title = '';
     }
   }
   if (card) {
-    if (configured && ch.enabled) card.classList.add('on');
+    if (ch.enabled) card.classList.add('on');
     else card.classList.remove('on');
   }
 
-  // 更新 checkbox 状态
+  // 更新 checkbox 状态（未配置也可勾选，后端发送时自行跳过）
   var cb = document.getElementById('ch-cb-'+cid);
   if (cb) {
-    if (configured) {
-      cb.disabled = false;
-      // 如果之前是未配置不可选，配置好后自动不勾选，让用户手动勾选
-    } else {
-      cb.disabled = true;
-      cb.checked = false;
-      if (ch) ch.enabled = false;
-    }
+    cb.disabled = false;
+    cb.checked = !!ch.enabled;
     // 更新 title
     var label = cb.parentElement;
     if (label) {
-      label.title = configured ? '点击启用/禁用该渠道' : '请先完成配置';
+      label.title = configured ? '点击启用/禁用该渠道' : '点击启用；未完成配置时不会实际发送';
     }
   }
 
@@ -318,6 +324,18 @@ function toggleChannel(cid, checked) {
   channelData[cid].enabled = checked;
   syncChannelUI(cid);
   if (typeof loadNotifyStats === 'function') loadNotifyStats();
+}
+
+/* 把标签插入短信宝模板文本框（光标位置） */
+function nsInsertTag(el){
+  var tag=el.textContent;
+  var ta=document.getElementById('ch-f-smsbao-template');
+  if(!ta)return;
+  var s=ta.selectionStart||0, e=ta.selectionEnd||0;
+  ta.value=ta.value.slice(0,s)+tag+ta.value.slice(e);
+  ta.selectionStart=ta.selectionEnd=s+tag.length;
+  ta.focus();
+  if(channelData['smsbao'])channelData['smsbao'].config['template']=ta.value;
 }
 
 /* 收集表单中所有字段的值到 channelData（处理未触发 onchange 的字段） */
@@ -492,7 +510,6 @@ var tagData = {groups:[], event_groups:[], events:[], selection:[], event_cfg:{}
 /* 精简后的通知主题：一个主题同时收纳相关事件与正文内容项
    ev = 事件大类 id 列表；ct = 内容大类 id 列表；gid = 用于正文大类拖拽排序的主 id */
 var TAG_THEMES = [
-  {id:'common',   name:'通用信息',   icon:'ℹ️', ev:[],                 ct:['common'],             gid:'common'},
   {id:'service',  name:'服务与网络', icon:'🖥️', ev:['services','security'], ct:['service'],          gid:'service'},
   {id:'resource', name:'系统资源',   icon:'📈', ev:['resource'],        ct:['resource'],           gid:'resource'},
   {id:'change',   name:'配置变更',   icon:'📝', ev:['change'],          ct:['change'],             gid:'change'},
@@ -780,10 +797,15 @@ function renderContentPanel(){
   if(!box)return;
   var html='';
   NS_CATEGORIES.forEach(function(cat){
+    // 该大类下真正有可配置项的卡片（无事件且无内容项的卡片不渲染）
+    var cards=cat.cards.filter(function(card){
+      return nsCardHasItems(card) || nsCardExtra(card);
+    });
+    if(!cards.length)return;
     html+='<div class="ns-cat">'+esc(cat.name)+'</div><div class="ns-grid">';
-    cat.cards.forEach(function(card){
+    cards.forEach(function(card){
       var has=nsCardHasItems(card), on=nsCardOn(card);
-      html+='<div class="ns-card'+(on?'':' disabled')+'" data-card="'+esc(card.id)+'" onclick="nsOpenCard(\''+esc(card.id)+'\')" title="'+esc(card.name)+'：'+(has?(on?'点击配置通知项':'请先打开卡片总开关'):'暂无可配置项')+'">';
+      html+='<div class="ns-card'+(on?'':' disabled')+'" data-card="'+esc(card.id)+'" onclick="nsOpenCard(\''+esc(card.id)+'\')" title="'+esc(card.name)+'：点击配置通知项">';
       html+='<span class="ns-card-ic">'+card.icon+'</span>';
       html+='<span class="ns-card-tx"><span class="ns-card-name">'+esc(card.name)+'</span>'+
             '<span class="ns-card-desc">'+(has?(on?'总开关已开启':'总开关未开启'):'暂无可配置项')+'</span></span>';
@@ -819,7 +841,6 @@ function nsOpenCard(cardId){
   if(!card)return;
   var extra=nsCardExtra(card);
   if(!nsCardHasItems(card)&&!extra){showPopup('「'+card.name+'」暂无可配置项','info');return;}
-  if(!nsCardOn(card)&&!extra){showPopup('请先打开「'+card.name+'」卡片总开关后再设置','error');return;}
   var html='<div class="ns-modal" style="white-space:normal">';
   if(card.events.length){
     html+='<div class="ns-ev-grid">';
@@ -941,47 +962,104 @@ function nsSaveEnv(body, okMsg){
   .catch(function(e){ if(e.message!=='expired')showPopup('保存失败: '+e.message,'error'); });
 }
 
-/* 顶部全局卡片：通知格式设置（只保留通用信息） */
+/* 顶部全局卡片：通知格式（点击后用弹窗展示可拖拽的格式行） */
 function renderGlobalCard(){
   var box=document.getElementById('nsGlobal');
   if(!box)return;
-  var g=null,total=0,picked=0;
-  tagTreeAll().forEach(function(x){if(x.id==='common')g=x});
-  if(g)g.subgroups.forEach(function(sg){sg.items.forEach(function(it){total++;if(selHas(it.id))picked++;})});
-  box.innerHTML='<div class="ns-card global" onclick="nsOpenGlobal()" title="通用信息为全局配置（影响所有通知正文）">'+
-    '<span class="ns-card-ic">🧾</span><span class="ns-card-tx">'+
-    '<span class="ns-card-name">通知格式设置</span>'+
-    '<span class="ns-card-desc">通用信息 '+picked+'/'+total+'</span>'+
-    '</span><span class="ns-card-desc">⚙️ 配置</span></div>';
+  var html='<div class="ns-card global" role="button" tabindex="0" onclick="nsOpenFormatModal()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();nsOpenFormatModal()}" title="查看并拖动调整通知正文的行顺序，改动自动保存">';
+  html+='<span class="ns-card-ic">🧾</span><span class="ns-card-tx">';
+  html+='<span class="ns-card-name">通知格式</span>';
+  html+='<span class="ns-card-desc">标题 [机器名]类别名通知 · 点击查看并调整正文各行顺序</span>';
+  html+='</span><span class="ns-card-action">配置 ›</span></div>';
+  box.innerHTML=html;
 }
 
-function nsOpenGlobal(){
-  var html='<div class="ns-modal" style="white-space:normal"><div id="nsGlobalBody">'+
-    nsCommonContent()+'</div></div>';
-  if(typeof mtModal==='function')mtModal('🧾 通知格式设置', html, null, {html:true, okText:'完成'});
-}
-function nsRefreshGlobal(){
-  var body=document.getElementById('nsGlobalBody');
-  if(body)body.innerHTML=nsCommonContent();
-}
-function nsDropItem(e,el){ tagDropItem(e,el); nsRefreshGlobal(); }
-
-function nsCommonContent(){
-  var g=null;
-  tagTreeAll().forEach(function(x){if(x.id==='common')g=x});
-  if(!g)return '<div class="ns-empty">暂无通用信息配置项</div>';
-  var html='<div class="ns-modal-sec">通用信息（开关决定这些字段是否出现在通知正文里，⠿ 可拖动调整顺序）</div>';
-  g.subgroups.forEach(function(sg){
-    sg.items.forEach(function(it){
-      html+='<div class="ns-opt" data-level="item" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" data-iid="'+esc(it.id)+'" ondragover="tagItemDragOver(event,this)" ondrop="nsDropItem(event,this)">'+
-        '<span class="tg-grab" draggable="true" title="拖动调整顺序" ondragstart="tagDragStart(event,\'item\',\''+esc(g.id)+'\',\''+esc(sg.id)+'\',\''+esc(it.id)+'\')" ondragend="tagDragEnd(event)">⠿</span>'+
-        '<span class="ns-opt-main"><span class="ns-opt-name">'+esc(it.label)+'</span>'+
-        '<span class="ns-opt-desc">'+esc(it.desc||'')+'</span></span>'+
-        '<label class="ct-sw"><input type="checkbox" data-tag="'+esc(it.id)+'"'+(selHas(it.id)?' checked':'')+' onchange="nsToggleTag(\''+esc(it.id)+'\',this.checked)"><span class="slider"></span></label></div>';
-    });
+/* 通知格式弹窗：展示可拖拽的正文格式行 */
+function nsFmtListHtml(){
+  var fields=tagData.format_fields||[];
+  var order=(tagData.format_order&&tagData.format_order.length)
+    ?tagData.format_order
+    :((tagData.order&&tagData.order.format)||[]);
+  var html='<div class="ns-fmt-list" role="list" aria-label="通知正文格式行（可拖动排序）">';
+  order.forEach(function(fid){
+    var f=null;
+    for(var i=0;i<fields.length;i++){if(fields[i].id===fid){f=fields[i];break}}
+    if(!f)return;
+    html+='<div class="ns-fmt-item" role="listitem" aria-label="'+esc(f.label)+'" data-fmt="'+esc(fid)+'" ondragover="fmtDragOver(event,this)" ondrop="fmtDrop(event,this)">';
+    html+='<span class="tg-grab" role="button" tabindex="0" aria-label="拖动调整「'+esc(f.label)+'」行顺序" draggable="true" title="拖动调整正文行顺序" ondragstart="fmtDragStart(event,\''+esc(fid)+'\')" ondragend="fmtDragEnd(event)">&#x2807;</span>';
+    html+='<span class="ns-fmt-ic">'+esc(f.icon||'')+'</span>';
+    html+='<span class="ns-fmt-label">'+esc(f.label)+'</span>';
+    html+='<span class="ns-fmt-desc">'+esc(f.desc||'')+'</span>';
+    html+='</div>';
   });
-  html+='<div class="ns-note">各服务专属字段（CPU、微信、备份的具体数据等）按事件自动匹配带出，无需在这里勾选。</div>';
+  html+='</div>';
   return html;
+}
+function nsOpenFormatModal(){
+  if(typeof mtModal!=='function')return;
+  var html='<div class="ns-modal" style="white-space:normal">'+nsFmtListHtml()+
+    '<div class="ns-note">拖动每行左侧的 ⋮ 手柄调整正文行顺序，改动自动保存；结果为空时该行整行省略。「通知格式」只影响正文行顺序，其他渠道共用同一份正文。</div></div>';
+  mtModal('🧾 通知格式', html, null, {html:true, okText:'完成'});
+}
+
+/* 拖拽排序后，就地刷新弹窗里的格式行列表（不关闭弹窗） */
+function nsRefreshFmtList(){
+  var list=document.querySelector('.modal-overlay.show .ns-fmt-list');
+  if(!list||!list.parentNode)return;
+  var tmp=document.createElement('div');
+  tmp.innerHTML=nsFmtListHtml();
+  if(tmp.firstChild)list.parentNode.replaceChild(tmp.firstChild,list);
+}
+
+/* ── 格式行拖拽排序（正文各行的先后顺序）── */
+var fmtDragState=null;
+
+function fmtDragStart(e,fid){
+  fmtDragState={fid:fid};
+  try{
+    e.dataTransfer.effectAllowed='move';
+    e.dataTransfer.setData('text/plain','fmt:'+fid);
+  }catch(err){}
+  var node=e.target.closest?e.target.closest('.ns-fmt-item'):null;
+  if(node)node.classList.add('dragging');
+}
+function fmtDragEnd(e){
+  fmtDragState=null;
+  document.querySelectorAll('.ns-fmt-item.dragging,.ns-fmt-item.drop-before,.ns-fmt-item.drop-after').forEach(function(el){
+    el.classList.remove('dragging','drop-before','drop-after');
+  });
+}
+function fmtDragOver(e,el){
+  if(!fmtDragState)return;
+  e.preventDefault();e.stopPropagation();
+  document.querySelectorAll('.ns-fmt-item.drop-before,.ns-fmt-item.drop-after').forEach(function(x){
+    x.classList.remove('drop-before','drop-after');
+  });
+  el.classList.add(tagDropSide(e,el)==='before'?'drop-before':'drop-after');
+}
+function fmtDrop(e,el){
+  if(!fmtDragState)return;
+  e.preventDefault();e.stopPropagation();
+  var src=fmtDragState.fid, dst=el.getAttribute('data-fmt');
+  if(src===dst){fmtDragEnd(e);return}
+  var o=tagData.order;
+  if(!o){fmtDragEnd(e);return}
+  var arr=o.format;
+  if(!arr||!arr.length){
+    arr=(tagData.format_order||[]).slice();
+    if(!arr.length)arr=(tagData.default_order&&tagData.default_order.format||[]).slice();
+    o.format=arr;
+  }
+  var si=arr.indexOf(src), di=arr.indexOf(dst);
+  if(si<0||di<0){fmtDragEnd(e);return}
+  arr.splice(si,1);
+  di=arr.indexOf(dst);
+  arr.splice(tagDropSide(e,el)==='before'?di:di+1,0,src);
+  tagData.format_order=arr.slice();
+  fmtDragEnd(e);
+  renderGlobalCard();
+  nsRefreshFmtList();
+  tagMarkDirty();
 }
 
 /* 右栏：主题下的事件列表（右侧拨动开关 = 变更了是否要发送） */
@@ -1184,17 +1262,8 @@ function scheduleTagSave(){
 }
 
 function updateTagTip(){
-  var gTotal=0,gPick=0;
-  tagTreeAll().forEach(function(g){
-    if(g.id!=='common')return;
-    g.subgroups.forEach(function(sg){
-      sg.items.forEach(function(it){
-        gTotal++;
-        if(selHas(it.id))gPick++;
-      });
-    });
-  });
-  var tipText='通用信息已选 '+gPick+'/'+gTotal+' 项（对所有通知生效），各服务专属字段按事件自动带出 · '+tagSaveHint;
+  var tipText='通知标题固定为 [机器名]类别名通知；点「通知格式」卡片在弹窗中拖动排列正文各行（级别 / 服务名 / 事项 / 结果 / 内容 / 时间），'+
+    '结果为空时整行省略，内容项平铺在「内容：」之后 · '+tagSaveHint;
   var tip=document.getElementById('tgTip');
   if(tip)tip.textContent=tipText;
 
@@ -1242,7 +1311,8 @@ function tagResetOrder(){
   if(def&&def.groups){
     tagData.order={groups:def.groups.slice(),
                    subgroups:JSON.parse(JSON.stringify(def.subgroups||{})),
-                   items:JSON.parse(JSON.stringify(def.items||{}))};
+                   items:JSON.parse(JSON.stringify(def.items||{})),
+                   format:(def.format&&def.format.length)?def.format.slice():(tagData.format_order||[]).slice()};
   }else{
     var groups=[],subgroups={},items={};
     (tagData.groups||[]).forEach(function(g){
@@ -1252,8 +1322,10 @@ function tagResetOrder(){
         items[g.id+'/'+s.id]=(s.items||[]).map(function(it){return it.id});
       });
     });
-    tagData.order={groups:groups,subgroups:subgroups,items:items};
+    tagData.order={groups:groups,subgroups:subgroups,items:items,
+                   format:(tagData.format_order||[]).slice()};
   }
+  tagData.format_order=(tagData.order.format||[]).slice();
   renderContentPanel();
   renderEventChips();
   scheduleTagSave();

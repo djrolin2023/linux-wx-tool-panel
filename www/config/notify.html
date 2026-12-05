@@ -157,7 +157,22 @@
     .ns-card:hover{border-color:var(--primary,#07C160);box-shadow:0 3px 10px rgba(7,193,96,.08)}
     .ns-card.disabled{opacity:.55;cursor:not-allowed}
     .ns-card.disabled:hover{border-color:var(--border,#e5e5e5);box-shadow:none}
-    .ns-card.global{border-color:rgba(7,193,96,.38);background:linear-gradient(135deg,rgba(7,193,96,.08),transparent);margin-bottom:6px}
+    .ns-card.global{border-color:rgba(7,193,96,.38);background:linear-gradient(135deg,rgba(7,193,96,.08),transparent);margin-bottom:6px;cursor:pointer}
+    .ns-card.global:hover{border-color:var(--primary,#07C160);box-shadow:0 3px 10px rgba(7,193,96,.12)}
+    .ns-card-action{font-size:.72rem;color:var(--primary,#07C160);flex-shrink:0}
+    /* 通知格式：可拖拽排序的正文行列表 */
+    .ns-fmt-list{border:1px dashed var(--border,#e3e3e3);border-radius:9px;padding:5px;margin:0 0 12px;
+      background:var(--card-bg,#fff)}
+    .ns-fmt-item{display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:7px;
+      font-size:.76rem;color:var(--text,#333);border:1px solid transparent;transition:.12s;user-select:none}
+    .ns-fmt-item:hover{background:rgba(7,193,96,.06);border-color:rgba(7,193,96,.2)}
+    .ns-fmt-item.dragging{opacity:.4}
+    .ns-fmt-item.drop-before{box-shadow:inset 0 2px 0 var(--primary,#07C160)}
+    .ns-fmt-item.drop-after{box-shadow:inset 0 -2px 0 var(--primary,#07C160)}
+    .ns-fmt-ic{flex-shrink:0;font-size:.85rem}
+    .ns-fmt-label{flex:0 0 auto;font-weight:600}
+    .ns-fmt-desc{flex:1 1 auto;min-width:0;color:var(--text-muted,#999);font-size:.68rem;
+      overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .ns-card-ic{font-size:1.15rem;flex-shrink:0}
     .ns-card-tx{flex:1 1 auto;min-width:0}
     .ns-card-name{display:block;font-size:.83rem;font-weight:700;color:var(--text,#222);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -334,14 +349,14 @@
     <!-- ====== 发送内容（大类 → 服务卡片 → 模态框）===== -->
     <div class="nf-panel" id="notifyPanel-content" style="display:none">
       <div class="nf-hint">
-        每个服务一张卡片，按<b>操作系统 / 面板系统 / 服务配置</b>三类排列。卡片右侧是总开关；总开关开启后点卡片，弹窗里按<b>事件</b>逐项选择这个事件是否要通知（自适应网格，一行 3~4 个）。
-        改动后<b>自动保存</b>。通知正文的通用字段（标题名 / 机器名 / 严重级别 / 事项 / 时间）在顶部「通知格式设置」里开关，各服务专属字段按事件自动带出。
+        每个服务一张卡片，按<b>操作系统 / 面板系统 / 服务配置</b>三类排列。卡片右侧是总开关；点卡片，弹窗里按<b>事件</b>逐项选择这个事件是否要通知（自适应网格，一行 3~4 个）。
+        改动后<b>自动保存</b>。通知标题固定为 <b>[机器名]类别名通知</b>；正文由「通知格式」卡片里的若干行组成（级别 / 服务名 / 事项 / 结果 / 内容 / 时间），点卡片在弹窗中<b>拖动排序</b>，结果为空时该行整行省略，内容项平铺在「内容：」之后。
       </div>
       <div class="ns-toolbar">
         <span class="save-status" id="tagSaveStatus" title="发送配置自动保存状态">改动会自动保存</span>
         <span class="sp"></span>
         <button class="btn btn-default btn-sm" onclick="tagResetCurrent()" title="恢复默认勾选的内容项">&#x21BB; 默认勾选</button>
-        <button class="btn btn-default btn-sm" onclick="tagResetOrder()" title="恢复大类/子组/条目的默认顺序">&#x21BB; 默认顺序</button>
+        <button class="btn btn-default btn-sm" onclick="tagResetOrder()" title="恢复大类/子组/条目/正文格式行的默认顺序">&#x21BB; 默认顺序</button>
         <button class="btn btn-default btn-sm" onclick="tagPreview(currentEventId())" title="按当前勾选与顺序预览消息，不发送">&#x1F441; 预览</button>
         <button class="btn btn-default btn-sm" onclick="testNotify(currentEventId(), this)" title="立即发送一条该事件的测试通知">&#x1F6A8; 测试</button>
       </div>

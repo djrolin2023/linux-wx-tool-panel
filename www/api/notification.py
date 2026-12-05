@@ -125,6 +125,8 @@ CHANNEL_DEFS = {
             {"key": "pass", "name": "短信宝密码（明文）", "type": "password", "placeholder": "短信宝登录密码（明文，系统自动 MD5）"},
             {"key": "phone", "name": "接收手机号", "type": "text", "placeholder": "如 13800138000"},
             {"key": "sign", "name": "短信签名", "type": "text", "placeholder": "只需填写签名文字，如 乾明Nas 或 乾明工作室（3～14字），系统自动加【】"},
+            {"key": "template", "name": "短信内容模板（仅短信宝生效，可留空）", "type": "textarea",
+             "placeholder": "留空则与其他渠道使用同一份正文。\n可用标签：{机器名} {当前时间} {标题} {级别} {服务名} {事项} {结果} {内容}\n例：[{机器名}] {级别}·{服务名} {事项}：{内容}"},
         ],
         "desc": "通过短信宝(SmsBao)发送短信通知（需充值）"
     },
@@ -392,7 +394,9 @@ def channel_configured(channel_id, channel_data):
     if not fields:
         return True
     # 检查所有必填字段（不含可选字段和placeholder字段）
-    required = [f for f in fields if f.get("key") not in ("topic", "sound", "headers", "account")]
+    # template = 短信宝自定义模板，留空表示沿用统一正文，故不算必填
+    required = [f for f in fields
+                if f.get("key") not in ("topic", "sound", "headers", "account", "template")]
     for f in required:
         v = cfg.get(f["key"], "")
         val = v.strip() if isinstance(v, str) else str(v)
@@ -711,6 +715,44 @@ def _normalize_sms_sign(sign):
     return f"【{inner}】"
 
 
+def _smsbao_render_template(tpl, struct, title, content):
+    """按用户自定义模板渲染短信内容。
+
+    可用标签：{机器名} {当前时间} {标题} {级别} {服务名} {事项} {结果} {内容}
+    「内容」取本次事件实际带出的内容项（多行时用空格连接，符合短信单行限制）。
+    """
+    parts = (struct or {}).get('parts') or {}
+    hostname = (struct or {}).get('hostname') or socket.gethostname()
+    now = (struct or {}).get('time') or datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    content_lines = parts.get('content') or []
+    content_text = ' '.join(l.strip() for l in content_lines if l.strip())
+    if not content_text:
+        # 没有结构化内容时，退回正文（去掉格式行的「标签：」前缀，仅留值）
+        vals = []
+        for ln in (content or '').split('\n'):
+            ln = ln.strip()
+            if not ln:
+                continue
+            vals.append(ln.split('：', 1)[1].strip() if '：' in ln else ln)
+        content_text = ' '.join(vals)
+    mapping = {
+        '机器名': hostname,
+        '当前时间': now,
+        '标题': title or '',
+        '级别': parts.get('severity') or (struct or {}).get('sev_label', ''),
+        '服务名': parts.get('service', ''),
+        '事项': parts.get('item', ''),
+        '结果': parts.get('result', ''),
+        '内容': content_text,
+        # 时间：优先用本次通知的时间戳，回退到发送时刻
+        '时间': parts.get('time') or (struct or {}).get('time', ''),
+    }
+    out = tpl
+    for k, v in mapping.items():
+        out = out.replace('{%s}' % k, str(v if v is not None else ''))
+    return out
+
+
 def _send_smsbao(cfg, title, content, event_id=None, struct=None):
     """短信宝"""
     user = cfg.get("user", "")
@@ -722,8 +764,13 @@ def _send_smsbao(cfg, title, content, event_id=None, struct=None):
     sign = _normalize_sms_sign(raw_sign)
     if not sign:
         return False, "短信签名未配置或格式不正确（只需填写签名文字，3～14字，系统自动加【】）"
-    # 优先用分字段纯文本（剥掉 HTML 标签）
-    raw_text = re.sub(r'<[^>]*>', '', struct["body"] if struct else content)
+    # 短信宝内容可独立定制：填了模板就用模板，否则用与其他渠道一致的正文
+    tpl = (cfg.get("template") or "").strip()
+    if tpl:
+        raw_text = _smsbao_render_template(tpl, struct, title, content)
+    else:
+        # 优先用分字段纯文本（剥掉 HTML 标签）
+        raw_text = re.sub(r'<[^>]*>', '', struct["body"] if struct else content)
     # 短信去装饰：剥掉分隔线(───)行，只留实质内容
     raw_lines = [ln for ln in raw_text.split("\n") if not ln.startswith("─")]
     text = f"{' '.join(l.strip() for l in raw_lines if l.strip())}{sign}"
@@ -997,7 +1044,24 @@ _SEV_COLOR = {
 }
 
 
-def format_message(event_id, title, content, is_test=False, meta=None):
+# 新格式标题形如 "[wechat]面板系统通知" —— 这类标题不再叠加类型/级别 emoji，
+# 级别已在正文头部「级别：」行里给出，避免重复。（测试通知带 [测试] 前缀）
+_NEW_TITLE_RE = re.compile(r'^(?:\[测试\]\s*)?\[[^\]]+\](?:操作系统|面板系统|服务配置)通知$')
+
+# 新格式正文由 notify_catalog.compose_content() 拼装，含「级别/服务名/事项/结果/内容/时间」格式行。
+# 不能靠「首行是不是级别行」来判定——用户可在「通知格式」卡片里自由拖拽行顺序，
+# 「级别」行完全可能被拖到后面甚至最末。因此改为由调用方显式传入 new_format 标志。
+def _detect_new_format(content, explicit=None):
+    """判定正文是否为新版结构化格式。
+
+    explicit 为 True/False 时直接采用；为 None 时退回旧口径（首行是「级别：」）。
+    """
+    if explicit is not None:
+        return bool(explicit)
+    return bool(content) and content.startswith('级别：')
+
+
+def format_message(event_id, title, content, is_test=False, meta=None, new_format=None):
     """统一美化标题与正文，所有通道共用。
 
     返回结构化字典，各通道按需渲染：
@@ -1012,18 +1076,25 @@ def format_message(event_id, title, content, is_test=False, meta=None):
     type_emoji, sev_level = m
     sev_emoji, sev_label = _SEV_LABEL.get(sev_level, ("🟡", "警告"))
     sev_color = _SEV_COLOR.get(sev_level, "#f9ab00")
-    display_title = f"{type_emoji}{sev_emoji} {title}"
+    if _NEW_TITLE_RE.match(title or ''):
+        display_title = title
+    else:
+        display_title = f"{type_emoji}{sev_emoji} {title}"
 
-    # 纯文本通道：分字段排版（标题/类别/内容），正常文字大小
-    # 新版按内容项勾选拼装的正文自带「🏷️ 标题名：…」行，标题不再重复输出
+    # 新版正文自带格式行，此时不再套旧的「通知标题/通知类别/通知内容」外壳，避免重复。
+    is_new = _detect_new_format(content, new_format)
     body_lines = []
-    if "标题名：" not in content:
-        body_lines.append(f"通知标题：{title}")
-    body_lines.append(f"通知类别：{sev_emoji}{sev_label}")
-    body_lines.append("通知内容：")
-    for ln in content.split("\n"):
-        if ln.strip():
-            body_lines.append(ln.rstrip())
+    if is_new:
+        # 新格式：正文即最终排版，原样输出
+        body_lines.append(content.rstrip())
+    else:
+        if "标题名：" not in content:
+            body_lines.append(f"通知标题：{title}")
+        body_lines.append(f"通知类别：{sev_emoji}{sev_label}")
+        body_lines.append("通知内容：")
+        for ln in content.split("\n"):
+            if ln.strip():
+                body_lines.append(ln.rstrip())
     body = "\n".join(body_lines)
 
     struct = {
@@ -1040,11 +1111,16 @@ def format_message(event_id, title, content, is_test=False, meta=None):
         "hostname": meta.get("hostname", ""),
         "ip": meta.get("ip", ""),
         "time": meta.get("time", ""),
+        "new_format": is_new,
+        # 结构化字段（短信宝自定义模板按标签取值）
+        "parts": meta.get("parts") or {},
     }
     # 爱语飞飞专用 HTML 排版（仅 <b>/<br>，≤200 字）
     struct["iyuu"] = _render_iyuu(struct)
     # 邮件专用 HTML 卡片
-    struct["email"] = _email_html(title, content, event_id, meta)
+    emeta = dict(meta)
+    emeta['new_format'] = is_new
+    struct["email"] = _email_html(title, content, event_id, emeta)
     return struct
 
 
@@ -1075,7 +1151,8 @@ def _render_iyuu(s):
     content_lines = [ln.strip() for ln in s["content"].split("\n")
                      if ln.strip() and not ln.startswith("─") and not ln.startswith("📡")]
     # desp 只放「通知类别」+「正文」，标题已包含在 text 里避免重复
-    blocks = [cat_html] + content_lines
+    # 新正文自带格式行（级别/服务名/…），不再重复输出类别外壳
+    blocks = ([] if s.get("new_format") else [cat_html]) + content_lines
     desp = "<hr>" + "<br><hr>".join(blocks)
     # desp 过长时按 quote 后长度截断（上限取 1900 留余量，避免 413）
     if len(urlrequest.quote(desp)) > 1900:
@@ -1094,10 +1171,13 @@ def _email_html(title, content, event_id=None, meta=None):
     esc = esc.replace("\n", "<br>\n")
     # 模板内容里可能自带 <br> 作为换行，转义前已变成 &lt;br&gt;，这里还原为真实换行
     esc = esc.replace("&lt;br&gt;", "<br>")
+    # 新正文自带格式行（级别/服务名/…），不再重复输出「通知类别」外壳
+    cat_block = ('' if meta.get('new_format')
+                 else f'<div style="margin-bottom:10px"><b style="color:{color}">{sev_emoji} 通知类别：{sev_label}</b></div>')
     return f"""<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e0e0e0;border-radius:10px;overflow:hidden">
   <div style="background:{color};color:#fff;padding:10px 16px;font-size:15px;font-weight:600">{title}</div>
   <div style="padding:16px;line-height:1.7;font-size:14px;color:#222">
-    <div style="margin-bottom:10px"><b style="color:{color}">{sev_emoji} 通知类别：{sev_label}</b></div>
+    {cat_block}
     <div style="margin-bottom:10px">{esc}</div>
   </div>
 </div>"""
@@ -1220,17 +1300,27 @@ def send_notification_v2(event_id, is_test=False, **kwargs):
     # ── 正文：按用户勾选的内容项拼装（模板正文仅作兜底）──
     title = tpl.get('title', '')
     content = tpl.get('content', '')
+    parts = {}
     try:
         from . import notify_catalog
         tags = notify_catalog.load_tags()
         selection = tags['selection']
-        # 该事件若没有任何适用且已勾选的内容项，回落到模板正文
-        if notify_catalog.selected_for_event(event_id, selection):
-            t2, c2 = notify_catalog.build_message(event_id, kwargs, selection,
-                                                  tags.get('order'))
+        # 目录里已知的事件：一律用新格式（格式行 + 平铺内容项），
+        # 即便本次没勾选任何内容项，也保留格式行并给出提示，不回落到旧模板正文。
+        if event_id in notify_catalog.EVENT_MAP:
+            t2, p2 = notify_catalog.build_parts(event_id, kwargs, selection,
+                                                tags.get('order'))
             if t2:
                 title = t2
-            content = c2
+            parts = p2
+            content = notify_catalog.compose_content(p2, tags.get('order'))
+        elif notify_catalog.selected_for_event(event_id, selection):
+            t2, p2 = notify_catalog.build_parts(event_id, kwargs, selection,
+                                                tags.get('order'))
+            if t2:
+                title = t2
+            parts = p2
+            content = notify_catalog.compose_content(p2, tags.get('order'))
     except Exception:
         pass
 
@@ -1248,7 +1338,9 @@ def send_notification_v2(event_id, is_test=False, **kwargs):
     domain = get_proxy_domain()
     ip_field = f"{lan_ip} / https://{domain}" if domain else lan_ip
     struct = format_message(event_id, title, content, is_test,
-                            meta={"hostname": hostname, "ip": ip_field, "time": now})
+                            meta={"hostname": hostname, "ip": ip_field, "time": now,
+                                  "parts": parts},
+                            new_format=bool(parts))
 
     write_notify_queue(event_id, struct["display_title"], struct["body"], hostname, now)
 

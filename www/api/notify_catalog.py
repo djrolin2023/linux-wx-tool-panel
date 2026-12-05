@@ -26,27 +26,10 @@ from .config import NOTIFY_TAGS_FILE, load_env
 # 大类：按面板功能域划分，如「服务配置」「备份管理」
 # 子组：大类下的具体功能模块，如「基础配置」「远程桌面」「创建备份」
 # 条目：卡片里的一个复选框 = 一个可发送的内容项
+#
+# 注：原先的「通用信息」大类已移除 —— 标题/机器名/级别/事项/时间这 5 项
+#     改为通知正文里固定的头部（见 build_message），不再作为可勾选内容项。
 TAG_GROUPS = [
-    {
-        'id': 'common', 'name': '通用信息', 'icon': 'ℹ️',
-        'desc': '每条通知都适用的基本信息',
-        'subgroups': [
-            {'id': 'basic', 'name': '基本信息', 'icon': '🏷️',
-             'desc': '标题、事项、机器、时间、级别',
-             'items': [
-                 {'id': 'title', 'label': '标题名', 'icon': '🏷️',
-                  'desc': '通知标题，如「配置已保存」「微信掉线」', 'sample': '配置已保存'},
-                 {'id': 'event', 'label': '事项', 'icon': '📌',
-                  'desc': '发生了什么事的文字说明', 'sample': '面板配置已保存'},
-                 {'id': 'machine', 'label': '机器名', 'icon': '🖥️',
-                  'desc': '本机主机名', 'sample': 'wechat-server'},
-                 {'id': 'time', 'label': '时间', 'icon': '🕐',
-                  'desc': '通知发出时间', 'sample': '2026-12-05 15:04:05'},
-                 {'id': 'severity', 'label': '严重级别', 'icon': '🚦',
-                  'desc': '信息 / 警告 / 严重', 'sample': '信息'},
-             ]},
-        ],
-    },
     {
         'id': 'service', 'name': '服务配置', 'icon': '⚙️',
         'desc': '面板基础配置与各功能模块的运行信息',
@@ -312,11 +295,14 @@ for _g in TAG_GROUPS:
     _g['items'] = _flat
 
 # 子组级「适用事件」默认值：内容项全局共用一份勾选，但每个通知只带自己领域的内容。
-# 未列出的子组（如 通用信息 / 基础配置 / 域名反代 / 通知）视为通用信息，所有事件都可带。
+# 未列出的子组视为通用信息，所有事件都可带。
 SUBGROUP_EVENTS = {
+    'service/basic': ['password_change', 'rdp_vnc_password_change', 'config_saved'],
     'service/rdp': ['wechat_offline', 'wechat_online', 'wechat_restart', 'config_saved'],
+    'service/domain': ['config_saved'],
     'service/ssl': ['ssl_expiring'],
     'service/ddns': ['ddns_offline', 'ddns_online'],
+    'service/notify': ['config_saved'],
     'resource/cpu': ['cpu_high'],
     'resource/mem': ['memory_high'],
     'resource/disk': ['disk_high'],
@@ -399,6 +385,108 @@ EVENT_CATALOG = [
 ]
 
 SEVERITY_LABEL = {'info': '信息', 'warning': '警告', 'critical': '严重'}
+
+# ─────────────────────────────────────────────────────────────
+# 事件元信息：通知标题的「类别名」、正文的「服务名」与「结果」
+#
+# category：发送内容页界面上的三个大类名（操作系统 / 面板系统 / 服务配置），
+#           用于拼标题「[机器名]类别名通知」。
+# service ：具体服务的中文名，用于正文「服务名：」行。
+# result  ：结果状态——'success' 成功 / 'failure' 失败 / '' 不适用（如阈值告警）。
+# ─────────────────────────────────────────────────────────────
+EVENT_CATEGORY = {
+    # 操作系统
+    'cpu_high': '操作系统', 'memory_high': '操作系统', 'disk_high': '操作系统',
+    # 面板系统
+    'wechat_offline': '面板系统', 'wechat_online': '面板系统', 'wechat_restart': '面板系统',
+    'openclaw_offline': '面板系统', 'openclaw_online': '面板系统',
+    'openclaw_model_changed': '面板系统',
+    'memotrace_offline': '面板系统', 'memotrace_online': '面板系统',
+    'memotrace_decrypted': '面板系统',
+    # 服务配置
+    'ssl_expiring': '服务配置',
+    'password_change': '服务配置', 'rdp_vnc_password_change': '服务配置',
+    'config_saved': '服务配置',
+    'backup_done': '服务配置', 'backup_uploaded': '服务配置', 'backup_failed': '服务配置',
+    'ddns_offline': '服务配置', 'ddns_online': '服务配置',
+}
+
+EVENT_SERVICE = {
+    # 操作系统：按具体资源分名，不再笼统写「系统」
+    'cpu_high': 'CPU', 'memory_high': '内存', 'disk_high': '磁盘',
+    'wechat_offline': '微信', 'wechat_online': '微信', 'wechat_restart': '微信',
+    'openclaw_offline': '小龙虾', 'openclaw_online': '小龙虾',
+    'openclaw_model_changed': '小龙虾',
+    'memotrace_offline': '留痕', 'memotrace_online': '留痕', 'memotrace_decrypted': '留痕',
+    'ssl_expiring': 'SSL 证书',
+    'password_change': '面板', 'rdp_vnc_password_change': '远程桌面',
+    'config_saved': '面板',
+    'backup_done': '备份', 'backup_uploaded': '备份', 'backup_failed': '备份',
+    'ddns_offline': 'DDNS', 'ddns_online': 'DDNS',
+}
+
+# 结果状态：成功 / 失败 / ''（不适用——阈值型告警没有「成功失败」可言）
+EVENT_RESULT = {
+    'wechat_offline': 'failure', 'wechat_online': 'success', 'wechat_restart': 'success',
+    'openclaw_offline': 'failure', 'openclaw_online': 'success',
+    'openclaw_model_changed': 'success',
+    'memotrace_offline': 'failure', 'memotrace_online': 'success',
+    'memotrace_decrypted': 'success',
+    'ddns_offline': 'failure', 'ddns_online': 'success',
+    'password_change': 'success', 'rdp_vnc_password_change': 'success',
+    'config_saved': 'success',
+    'backup_done': 'success', 'backup_uploaded': 'success', 'backup_failed': 'failure',
+    # 阈值告警类：cpu_high / memory_high / disk_high / ssl_expiring → 不适用
+}
+
+RESULT_LABEL = {'success': '成功', 'failure': '失败', '': ''}
+
+# ─────────────────────────────────────────────────────────────
+# 正文格式行：通知正文由哪些行组成，以及它们的默认顺序。
+# 用户可在「发送内容」页的「通知格式」卡片里自由拖拽排列，
+# 顺序存到 notify_tags.json 的 order['format']，拼正文时按此顺序输出。
+#   severity 级别行 / service 服务名行 / item 事项行
+#   result   结果行（空值时整行省略）/ content 内容块 / time 时间行
+# ─────────────────────────────────────────────────────────────
+FORMAT_FIELDS = [
+    {'id': 'severity', 'label': '级别', 'icon': '🚦',
+     'desc': '事件的严重程度：信息 / 警告 / 严重'},
+    {'id': 'service', 'label': '服务名', 'icon': '🏷️',
+     'desc': '具体服务的中文名，如 微信 / 小龙虾 / CPU'},
+    {'id': 'item', 'label': '事项', 'icon': '📌',
+     'desc': '本次发生了什么，如 微信掉线'},
+    {'id': 'result', 'label': '结果', 'icon': '✅',
+     'desc': '成功 / 失败；阈值型告警无成败可言，该行会整行省略'},
+    {'id': 'content', 'label': '内容', 'icon': '📄',
+     'desc': '本次事件实际带出的内容项，平铺输出'},
+    {'id': 'time', 'label': '时间', 'icon': '🕐',
+     'desc': '通知产生时间'},
+]
+FORMAT_FIELD_MAP = {f['id']: f for f in FORMAT_FIELDS}
+DEFAULT_FORMAT_ORDER = [f['id'] for f in FORMAT_FIELDS]
+
+# ─────────────────────────────────────────────────────────────
+# 事件语义状态：某些事件本身就是「某个服务掉线 / 恢复」，
+# 内容项若一律取实时读数，就会与「事项 / 结果」自相矛盾
+# （例：微信掉线 → 结果失败，却显示「微信运行状态：运行中」）。
+# 这里按事件锁定状态类内容项的取值；调用方显式传入的上下文优先。
+# ─────────────────────────────────────────────────────────────
+EVENT_STATE_VALUE = {
+    'wechat_offline':    {'wechat_status': '未运行'},
+    'wechat_online':     {'wechat_status': '运行中'},
+    'wechat_restart':    {'wechat_status': '运行中'},
+    'openclaw_offline':  {'openclaw_status': '未运行'},
+    'openclaw_online':   {'openclaw_status': '运行中'},
+    'memotrace_offline': {'memotrace_status': '未运行'},
+    'memotrace_online':  {'memotrace_status': '运行中'},
+    'ddns_offline':      {'ddns_status': '未运行'},
+    'ddns_online':       {'ddns_status': '运行中'},
+}
+
+# 事件发生那一刻该服务压根没有进程，相关内容项不输出（如掉线时的 PID）
+EVENT_STATE_SKIP = {
+    'wechat_offline': {'wechat_pid'},
+}
 
 ITEM_MAP = {}
 GROUP_MAP = {}
@@ -487,18 +575,6 @@ def _ctx_val(ctx, key, default=''):
     return default if v is None else v
 
 
-def _v_machine(ctx, ev):
-    return _ctx_val(ctx, 'machine') or socket.gethostname()
-
-
-def _v_time(ctx, ev):
-    return _ctx_val(ctx, 'time') or datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _v_severity(ctx, ev):
-    return SEVERITY_LABEL.get(ev.get('severity', 'info'), '信息')
-
-
 def _v_cpu(ctx, ev):
     v = _ctx_val(ctx, 'cpu_percent', '')
     return v if v != '' else _sys('cpu', '')
@@ -548,10 +624,28 @@ def _v_uptime(ctx, ev):
     v = _ctx_val(ctx, 'uptime', '')
     if v != '':
         return v
-    raw = _sys('uptime', '')
-    if not raw:
+    return _fmt_uptime_cn()
+
+
+def _fmt_uptime_cn():
+    """运行时长中文化：读 /proc/uptime 精确换算成「N 天 M 小时 K 分钟」。"""
+    try:
+        with open('/proc/uptime', 'r') as f:
+            secs = float(f.read().split()[0])
+    except Exception:
         return ''
-    return raw.split(' up ')[-1].split(',')[0].strip() if ' up ' in raw else raw
+    secs = int(secs)
+    days, rest = divmod(secs, 86400)
+    hours, rest = divmod(rest, 3600)
+    minutes = rest // 60
+    parts = []
+    if days:
+        parts.append('%d 天' % days)
+    if hours:
+        parts.append('%d 小时' % hours)
+    if minutes or not parts:
+        parts.append('%d 分钟' % minutes)
+    return ' '.join(parts)
 
 
 def _v_proc_count(ctx, ev):
@@ -854,26 +948,7 @@ def _v_change(ctx, ev, key):
     return _ctx_val(ctx, key, '')
 
 
-def _v_title(ctx, ev):
-    v = _ctx_val(ctx, 'title', '')
-    return v if v != '' else (ev.get('name') or '')
-
-
-def _v_event(ctx, ev):
-    v = _ctx_val(ctx, 'event', '')
-    return v if v != '' else (ev.get('desc') or '')
-
-
-def _v_change(ctx, ev, key):
-    return _ctx_val(ctx, key, '')
-
-
 LIVE = {
-    'title': _v_title,
-    'event': _v_event,
-    'machine': _v_machine,
-    'time': _v_time,
-    'severity': _v_severity,
     'cpu_percent': _v_cpu,
     'memory_percent': _v_mem_pct,
     'memory_total': _v_mem_total,
@@ -959,7 +1034,7 @@ def default_selection():
     内容项与事件的对应关系由各自的 events 作用域决定：
     勾了「CPU 使用率」只有 cpu_high 这类事件会带它。
     """
-    out = ['title', 'event', 'machine', 'time', 'severity']
+    out = []
     for _g in TAG_GROUPS:
         for _sg in _g['subgroups']:
             for _it in _sg['items']:
@@ -969,12 +1044,13 @@ def default_selection():
 
 
 def default_order():
-    """默认顺序：大类 → 子组 → 条目（三级，取目录定义顺序）。"""
+    """默认顺序：大类 → 子组 → 条目（三级，取目录定义顺序）+ 正文格式行顺序。"""
     return {
         'groups': [g['id'] for g in TAG_GROUPS],
         'subgroups': {g['id']: [sg['id'] for sg in g['subgroups']] for g in TAG_GROUPS},
         'items': {'%s/%s' % (g['id'], sg['id']): [it['id'] for it in sg['items']]
                   for g in TAG_GROUPS for sg in g['subgroups']},
+        'format': list(DEFAULT_FORMAT_ORDER),
     }
 
 
@@ -1008,6 +1084,14 @@ def _merge_order(stored):
                 if i not in its:
                     its.append(i)
             base['items'][key] = its
+    # 正文格式行顺序：失效项丢弃，新增项补到末尾
+    fmt_stored = stored.get('format')
+    fmt_stored = fmt_stored if isinstance(fmt_stored, list) else []
+    fm = [f for f in fmt_stored if isinstance(f, str) and f in FORMAT_FIELD_MAP]
+    for f in DEFAULT_FORMAT_ORDER:
+        if f not in fm:
+            fm.append(f)
+    base['format'] = fm
     return base
 
 
@@ -1098,12 +1182,13 @@ def save_tags(data):
 # ─────────────────────────────────────────────────────────────
 # 五、消息组装
 # ─────────────────────────────────────────────────────────────
-def build_message(event_id, ctx=None, tag_ids=None, order=None):
-    """按勾选的内容项拼装通知正文。
+def build_parts(event_id, ctx=None, tag_ids=None, order=None):
+    """组装通知的结构化字段，返回 (title, parts)。
 
-    返回 (标题, 正文)。正文按「大类 → 子组 → 条目」三级树输出，
-    顺序取用户在通知页拖拽保存的 order（缺省用目录默认顺序），
-    只包含已勾选且该事件适用的条目（内容项全局共用一份勾选）。
+    parts 为各格式行的原始取值，供短信宝自定义模板插值使用：
+        {'severity': 级别, 'service': 服务名, 'item': 事项,
+         'result': 结果（可能为空串）, 'content': [内容行...], 'time': 时间}
+    正文排版由 compose_content() 按 order['format'] 决定。
     """
     ctx = ctx or {}
     ev = EVENT_MAP.get(event_id) or {'id': event_id, 'name': event_id,
@@ -1117,52 +1202,101 @@ def build_message(event_id, ctx=None, tag_ids=None, order=None):
         order = _merge_order(load_tags().get('order'))
     picked = [t for t in (tag_ids or []) if t in ITEM_MAP]
     picked_set = set(picked)
-    lines = []
+
+    # ── 各格式行的取值 ──
+    sev = ev.get('severity', 'info')
+    sev_label = SEVERITY_LABEL.get(sev, '信息')
+    category = EVENT_CATEGORY.get(event_id, '服务配置')
+    service = EVENT_SERVICE.get(event_id, '系统')
+    result = RESULT_LABEL.get(EVENT_RESULT.get(event_id, ''), '')
+    now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+    # ── 内容项（平铺，只保留本次要发的）──
+    # 事件语义状态：掉线/恢复类事件锁定对应服务状态，避免与「结果」矛盾
+    state_val = EVENT_STATE_VALUE.get(event_id) or {}
+    state_skip = EVENT_STATE_SKIP.get(event_id) or set()
+    item_lines = []
     for gid in order.get('groups', []):
-        g = GROUP_MAP.get(gid)
-        if not g:
-            continue
-        # 先算出该大类下实际有条目的子组
-        sub_blocks = []
         for sid in order.get('subgroups', {}).get(gid, []):
-            sg = SUBGROUP_MAP.get('%s/%s' % (gid, sid))
-            if not sg:
-                continue
-            item_lines = []
             for itid in order.get('items', {}).get('%s/%s' % (gid, sid), []):
                 it = ITEM_MAP.get(itid)
                 if not it or itid not in picked_set:
                     continue
                 if not applicable(it, event_id):
                     continue
-                val = resolve(itid, ctx, ev)
+                if itid in state_skip:
+                    continue
+                if itid in state_val:
+                    # 事件上下文显式给的值优先于事件语义
+                    val = _ctx_val(ctx, itid, '') or state_val[itid]
+                else:
+                    val = resolve(itid, ctx, ev)
                 if val is None or str(val).strip() == '':
                     continue
                 unit = it.get('unit')
                 if unit and not str(val).endswith(unit):
                     val = '%s%s' % (val, unit)
                 item_lines.append('%s %s：%s' % (it.get('icon', ''), it['label'], val))
-            if item_lines:
-                sub_blocks.append((sg['name'], item_lines))
-        if not sub_blocks:
-            continue
-        lines.append('【%s】' % g['name'])
-        if len(sub_blocks) == 1:
-            # 只有一个子组时直接展开，不额外起一行
-            lines.extend(sub_blocks[0][1])
-        else:
-            for i, (sname, item_lines) in enumerate(sub_blocks):
-                last_sub = (i == len(sub_blocks) - 1)
-                lines.append(('└' if last_sub else '├') + ' ' + sname)
-                for j, ln in enumerate(item_lines):
-                    if last_sub:
-                        lines.append('   ' + ln)
-                    else:
-                        lines.append('│  ' + ln)
-    if not lines:
-        lines = ['（本事件未勾选任何内容项）']
-    title = ev.get('name') or event_id
-    return title, '\n'.join(lines)
+
+    parts = {
+        'severity': sev_label,
+        'service': service,
+        'item': ev.get('name') or event_id,
+        'result': result,
+        'content': item_lines,
+        'time': now_str,
+        'event_id': event_id,
+    }
+    title = '[%s]%s通知' % (socket.gethostname(), category)
+    return title, parts
+
+
+def compose_content(parts, order=None):
+    """按格式行顺序把 parts 拼成正文（结果为空时该行整行省略）。"""
+    if order is None:
+        order = _merge_order(load_tags().get('order'))
+    item_lines = parts.get('content') or []
+    if item_lines:
+        # 第一行带「内容：」标签，其余平铺，不再有分组标题行与树形缩进
+        content_lines = ['内容：' + item_lines[0]] + item_lines[1:]
+    else:
+        content_lines = ['内容：（本事件未勾选任何内容项）']
+    fmt_rows = {
+        'severity': ['级别：%s' % parts.get('severity', '')],
+        'service': ['服务名：%s' % parts.get('service', '')],
+        'item': ['事项：%s' % parts.get('item', '')],
+        # 结果为空（阈值型告警）时该行整行省略
+        'result': (['结果：%s' % parts['result']] if parts.get('result') else []),
+        'content': content_lines,
+        'time': ['时间：%s' % parts.get('time', '')],
+    }
+    fmt_order = order.get('format') or DEFAULT_FORMAT_ORDER
+    lines = []
+    for fid in fmt_order:
+        lines.extend(fmt_rows.get(fid) or [])
+    return '\n'.join(lines)
+
+
+def build_message(event_id, ctx=None, tag_ids=None, order=None):
+    """按勾选的内容项与格式行顺序拼装通知标题与正文。
+
+    标题：[机器名]类别名通知（类别名取界面上的三个大类：操作系统/面板系统/服务配置）。
+    正文由「格式行」组成，顺序取用户在通知页拖拽保存的 order['format']
+    （缺省用默认顺序），每一行：
+
+        级别：X      severity
+        服务名：X    service
+        事项：X      item
+        结果：X      result（空值时整行省略）
+        内容：…      content（本次要发的内容项平铺，可多行）
+        时间：X      time
+
+    「结果」只有 3 种取值：成功 / 失败 / 空（阈值型告警无成败可言）。
+    内容项的取舍顺序取 order 里的三级顺序（缺省用目录默认顺序），
+    只包含已勾选且该事件适用的条目（内容项全局共用一份勾选）。
+    """
+    title, parts = build_parts(event_id, ctx, tag_ids, order)
+    return title, compose_content(parts, order)
 
 
 def catalog_payload():
@@ -1208,4 +1342,7 @@ def catalog_payload():
             'selection': tags['selection'], 'event_cfg': tags['events'],
             'order': order,
             'default_order': default_order(),
+            # 正文格式行（可在「通知格式」卡片里拖拽排序）
+            'format_fields': FORMAT_FIELDS,
+            'format_order': order.get('format') or list(DEFAULT_FORMAT_ORDER),
             'defaults': default_selection()}
