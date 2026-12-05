@@ -222,12 +222,19 @@ function mtCleanupSelected(){
       ' → 清理后约 '+mtFmtBytes(d.free_after||0)+'\n\n'+
       '示例：\n'+(d.preview||[]).slice(0,5).join('\n')+'\n\n确认删除？此操作不可撤销。';
     mtConfirm('确认清理生成文件', msg, function(){
-      body.dry_run=false;
-      fetch('/memotrace/api/cleanup/exports',{
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
-      }).then(function(r){return r.json()}).then(function(res){
-        mtNotice(res.error?('清理失败: '+res.error):('已清理 '+res.files+' 个文件，释放约 '+mtFmtBytes(res.bytes)+'，当前剩余约 '+mtFmtBytes(res.free_after)+'。'), res.error?'error':'success');
-        mtCleanupStats();
+      fetch('/memotrace/api/cleanup/exports_async',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({categories:cats,wxid:wxid.trim()})
+      }).then(function(r){return r.json()}).then(function(d){
+        if(!d.success){mtNotice(d.error||'启动清理失败','error');return}
+        mtProgressModal('正在清理留痕生成文件',
+          '/memotrace/api/cleanup/progress?id='+encodeURIComponent(d.task),
+          function(res){
+            mtCleanupStats();
+            if(res&&res.result&&res.result.files!==undefined){
+              mtNotice('已清理 '+res.result.files+' 个文件，释放约 '+mtFmtBytes(res.result.bytes)+'。','success');
+            }
+          });
       }).catch(function(e){mtNotice('清理请求失败: '+(e&&e.message?e.message:e),'error')});
     });
   }).catch(function(e){mtNotice('预览请求失败: '+(e&&e.message?e.message:e),'error')});
@@ -275,6 +282,74 @@ function mtConfirm(title,msg,onOk){ mtModal(title,msg,onOk); }
 function mtPrompt(title,msg,def,onOk){ mtModal(title,msg,onOk,{input:def||''}); }
 function mtNotice(msg,type){
   if(typeof window.showAlert==='function') showAlert(msg,type||'info'); else alert(msg);
+}
+
+/* ── Windows 风格进度弹窗 ──────────────────────────────────────
+   pollUrl 返回 task_progress 状态；done 后自动切换为结果视图并回调 onDone。
+   样式内联，避免依赖页面 CSS；不提供关闭按钮（执行中不允许中断后台任务）。
+*/
+function mtProgressModal(title, pollUrl, onDone){
+  var overlay=document.createElement('div');
+  overlay.className='modal-overlay show';
+  overlay.style.zIndex='320';
+  var box=document.createElement('div');
+  box.className='modal-box';
+  box.style.cssText='max-width:560px;width:92%;padding:22px 24px;box-sizing:border-box';
+  var h=document.createElement('h4');
+  h.style.cssText='margin:0 0 16px;font-size:1.02rem';
+  h.textContent=title;
+  var stage=document.createElement('div');
+  stage.style.cssText='font-size:.82rem;color:var(--text,#333);margin-bottom:10px;min-height:1.4em';
+  stage.textContent='准备中...';
+  var track=document.createElement('div');
+  track.style.cssText='height:18px;border:1px solid var(--border,#d0d0d0);border-radius:3px;overflow:hidden;background:var(--bg-secondary,#f0f0f0);position:relative';
+  var bar=document.createElement('div');
+  bar.style.cssText='height:100%;width:0%;background:linear-gradient(90deg,#07C160,#52c41a);transition:width .25s ease';
+  var pct=document.createElement('div');
+  pct.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:700;color:#111;text-shadow:0 1px 1px rgba(255,255,255,.6)';
+  pct.textContent='0%';
+  track.appendChild(bar); track.appendChild(pct);
+  var detail=document.createElement('div');
+  detail.style.cssText='font-size:.72rem;color:var(--text-muted,#888);margin-top:9px;min-height:1.3em';
+  var foot=document.createElement('div');
+  foot.style.cssText='display:flex;justify-content:flex-end;gap:8px;margin-top:18px';
+  var closeBtn=document.createElement('button');
+  closeBtn.className='btn btn-primary btn-sm';
+  closeBtn.textContent='完成';
+  closeBtn.style.display='none';
+  closeBtn.onclick=function(){ if(overlay.parentNode)overlay.parentNode.removeChild(overlay); };
+  foot.appendChild(closeBtn);
+  box.appendChild(h); box.appendChild(stage); box.appendChild(track);
+  box.appendChild(detail); box.appendChild(foot);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+
+  var timer=null, lastError='';
+  function done(data){
+    if(timer)clearInterval(timer);
+    var ok=data && data.success!==false && !data.error;
+    stage.textContent=ok?'清理完成':'清理未完成';
+    bar.style.background=ok?'linear-gradient(90deg,#07C160,#52c41a)':'linear-gradient(90deg,#ff9800,#f5222d)';
+    detail.textContent=data&&data.error?data.error:(data&&data.stage?data.stage:'');
+    closeBtn.style.display='';
+    if(onDone)onDone(data||{});
+  }
+  function poll(){
+    fetch(pollUrl+'&t='+Date.now(),{credentials:'same-origin'})
+      .then(function(r){return r.json()})
+      .then(function(d){
+        if(!d||d.error){ lastError=(d&&d.error)||'进度查询失败'; done({error:lastError,success:false}); return; }
+        stage.textContent=d.stage||'处理中...';
+        var p=Math.max(0,Math.min(100,Number(d.percent)||0));
+        bar.style.width=p+'%';
+        pct.textContent=p+'%';
+        detail.textContent=(d.detail||'')+(d.total?('   ·   第 '+d.current+' / '+d.total+' 步'):'');
+        if(d.done)done(d);
+      })
+      .catch(function(e){ lastError=e&&e.message||'网络错误'; done({error:lastError,success:false}); });
+  }
+  poll();
+  timer=setInterval(poll,600);
 }
 
 // ── 系统工具：DNS / 缓存清理 / 磁盘扩容 ──
@@ -356,10 +431,18 @@ function sysCleanSelected(){
   var bytes=0;
   document.querySelectorAll('.sysCleanItem').forEach(function(cb){if(cb.checked)bytes+=parseInt(cb.getAttribute('data-bytes')||'0',10)});
   mtConfirm('确认清理缓存','确认清理所选项目？预计释放约 '+mtFmtBytes(bytes)+'。此操作不可撤销。',function(){
-    sysTool('cleanup','clean',ids.join(','),function(d){
-      mtNotice(d.output||'清理完成', d.success?'success':'error');
-      sysCleanScan();
-    });
+    fetch('/api/sys_tool_async?args='+encodeURIComponent(ids.join(','))+'&t='+Date.now())
+      .then(function(r){return r.json()})
+      .then(function(d){
+        if(!d.success){mtNotice(d.error||'启动清理失败','error');return}
+        mtProgressModal('正在清理缓存与日志',
+          '/api/task_progress?id='+encodeURIComponent(d.task),
+          function(res){
+            sysCleanScan();
+            if(res&&res.result&&res.result.output)mtNotice(res.result.output,'success');
+          });
+      })
+      .catch(function(e){mtNotice('启动清理失败: '+(e&&e.message||e),'error')});
   });
 }
 function diskBytes(s){
@@ -395,7 +478,7 @@ function renderDiskMap(text){
       var pct=d.size?Math.max(3,p.size/d.size*100):10;
       var color=p.mnt?'#52c41a':(p.fs?'#1890ff':'#fa8c16');
       var label=p.name+' '+p.sizeText+(p.mnt?' · '+p.mnt:(p.fs?' · '+p.fs:' · 未挂载'));
-      return '<div title="'+diagEsc(label)+'" style="width:'+pct.toFixed(2)+'%;background:'+color+';height:34px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:.68rem;overflow:hidden;white-space:nowrap;border-right:1px solid rgba(0,0,0,.25)">'+diagEsc(p.name)+'</div>';
+      return '<div class="disk-seg" data-dev="'+diagEsc(p.name)+'" title="'+diagEsc(label)+'（点击选中）" style="width:'+pct.toFixed(2)+'%;background:'+color+';height:34px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:.68rem;overflow:hidden;white-space:nowrap;border-right:1px solid rgba(0,0,0,.25);cursor:pointer">'+diagEsc(p.name)+'</div>';
     }).join('');
     html+='<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px;background:var(--bg-secondary)">'+
       '<div style="display:flex;justify-content:space-between;font-size:.82rem;margin-bottom:7px"><b>/dev/'+diagEsc(d.name)+'</b><span>'+diagEsc(d.sizeText)+'</span></div>'+
@@ -408,6 +491,34 @@ function renderDiskMap(text){
   if(unmounted.length) html+='<div style="font-size:.76rem;color:#fa8c16">未挂载分区：'+diagEsc(unmounted.join('；'))+'</div>';
   return html||'<div style="color:var(--text-muted)">未读取到磁盘信息</div>';
 }
+/* 结构化设备表格：设备 / 容量 / 类型 / 文件系统 / 挂载点 / 状态 */
+function renderDiskTable(devices){
+  if(!devices||!devices.length)return '<div style="font-size:.76rem;color:var(--text-muted)">未读取到设备</div>';
+  var rows=devices.filter(function(d){return d.type==='disk'||d.type==='part'}).map(function(d){
+    var badge=d.mounted?'<span style="color:#52c41a">已挂载</span>'
+      :(d.type==='disk'?'<span style="color:#fa8c16">整盘</span>':'<span style="color:#1890ff">未挂载分区</span>');
+    var sel=d.type==='part'&&!d.mounted&&d.fs!=='swap';
+    return '<tr data-dev="'+diagEsc(d.name)+'" style="cursor:'+(sel?'pointer':'default')+'" title="'+(sel?'点击选中此分区':'')+'">'+
+      '<td style="padding:5px 7px;border-bottom:1px solid var(--border,#eee)"><code>'+diagEsc(d.name)+'</code></td>'+
+      '<td style="padding:5px 7px;border-bottom:1px solid var(--border,#eee)">'+diagEsc(d.size)+'</td>'+
+      '<td style="padding:5px 7px;border-bottom:1px solid var(--border,#eee)">'+(d.type==='disk'?'磁盘':'分区')+'</td>'+
+      '<td style="padding:5px 7px;border-bottom:1px solid var(--border,#eee)">'+diagEsc(d.fs||'—')+'</td>'+
+      '<td style="padding:5px 7px;border-bottom:1px solid var(--border,#eee)">'+diagEsc(d.mnt||'—')+'</td>'+
+      '<td style="padding:5px 7px;border-bottom:1px solid var(--border,#eee)">'+badge+'</td></tr>';
+  }).join('');
+  return '<table style="width:100%;border-collapse:collapse;font-size:.74rem">'+
+    '<thead><tr style="color:var(--text-muted);text-align:left">'+
+    '<th style="padding:5px 7px">设备</th><th style="padding:5px 7px">容量</th><th style="padding:5px 7px">类型</th>'+
+    '<th style="padding:5px 7px">文件系统</th><th style="padding:5px 7px">挂载点</th><th style="padding:5px 7px">状态</th>'+
+    '</tr></thead><tbody>'+rows+'</tbody></table>';
+}
+
+/* 点击磁盘色块或设备行 → 把它带入向导 */
+function sysDiskPick(dev){
+  if(!dev)return;
+  sysDiskWizard(dev);
+}
+
 var diskDevices=[];
 function parseDiskDevices(text){
   var out=[];
@@ -463,8 +574,20 @@ function sysDiskScan(){
       return;
     }
     var devs=parseDiskDevices(out);
-    if(map)map.innerHTML=renderDiskMap(out);
-    fillDiskSelect(devs);
+    diskDevices=devs||[];
+    if(map){
+      map.innerHTML=renderDiskMap(out);
+      map.querySelectorAll('.disk-seg').forEach(function(el){
+        el.onclick=function(){sysDiskPick(el.getAttribute('data-dev'))};
+      });
+    }
+    var tbl=document.getElementById('sysDiskTable');
+    if(tbl){
+      tbl.innerHTML=renderDiskTable(devs);
+      tbl.querySelectorAll('tr[data-dev]').forEach(function(tr){
+        tr.onclick=function(){sysDiskPick(tr.getAttribute('data-dev'))};
+      });
+    }
     var now=new Date().toLocaleTimeString('zh-CN',{hour12:false});
     if(status)status.textContent='扫描完成 '+now+' ｜ 共 '+devs.length+' 个块设备（'+
       devs.filter(function(x){return x.type==='disk'}).length+' 块磁盘 / '+
@@ -500,19 +623,181 @@ function sysDiskPlan(){
     var el=document.getElementById('sysDiskOut');if(el)el.textContent=d.output||'无输出';
   });
 }
-function sysDiskApply(){
-  var dev=document.getElementById('sysDiskDev').value.trim();
-  var mnt=document.getElementById('sysDiskMnt').value.trim();
-  if(!dev||!mnt){mtNotice('请先选择磁盘/分区并填写挂载点','error');return}
-  mtPrompt('高危操作：磁盘扩容',
-    '将格式化/挂载 '+dev+' 到 '+mnt+'。\n请输入确认令牌（区分大小写）：',
-    'EXPAND:'+dev.replace(/^\/dev\//,''), function(token){
-      if(!token)return;
-      sysTool('disk','apply',dev+' '+mnt+' '+token,function(d){
-        mtNotice(d.success?'扩容完成':'执行失败:\n'+d.output, d.success?'success':'error');
+function sysDiskApply(){ sysDiskWizard(); }
+
+/* ── 磁盘扩容向导（图形化分步）─────────────────────────────
+   步骤：1 选设备 → 2 创建分区（仅空白整盘）→ 3 选挂载点 → 4 确认执行
+   旧的 sysDiskInit/Plan 保留供脚本调用，UI 统一走此向导。
+*/
+var _diskWizardState={step:1,dev:'',mnt:'',needInit:false};
+var MNT_PRESETS=['/wechat/www/memotrace/data','/wechat/data','/wechat/backups','/wechat/exports'];
+
+function sysDiskWizard(preselect){
+  if(!diskDevices||!diskDevices.length){mtNotice('请先扫描磁盘','error');return}
+  _diskWizardState={step:1,dev:preselect||'',mnt:'',needInit:false};
+  var overlay=document.createElement('div');
+  overlay.className='modal-overlay show'; overlay.style.zIndex='310';
+  var box=document.createElement('div');
+  box.className='modal-box';
+  box.style.cssText='max-width:720px;width:94%;max-height:88vh;overflow:auto;padding:20px 22px;box-sizing:border-box';
+  var head=document.createElement('div');
+  head.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:14px';
+  var h=document.createElement('h4'); h.style.margin='0'; h.textContent='💾 磁盘扩容向导';
+  var x=document.createElement('button'); x.className='btn btn-sm btn-default'; x.textContent='✕';
+  x.onclick=function(){if(overlay.parentNode)overlay.parentNode.removeChild(overlay)};
+  head.appendChild(h); head.appendChild(x);
+  var steps=document.createElement('div');
+  steps.style.cssText='display:flex;gap:6px;margin-bottom:16px;font-size:.72rem';
+  ['1 选设备','2 创建分区','3 挂载点','4 执行'].forEach(function(s,i){
+    var el=document.createElement('span');
+    el.style.cssText='flex:1;text-align:center;padding:6px 4px;border-radius:6px;background:var(--bg-secondary,#f0f0f0);color:var(--text-muted,#999)';
+    el.textContent=s;
+    steps.appendChild(el);
+  });
+  var body=document.createElement('div');
+  body.style.cssText='min-height:180px;font-size:.82rem';
+  var foot=document.createElement('div');
+  foot.style.cssText='display:flex;justify-content:flex-end;gap:8px;margin-top:18px';
+  box.appendChild(head); box.appendChild(steps); box.appendChild(body); box.appendChild(foot);
+  overlay.appendChild(box); document.body.appendChild(overlay);
+
+  function setStep(n){
+    _diskWizardState.step=n;
+    Array.prototype.forEach.call(steps.children,function(el,i){
+      var on=i+1<=n;
+      el.style.background=on?'var(--primary,#07C160)':'var(--bg-secondary,#f0f0f0)';
+      el.style.color=on?'#fff':'var(--text-muted,#999)';
+    });
+    foot.innerHTML='';
+    var back=document.createElement('button');
+    back.className='btn btn-default btn-sm'; back.textContent='上一步';
+    back.style.display=n===1?'none':'';
+    back.onclick=function(){setStep(n-1)};
+    var next=document.createElement('button');
+    next.className='btn btn-primary btn-sm';
+    next.textContent=n===4?'开始执行':'下一步';
+    next.onclick=function(){
+      if(n===1&&!_diskWizardState.dev){mtNotice('请先选择一个磁盘或分区','error');return}
+      if(n===3&&!_diskWizardState.mnt){mtNotice('请选择或填写挂载点','error');return}
+      if(n===4){doApply();return}
+      setStep(n+1);
+    };
+    foot.appendChild(back); foot.appendChild(next);
+    body.innerHTML='';
+    if(n===1)renderDeviceStep(body);
+    else if(n===2)renderInitStep(body);
+    else if(n===3)renderMountStep(body);
+    else renderConfirmStep(body);
+  }
+  function devCard(label,sub,dev){
+    var selected=_diskWizardState.dev===dev;
+    var el=document.createElement('div');
+    el.style.cssText='border:1px solid '+(selected?'var(--primary,#07C160)':'var(--border,#ddd)')+
+      ';border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer;background:'+
+      (selected?'rgba(7,193,96,.08)':'var(--card-bg,#fff)');
+    var t=document.createElement('div'); t.style.cssText='font-weight:700'; t.textContent=label;
+    var d=document.createElement('div'); d.style.cssText='font-size:.74rem;color:var(--text-muted,#999);margin-top:3px'; d.textContent=sub;
+    el.appendChild(t); el.appendChild(d);
+    el.onclick=function(){
+      _diskWizardState.dev=dev;
+      _diskWizardState.needInit=/^\/dev\/(sd[a-z]|nvme[0-9]+n[0-9]+|vd[a-z]|mmcblk[0-9]+)$/.test(dev);
+      setStep(1);
+    };
+    return el;
+  }
+  function renderDeviceStep(c){
+    var tip=document.createElement('div');
+    tip.style.cssText='font-size:.74rem;color:var(--text-muted,#999);margin-bottom:10px';
+    tip.textContent='选择要扩容的分区；若是空白新盘，选整盘后下一步会创建分区。';
+    c.appendChild(tip);
+    var parts=diskDevices.filter(function(d){return d.type==='part'&&!d.mounted&&d.fs!=='swap'});
+    var disks=diskDevices.filter(function(d){return d.type==='disk'});
+    parts.forEach(function(d){
+      c.appendChild(devCard(d.name+'  ·  '+d.size+(d.fs?'  ·  '+d.fs:'  ·  无文件系统'),
+        '未挂载分区 · 可直接扩容',d.name));
+    });
+    disks.forEach(function(d){
+      var hasPart=diskDevices.some(function(x){return x.name.indexOf(d.name)===0&&x.name!==d.name&&x.type==='part'});
+      c.appendChild(devCard('🆕 '+d.name+'  ·  '+d.size+(hasPart?'  ·  已有分区':'  ·  空白新盘'),
+        '整盘 · '+(hasPart?'已有分区，创建分区会被拒绝':'可创建单一 GPT 分区'),d.name));
+    });
+    if(!parts.length&&!disks.length){c.textContent='没有可用设备，请插入新盘后重新扫描。'}
+  }
+  function renderInitStep(c){
+    if(!_diskWizardState.needInit){
+      var ok=document.createElement('div');
+      ok.style.cssText='padding:18px;text-align:center;color:var(--primary,#07C160)';
+      ok.textContent='✓ 已选择分区 '+_diskWizardState.dev+'，无需创建分区，直接进入下一步。';
+      c.appendChild(ok); return;
+    }
+    var t=document.createElement('div'); t.style.cssText='font-size:.74rem;margin-bottom:10px';
+    t.textContent='将在 '+_diskWizardState.dev+' 上创建单一 GPT 分区（仅限空白新盘）。这一步会清空整盘分区表，不可撤销。';
+    c.appendChild(t);
+    var b=document.createElement('button'); b.className='btn btn-default btn-sm'; b.textContent='⚒ 创建分区';
+    b.onclick=function(){
+      b.disabled=true; b.textContent='正在创建...';
+      sysTool('disk','init',_diskWizardState.dev+' INIT:'+_diskWizardState.dev.replace(/^\/dev\//,''),function(d){
+        b.disabled=false; b.textContent='⚒ 创建分区';
+        if(!d.success){mtNotice('创建失败：'+(d.output||'未知错误'),'error');return}
+        mtNotice('分区已创建，请重新扫描后选择新分区。','success');
+        if(overlay.parentNode)overlay.parentNode.removeChild(overlay);
         sysDiskScan();
       });
+    };
+    c.appendChild(b);
+  }
+  function renderMountStep(c){
+    var t=document.createElement('div'); t.style.cssText='font-size:.74rem;color:var(--text-muted,#999);margin-bottom:10px';
+    t.textContent='选择常用挂载点，或填写自定义路径（必须以 /wechat 开头）。';
+    c.appendChild(t);
+    if(!_diskWizardState.mnt)_diskWizardState.mnt=MNT_PRESETS[0];
+    var sel=document.createElement('select');
+    sel.style.cssText='width:100%;padding:8px;margin-bottom:8px;font-size:.82rem';
+    var opts=MNT_PRESETS.slice();
+    if(opts.indexOf(_diskWizardState.mnt)<0)opts.push(_diskWizardState.mnt);
+    opts.forEach(function(m){
+      var o=document.createElement('option'); o.value=m; o.textContent=m;
+      if(_diskWizardState.mnt===m)o.selected=true;
+      sel.appendChild(o);
     });
+    var custom=document.createElement('input');
+    custom.type='text'; custom.value=_diskWizardState.mnt;
+    custom.placeholder='或自定义挂载点，如 /wechat/www/memotrace/data';
+    custom.style.cssText='width:100%;padding:8px;font-size:.82rem';
+    sel.onchange=function(){_diskWizardState.mnt=sel.value;custom.value=sel.value};
+    custom.oninput=function(){_diskWizardState.mnt=custom.value.trim()};
+    c.appendChild(sel); c.appendChild(custom);
+  }
+  function renderConfirmStep(c){
+    var lines=[
+      ['设备',_diskWizardState.dev],
+      ['挂载点',_diskWizardState.mnt],
+      ['操作','格式化（如需）→ 挂载 → 写入 /etc/fstab → mount -a 验证'],
+      ['安全','仅处理你选中的设备；挂载点非空目录会被拒绝，不会覆盖已有数据']
+    ];
+    lines.forEach(function(p){
+      var row=document.createElement('div');
+      row.style.cssText='display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--border,#eee)';
+      var k=document.createElement('span'); k.style.cssText='flex:0 0 70px;color:var(--text-muted,#999)'; k.textContent=p[0];
+      var v=document.createElement('span'); v.style.flex='1'; v.textContent=p[1];
+      row.appendChild(k); row.appendChild(v); c.appendChild(row);
+    });
+    var warn=document.createElement('div');
+    warn.style.cssText='margin-top:12px;padding:9px 11px;border-radius:6px;background:rgba(255,152,0,.12);color:#ff9800;font-size:.76rem';
+    warn.textContent='⚠ 这是高危操作。执行前请确认设备与挂载点正确；令牌由系统自动填写，点「开始执行」即表示确认。';
+    c.appendChild(warn);
+  }
+  function doApply(){
+    var token='EXPAND:'+_diskWizardState.dev.replace(/^\/dev\//,'');
+    var next=foot.querySelector('.btn-primary');
+    if(next){next.disabled=true; next.textContent='执行中...'}
+    sysTool('disk','apply',_diskWizardState.dev+' '+_diskWizardState.mnt+' '+token,function(d){
+      if(overlay.parentNode)overlay.parentNode.removeChild(overlay);
+      mtModal('扩容结果',d.output||'无输出',null,{okText:'关闭'});
+      sysDiskScan();
+    });
+  }
+  setStep(1);
 }
 
 function schedPresetChange(){

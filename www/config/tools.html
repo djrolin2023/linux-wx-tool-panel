@@ -16,25 +16,20 @@
   <!-- 磁盘可视化 + 扩容 -->
   <div class="card">
     <div class="card-header"><span class="icon">&#x1F4BE;</span>磁盘可视化与扩容
-      <span class="diag-header-hint">插入新盘后点「重新扫描」→ 下拉选择磁盘/分区</span>
+      <span class="diag-header-hint">点磁盘图或设备行选择，向导一步步完成</span>
     </div>
     <div class="card-body">
-      <div id="sysDiskStatus" style="font-size:.76rem;color:var(--text-muted);margin-bottom:6px">准备读取磁盘...</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+        <div id="sysDiskStatus" style="font-size:.76rem;color:var(--text-muted)">准备读取磁盘...</div>
+        <button class="btn btn-default btn-sm" onclick="sysDiskScan()">&#x21BB; 重新扫描</button>
+      </div>
       <div id="sysDiskMap" style="margin-bottom:10px;font-size:.8rem;color:var(--text-muted)">正在读取磁盘...</div>
+      <div id="sysDiskTable" style="margin-bottom:10px"></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-primary btn-sm" onclick="sysDiskWizard()">&#x1F9EA; 磁盘扩容向导</button>
+        <span style="font-size:.72rem;color:var(--text-muted)">选盘 → 分区 → 挂载点 → 执行，全程引导</span>
+      </div>
       <pre id="sysDiskOut" style="font-size:.72rem;white-space:pre-wrap;max-height:140px;overflow:auto;display:none"></pre>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0">
-        <button class="btn btn-default btn-sm" onclick="sysDiskScan()">重新扫描磁盘</button>
-        <select id="sysDiskDev" onchange="sysDiskDevChange()" style="flex:1;min-width:170px;font-size:.8rem;padding:6px 8px">
-          <option value="">扫描后选择磁盘/分区</option>
-        </select>
-        <button class="btn btn-default btn-sm" id="sysDiskInitBtn" onclick="sysDiskInit()" style="display:none">创建分区</button>
-        <input type="text" id="sysDiskMnt" placeholder="挂载点，如 /wechat/www/memotrace/data" style="flex:2;min-width:200px;font-size:.8rem;padding:6px 8px">
-      </div>
-      <div class="btn-group">
-        <button class="btn btn-default btn-sm" onclick="sysDiskPlan()">生成扩容方案</button>
-        <button class="btn btn-danger btn-sm" onclick="sysDiskApply()">执行扩容</button>
-      </div>
-      <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">新盘流程：选整盘 →「创建分区」→ 选生成的分区 → 填挂载点 → 生成方案 → 执行扩容。挂载点须在 <code>/wechat</code> 下，扩容令牌 <code>EXPAND:设备名</code>。</div>
     </div>
   </div>
 

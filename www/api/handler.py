@@ -24,6 +24,7 @@ from . import notify_catalog
 from . import ssl
 from . import proxy
 from . import system_tools
+from . import task_progress
 from . import backup_config
 from . import ddns
 from . import backup
@@ -1198,6 +1199,17 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             mode = params.get('mode', [''])[0]
             args = params.get('args', [''])[0]
             return self.send_json(system_tools.run(tool, mode, args))
+        if endpoint == 'sys_tool_async':
+            # 缓存/日志清理：启动后台任务，前端轮询 task_progress 显示进度
+            if not self.check_auth():
+                return self.send_json({'error': '未登录', 'need_login': True}, 401)
+            args = params.get('args', [''])[0]
+            items = [x for x in args.split(',') if x]
+            return self.send_json(system_tools.start_clean_async(items))
+        if endpoint == 'task_progress':
+            if not self.check_auth():
+                return self.send_json({'error': '未登录', 'need_login': True}, 401)
+            return self.send_json(task_progress.get(params.get('id', [''])[0]))
         if endpoint == 'netdisk':
             if params.get('action', [''])[0] == 'upload':
                 return self.send_json(netdisk.upload_local(params.get('name', [''])[0]))
