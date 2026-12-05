@@ -381,9 +381,16 @@ function sysDnsReset(){
     sysTool('dns','reset','',function(d){mtNotice(d.output);sysDnsRefresh()});
   });
 }
+/* 清理项风险等级：safe 安全 / warn 警告 / danger 危险
+   徽章与进度条按等级取色（绿 / 橙 / 红） */
+var CLEAN_LEVELS={
+  safe:{label:'安全',color:'#52c41a'},
+  warn:{label:'警告',color:'#fa8c16'},
+  danger:{label:'危险',color:'#f5222d'}
+};
 var CLEAN_INFO={
   apt:{level:'safe',impact:'只删已安装包的下载缓存，可随时重新下载，不影响系统运行'},
-  autoremove:{level:'care',impact:'移除不再被引用的依赖；若有手动需要的库可能被移走'},
+  autoremove:{level:'danger',impact:'移除不再被引用的依赖；若有手动需要的库会被移走，可能导致程序无法启动'},
   journal:{level:'safe',impact:'压缩至最近约200MB，仅影响历史日志查询'},
   logs:{level:'safe',impact:'只删30天前项目日志，不影响运行'},
   tmp:{level:'safe',impact:'只删7天前普通文件；极少数长期程序依赖/tmp旧文件'},
@@ -406,15 +413,19 @@ function sysCleanScan(){
     var max=Math.max.apply(null,list.map(function(p){return parseInt(p[2],10)||0}).concat([1]));
     list.forEach(function(p){
       var bytes=parseInt(p[2],10)||0;
-      var pct=Math.max(2,bytes/max*100);
       var info=CLEAN_INFO[p[0]]||{level:'safe',impact:'不影响系统运行'};
-      var badge=info.level==='care'
-        ? '<span style="background:#fa8c16;color:#fff;font-size:.66rem;padding:1px 6px;border-radius:10px;margin-left:6px">谨慎</span>'
-        : '<span style="background:#52c41a;color:#fff;font-size:.66rem;padding:1px 6px;border-radius:10px;margin-left:6px">安全</span>';
+      var lv=CLEAN_LEVELS[info.level]||CLEAN_LEVELS.safe;
+      var badge='<span style="background:'+lv.color+';color:#fff;font-size:.66rem;padding:1px 6px;border-radius:10px;margin-left:6px">'+lv.label+'</span>';
+      // 进度条：按占最大项的比例；为 0 的项不画（无内容可释放，显示空条无意义）
+      var bar='';
+      if(bytes>0){
+        var pct=Math.max(2,bytes/max*100);
+        bar='<span style="display:block;height:5px;background:rgba(0,0,0,.15);border-radius:3px;margin-top:5px">'+
+            '<span style="display:block;height:5px;width:'+pct.toFixed(1)+'%;background:'+lv.color+';border-radius:3px"></span></span>';
+      }
       html+='<label style="display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-secondary);cursor:pointer">'+
         '<input type="checkbox" class="sysCleanItem" value="'+diagEsc(p[0])+'" data-bytes="'+bytes+'">'+
-        '<span style="flex:1;font-size:.78rem"><b>'+diagEsc(p[1])+'</b>'+badge+' ｜ '+mtFmtBytes(bytes)+
-        '<span style="display:block;height:5px;background:rgba(0,0,0,.15);border-radius:3px;margin-top:5px"><span style="display:block;height:5px;width:'+pct.toFixed(1)+'%;background:'+(info.level==='care'?'#fa8c16':'#52c41a')+';border-radius:3px"></span></span>'+
+        '<span style="flex:1;font-size:.78rem"><b>'+diagEsc(p[1])+'</b>'+badge+' ｜ '+mtFmtBytes(bytes)+bar+
         '<span style="color:var(--text-muted);font-size:.7rem">'+diagEsc(p[3])+'　·　'+diagEsc(info.impact)+'</span></span></label>';
     });
     var el=document.getElementById('sysCleanList');if(el)el.innerHTML=html||'<div style="color:var(--text-muted)">未找到可清理项</div>';
@@ -478,7 +489,9 @@ function renderDiskMap(text){
       var pct=d.size?Math.max(3,p.size/d.size*100):10;
       var color=p.mnt?'#52c41a':(p.fs?'#1890ff':'#fa8c16');
       var label=p.name+' '+p.sizeText+(p.mnt?' · '+p.mnt:(p.fs?' · '+p.fs:' · 未挂载'));
-      return '<div class="disk-seg" data-dev="'+diagEsc(p.name)+'" title="'+diagEsc(label)+'（点击选中）" style="width:'+pct.toFixed(2)+'%;background:'+color+';height:34px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:.68rem;overflow:hidden;white-space:nowrap;border-right:1px solid rgba(0,0,0,.25);cursor:pointer">'+diagEsc(p.name)+'</div>';
+      // 太窄的色块不显示文字（会被裁成半个字），靠 title 提示与下方表格补充
+      var text=pct>=8?diagEsc(p.name):'';
+      return '<div class="disk-seg" data-dev="'+diagEsc(p.name)+'" title="'+diagEsc(label)+'（点击选中）" style="width:'+pct.toFixed(2)+'%;background:'+color+';height:34px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:.68rem;overflow:hidden;white-space:nowrap;border-right:1px solid rgba(0,0,0,.25);cursor:pointer">'+text+'</div>';
     }).join('');
     html+='<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px;background:var(--bg-secondary)">'+
       '<div style="display:flex;justify-content:space-between;font-size:.82rem;margin-bottom:7px"><b>/dev/'+diagEsc(d.name)+'</b><span>'+diagEsc(d.sizeText)+'</span></div>'+
@@ -486,9 +499,6 @@ function renderDiskMap(text){
       '<div style="font-size:.7rem;color:var(--text-muted);margin-top:6px">'+
       d.parts.map(function(p){return diagEsc(p.name)+' '+diagEsc(p.sizeText)+(p.mnt?' → '+diagEsc(p.mnt):'（未挂载）')}).join(' ｜ ')+'</div></div>';
   });
-  var unmounted=[];
-  lines.forEach(function(l){ if(/^\/dev\//.test(l.trim())) unmounted.push(l.trim()); });
-  if(unmounted.length) html+='<div style="font-size:.76rem;color:#fa8c16">未挂载分区：'+diagEsc(unmounted.join('；'))+'</div>';
   return html||'<div style="color:var(--text-muted)">未读取到磁盘信息</div>';
 }
 /* 结构化设备表格：设备 / 容量 / 类型 / 文件系统 / 挂载点 / 状态 */
@@ -593,7 +603,6 @@ function sysDiskScan(){
       devs.filter(function(x){return x.type==='disk'}).length+' 块磁盘 / '+
       devs.filter(function(x){return x.type==='part'&&!x.mounted&&x.fs!=='swap'}).length+' 个未挂载分区）';
     var el=document.getElementById('sysDiskOut');if(el)el.textContent=out;
-    mtNotice('磁盘扫描完成：'+devs.length+' 个块设备','success');
   });
 }
 function sysDiskInit(){
