@@ -499,6 +499,31 @@ var TAG_THEMES = [
   {id:'backup',   name:'备份与网盘', icon:'📦', ev:['backup'],          ct:['backup'],             gid:'backup'},
   {id:'extra',    name:'AI 与留痕',  icon:'🤖', ev:['ai','memotrace'],  ct:['openclaw','memotrace'], gid:'openclaw'}
 ];
+
+/* 发送内容页：三大类 → 服务卡片 → 模态框内的通知项 */
+var NS_CATEGORIES = [
+  {id:'os', name:'操作系统', cards:[
+    {id:'cpu', name:'CPU', icon:'🧠', events:['cpu_high'], tags:['cpu_percent']},
+    {id:'mem', name:'内存', icon:'💧', events:['memory_high'], tags:['memory_percent','memory_total','memory_used']},
+    {id:'disk', name:'存储空间', icon:'💾', events:['disk_high'], tags:['disk_percent','disk_total','disk_used','disk_available']},
+    {id:'load', name:'负载与进程', icon:'📊', events:[], tags:['load','uptime','process_count']},
+  ]},
+  {id:'panel', name:'面板系统', cards:[
+    {id:'wechat', name:'微信', icon:'💬', events:['wechat_offline','wechat_online','wechat_restart'], tags:['wechat_status','wechat_pid','wechat_version']},
+    {id:'clawbot', name:'小龙虾', icon:'🦞', events:['openclaw_offline','openclaw_online','openclaw_model_changed'], tags:['openclaw_status','openclaw_bound','openclaw_port','openclaw_model','old_model','new_model']},
+    {id:'legal', name:'维权助手', icon:'⚖️', events:[], tags:[]},
+    {id:'memotrace', name:'留痕', icon:'🔍', events:['memotrace_offline','memotrace_online','memotrace_decrypted'], tags:['memotrace_status','memotrace_msg_count','memotrace_contact_count','memotrace_decrypted','contact_name','msg_count','media_count']},
+  ]},
+  {id:'svc', name:'服务配置', cards:[
+    {id:'domain', name:'域名反代', icon:'🔗', events:[], tags:['main_domain','public_ip','ipv6','proxy_rules']},
+    {id:'ssl', name:'SSL 证书', icon:'🔒', events:['ssl_expiring'], tags:['ssl_domain','ssl_issuer','ssl_expire_date','ssl_days_left']},
+    {id:'ddns', name:'DDNS', icon:'📡', events:['ddns_offline','ddns_online'], tags:['ddns_status','ddns_domains']},
+    {id:'notify', name:'通知', icon:'🔔', events:[], tags:['channel_count']},
+    {id:'backup', name:'备份与网盘', icon:'📦', events:['backup_done','backup_uploaded','backup_failed'], tags:['backup_type','backup_file','backup_size','backup_error','backup_count','backup_last','upload_summary','upload_details','netdisk_list']},
+    {id:'basic', name:'基础配置', icon:'⚙️', events:['password_change','rdp_vnc_password_change','config_saved'], tags:['panel_password','pwd_type','ports','gateway','lan_ip','change_panel_password','change_vnc_password','change_rdp_password','change_rdp_user','change_domain','change_env','change_notify','change_netdisk']},
+  ]},
+];
+
 var currentEv = '';        // 选中的事件 id
 var selTheme = '';         // 选中的主题 id
 var selCtSub = '';         // 选中的正文子组（gid/sid），空 = 该主题全部内容
@@ -507,6 +532,7 @@ var evSearchQ = '';        // 事件搜索词（左栏与右侧事件表同步�
 var dragState = null;      // 拖拽状态 {level:'group'|'sub'|'item', gid, sid, iid}
 var tagSaveTimer = null;   // 自动保存防抖
 var tagSaveHint = '改动会自动保存';
+var nsGlobalTabName = 'common';  // 通知格式设置弹窗当前标签
 
 function themeById(id){
   for(var i=0;i<TAG_THEMES.length;i++) if(TAG_THEMES[i].id===id) return TAG_THEMES[i];
@@ -519,6 +545,49 @@ function themeByEventGroup(gid){
 function tagToggleTheme(id){
   openThemes[id]=!openThemes[id];
   renderEventChips();
+}
+
+/* 卡片总开关：有事件时按「是否有事件处于开启」判定；无事件时按内容项勾选状态判定 */
+function nsCardById(id){
+  for(var i=0;i<NS_CATEGORIES.length;i++){
+    var cat=NS_CATEGORIES[i];
+    for(var j=0;j<cat.cards.length;j++) if(cat.cards[j].id===id) return cat.cards[j];
+  }
+  return null;
+}
+function nsCardHasItems(card){
+  return !!(card&&((card.events||[]).length||(card.tags||[]).length));
+}
+function nsCardOn(card){
+  if(!nsCardHasItems(card))return false;
+  if((card.events||[]).length){
+    var evs=(card.events||[]).map(tagEventById).filter(Boolean);
+    return evs.some(function(e){return e.enabled!==false;});
+  }
+  return (card.tags||[]).some(function(id){return selHas(id);});
+}
+function nsSetCardOn(cardId,on){
+  var card=nsCardById(cardId);
+  if(!card||!nsCardHasItems(card))return;
+  if((card.events||[]).length){
+    (card.events||[]).forEach(function(id){tagSetEventSend(id,on);});
+  }else{
+    (card.tags||[]).forEach(function(id){if(on)selAdd(id);else selDel(id);});
+    renderContentPanel();
+    tagRefreshCounts();
+    scheduleTagSave();
+  }
+}
+function nsToggleEvent(id,on){
+  tagSetEventSend(id,on);
+  var cell=document.querySelector('.ns-ev[data-ev="'+id+'"]');
+  if(cell)cell.classList.toggle('off',!on);
+}
+function nsToggleTag(id,on){
+  if(on)selAdd(id);else selDel(id);
+  tagRefreshCounts();
+  renderContentPanel();
+  scheduleTagSave();
 }
 
 function currentEventId(){
@@ -706,29 +775,137 @@ function selectEvent(k){
 
 /* ── 右栏：所选大类的明细 ── */
 function renderContentPanel(){
+  renderGlobalCard();
   var box=document.getElementById('evPanel');
-  var head=document.getElementById('evHead');
   if(!box)return;
-  var ev=tagEventById(currentEv);
+  var html='';
+  NS_CATEGORIES.forEach(function(cat){
+    html+='<div class="ns-cat">'+esc(cat.name)+'</div><div class="ns-grid">';
+    cat.cards.forEach(function(card){
+      var has=nsCardHasItems(card), on=nsCardOn(card);
+      html+='<div class="ns-card'+(on?'':' disabled')+'" data-card="'+esc(card.id)+'" onclick="nsOpenCard(\''+esc(card.id)+'\')" title="'+esc(card.name)+'：'+(has?(on?'点击配置通知项':'请先打开卡片总开关'):'暂无可配置项')+'">';
+      html+='<span class="ns-card-ic">'+card.icon+'</span>';
+      html+='<span class="ns-card-tx"><span class="ns-card-name">'+esc(card.name)+'</span>'+
+            '<span class="ns-card-desc">'+(has?(on?'总开关已开启':'总开关未开启'):'暂无可配置项')+'</span></span>';
+      html+='<label class="ct-sw" onclick="event.stopPropagation()" title="卡片总开关">'+
+            '<input type="checkbox"'+(on?' checked':'')+(has?'':' disabled')+' onchange="nsSetCardOn(\''+esc(card.id)+'\',this.checked)"><span class="slider"></span></label>';
+      html+='</div>';
+    });
+    html+='</div>';
+  });
+  box.innerHTML=html;
+  updateTagTip();
+}
 
-  /* 顶部：事件设置条（选中事件时） */
-  if(head){
-    if(ev){
-      head.innerHTML='<div class="ct-main-head">'+
-        '<span class="ev-name">'+(ev.icon||'')+' '+esc(ev.name)+'</span>'+
-        '<span class="ev-key">['+esc(ev.id)+']</span>'+
-        '<span class="ev-desc">'+esc(ev.desc||'')+' · 级别：'+esc(ev.severity_label||'信息')+'</span>'+
-        '<span class="ev-ctl ev-ctl-group">变更时发送 <label class="toggle"><input type="checkbox" onchange="tagSetEventSend(\''+ev.id+'\',this.checked)"'+(ev.enabled!==false?' checked':'')+'><span class="slider"></span></label></span>'+
-        '<span class="ev-ctl ev-ctl-group">静默(分) <input type="number" min="0" max="10080" value="'+(ev.throttle_minutes||0)+'" onchange="tagSetEventCfg(\''+ev.id+'\',\'throttle_minutes\',parseInt(this.value)||0)"></span>'+
-        '<span class="ev-ctl">实际会带 <b>'+tagEvItemCount(ev.id)+'</b> 项内容</span>'+
-        '</div>';
-    }else{
-      head.innerHTML='<div class="ct-main-head"><span class="ev-desc">左侧选主题，右侧同时配置该主题的通知事件与正文内容</span></div>';
-    }
+function tagItemById(id){
+  var tree=tagTreeAll();
+  for(var i=0;i<tree.length;i++)for(var j=0;j<tree[i].subgroups.length;j++){
+    var items=tree[i].subgroups[j].items;
+    for(var k=0;k<items.length;k++)if(items[k].id===id)return items[k];
   }
+  return null;
+}
 
-  box.innerHTML=renderEventDetail(selTheme)+renderContentDetail(selTheme);
-  tagRefreshCounts();
+/* 事件格子：只显示事件名 + 开关，自适应网格（一行 3~4 个） */
+function nsEventCell(id, ev){
+  var on=ev.enabled!==false;
+  return '<div class="ns-ev'+(on?'':' off')+'" data-ev="'+esc(id)+'" title="'+esc(ev.name+(ev.desc?('：'+ev.desc):''))+'">'+
+    '<span class="ns-ev-name">'+esc(ev.name)+'</span>'+
+    '<label class="ct-sw"><input type="checkbox"'+(on?' checked':'')+' onchange="nsToggleEvent(\''+esc(id)+'\',this.checked)"><span class="slider"></span></label></div>';
+}
+
+function nsOpenCard(cardId){
+  var card=nsCardById(cardId);
+  if(!card)return;
+  if(!nsCardHasItems(card)){showPopup('「'+card.name+'」暂无可配置项','info');return;}
+  if(!nsCardOn(card)){showPopup('请先打开「'+card.name+'」卡片总开关后再设置','error');return;}
+  var html='<div class="ns-modal" style="white-space:normal">';
+  if(card.events.length){
+    html+='<div class="ns-ev-grid">';
+    card.events.forEach(function(id){
+      var ev=tagEventById(id);
+      if(ev)html+=nsEventCell(id, ev);
+    });
+    html+='</div>';
+  }else{
+    html+='<div class="ns-empty">该服务没有独立通知事件；卡片开关控制它的内容项是否出现在通知正文里。</div>';
+  }
+  html+='</div>';
+  if(typeof mtModal==='function')mtModal(card.icon+' '+card.name, html, null, {html:true, okText:'完成'});
+}
+
+/* 顶部全局卡片：通用信息 + 正文顺序 */
+function renderGlobalCard(){
+  var box=document.getElementById('nsGlobal');
+  if(!box)return;
+  var g=null,total=0,picked=0;
+  tagTreeAll().forEach(function(x){if(x.id==='common')g=x});
+  if(g)g.subgroups.forEach(function(sg){sg.items.forEach(function(it){total++;if(selHas(it.id))picked++;})});
+  box.innerHTML='<div class="ns-card global" onclick="nsOpenGlobal()" title="通用信息与正文顺序为全局配置">'+
+    '<span class="ns-card-ic">🧾</span><span class="ns-card-tx">'+
+    '<span class="ns-card-name">通知格式设置</span>'+
+    '<span class="ns-card-desc">通用信息 '+picked+'/'+total+' · 正文顺序 '+(tagData.order?'已配置':'默认')+'</span>'+
+    '</span><span class="ns-card-desc">⚙️ 配置</span></div>';
+}
+
+function nsOpenGlobal(){
+  nsGlobalTabName='common';
+  var html='<div class="ns-modal" style="white-space:normal">'+
+    '<div class="ns-tabs">'+
+    '<button type="button" class="ns-tab active" onclick="nsGlobalTab(\'common\')">通用信息</button>'+
+    '<button type="button" class="ns-tab" onclick="nsGlobalTab(\'order\')">正文顺序</button>'+
+    '</div><div id="nsGlobalBody"></div></div>';
+  if(typeof mtModal==='function')mtModal('🧾 通知格式设置', html, null, {html:true, okText:'完成'});
+  nsGlobalTab('common');
+}
+
+function nsGlobalTab(tab){
+  nsGlobalTabName=tab;
+  var body=document.getElementById('nsGlobalBody');
+  if(!body)return;
+  document.querySelectorAll('.ns-modal .ns-tab').forEach(function(b){
+    b.classList.toggle('active', b.getAttribute('onclick').indexOf("'"+tab+"'")>=0);
+  });
+  body.innerHTML=(tab==='order')?nsOrderContent():nsCommonContent();
+}
+function nsRefreshGlobal(){ nsGlobalTab(nsGlobalTabName); }
+function nsDropNode(e,el){ tagDropNode(e,el); nsRefreshGlobal(); }
+function nsDropItem(e,el){ tagDropItem(e,el); nsRefreshGlobal(); }
+
+function nsCommonContent(){
+  var g=null;
+  tagTreeAll().forEach(function(x){if(x.id==='common')g=x});
+  if(!g)return '<div class="ns-empty">暂无通用信息配置项</div>';
+  var html='<div class="ns-modal-sec">通用信息（勾选后拖动 ⠿ 调整正文顺序）</div>';
+  g.subgroups.forEach(function(sg){
+    sg.items.forEach(function(it){
+      html+='<div class="ns-opt" data-level="item" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" data-iid="'+esc(it.id)+'" ondragover="tagItemDragOver(event,this)" ondrop="nsDropItem(event,this)">'+
+        '<span class="tg-grab" draggable="true" title="拖动调整顺序" ondragstart="tagDragStart(event,\'item\',\''+esc(g.id)+'\',\''+esc(sg.id)+'\',\''+esc(it.id)+'\')" ondragend="tagDragEnd(event)">⠿</span>'+
+        '<span class="ns-opt-main"><span class="ns-opt-name">'+esc(it.label)+'</span>'+
+        '<span class="ns-opt-desc">'+esc(it.desc||'')+'</span></span>'+
+        '<label class="ct-sw"><input type="checkbox" data-tag="'+esc(it.id)+'"'+(selHas(it.id)?' checked':'')+' onchange="nsToggleTag(\''+esc(it.id)+'\',this.checked)"><span class="slider"></span></label></div>';
+    });
+  });
+  return html;
+}
+
+function nsOrderContent(){
+  var html='<div class="ns-modal-sec">正文内容（勾选＝出现在通知正文里，⠿ 拖动调整大类 / 子组 / 条目顺序）</div>';
+  tagTreeAll().forEach(function(g){
+    html+='<div class="ns-order-row" data-level="group" data-gid="'+esc(g.id)+'" ondragover="tagNodeDragOver(event,this)" ondrop="nsDropNode(event,this)">'+
+      '<span class="tg-grab" draggable="true" ondragstart="tagDragStart(event,\'group\',\''+esc(g.id)+'\')" ondragend="tagDragEnd(event)">⠿</span><b>'+esc(g.name)+'</b></div>';
+    g.subgroups.forEach(function(sg){
+      html+='<div class="ns-order-row sub" data-level="sub" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" ondragover="tagNodeDragOver(event,this)" ondrop="nsDropNode(event,this)">'+
+        '<span class="tg-grab" draggable="true" ondragstart="tagDragStart(event,\'sub\',\''+esc(g.id)+'\',\''+esc(sg.id)+'\')" ondragend="tagDragEnd(event)">⠿</span>'+esc(sg.name)+'</div>';
+      sg.items.forEach(function(it){
+        html+='<div class="ns-order-row item" data-level="item" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" data-iid="'+esc(it.id)+'" ondragover="tagItemDragOver(event,this)" ondrop="nsDropItem(event,this)">'+
+          '<span class="tg-grab" draggable="true" ondragstart="tagDragStart(event,\'item\',\''+esc(g.id)+'\',\''+esc(sg.id)+'\',\''+esc(it.id)+'\')" ondragend="tagDragEnd(event)">⠿</span>'+
+          '<span class="ns-order-name">'+esc(it.label)+'</span>'+
+          '<label class="ct-sw" onclick="event.stopPropagation()"><input type="checkbox" data-tag="'+esc(it.id)+'"'+(selHas(it.id)?' checked':'')+' onchange="nsToggleTag(\''+esc(it.id)+'\',this.checked)"><span class="slider"></span></label></div>';
+      });
+    });
+  });
+  return html;
 }
 
 /* 右栏：主题下的事件列表（右侧拨动开关 = 变更了是否要发送） */

@@ -144,6 +144,50 @@
     .save-status.saving{color:#fa8c16;background:rgba(250,140,22,.12)}
     .save-status.ok{color:var(--primary,#07C160);background:rgba(7,193,96,.12)}
     .save-status.err{color:#f5222d;background:rgba(245,34,45,.12)}
+
+    /* ── 发送内容：大类 → 服务卡片 ── */
+    .ns-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+    .ns-toolbar .sp{flex:1 1 auto}
+    .ns-toolbar .btn{font-size:.7rem;padding:4px 9px}
+    .ns-cat{margin:15px 0 8px;font-size:.82rem;font-weight:700;display:flex;align-items:center;gap:8px;color:var(--text,#333)}
+    .ns-cat::before{content:"";width:3px;height:14px;background:var(--primary,#07C160);border-radius:2px}
+    .ns-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:10px}
+    .ns-card{border:1px solid var(--border,#e5e5e5);border-radius:10px;background:var(--card-bg,#fff);
+      padding:11px 12px;display:flex;align-items:center;gap:9px;cursor:pointer;transition:.15s}
+    .ns-card:hover{border-color:var(--primary,#07C160);box-shadow:0 3px 10px rgba(7,193,96,.08)}
+    .ns-card.disabled{opacity:.55;cursor:not-allowed}
+    .ns-card.disabled:hover{border-color:var(--border,#e5e5e5);box-shadow:none}
+    .ns-card.global{border-color:rgba(7,193,96,.38);background:linear-gradient(135deg,rgba(7,193,96,.08),transparent);margin-bottom:6px}
+    .ns-card-ic{font-size:1.15rem;flex-shrink:0}
+    .ns-card-tx{flex:1 1 auto;min-width:0}
+    .ns-card-name{display:block;font-size:.83rem;font-weight:700;color:var(--text,#222);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ns-card-desc{display:block;font-size:.66rem;color:var(--text-muted,#999);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ns-modal-sec{font-size:.72rem;font-weight:700;color:var(--text-muted,#888);margin:10px 0 6px;letter-spacing:.4px}
+    .ns-opt{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--border,#eee);
+      border-radius:7px;margin-bottom:5px;background:var(--card-bg,#fff)}
+    .ns-opt.off{opacity:.5}
+    .ns-opt-main{flex:1 1 auto;min-width:0}
+    .ns-opt-name{font-size:.78rem;color:var(--text,#333)}
+    .ns-opt-desc{font-size:.66rem;color:var(--text-muted,#999);margin-top:1px}
+    /* 事件网格：自适应一行 3~4 个 */
+    .ns-ev-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px}
+    .ns-ev{display:flex;align-items:center;justify-content:space-between;gap:8px;
+      border:1px solid var(--border,#eee);border-radius:8px;padding:8px 10px;background:var(--card-bg,#fff)}
+    .ns-ev.off{opacity:.5}
+    .ns-ev-name{font-size:.78rem;color:var(--text,#333);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ns-order-name{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ns-empty{font-size:.72rem;color:var(--text-muted,#999);padding:8px 0}
+    .ns-tabs{display:flex;gap:6px;border-bottom:1px solid var(--border,#e8e8e8);margin-bottom:10px}
+    .ns-tab{border:1px solid transparent;background:transparent;padding:5px 12px;border-radius:7px 7px 0 0;
+      font-size:.75rem;cursor:pointer;color:var(--text-muted,#888)}
+    .ns-tab.active{color:var(--primary,#07C160);border-color:var(--border,#e8e8e8);border-bottom-color:transparent;font-weight:700}
+    .ns-order-row{display:flex;align-items:center;gap:7px;padding:4px 7px;font-size:.74rem;border-radius:6px}
+    .ns-order-row:hover{background:rgba(7,193,96,.06)}
+    .ns-order-row.sub{padding-left:22px;color:var(--text-muted,#666)}
+    .ns-order-row.item{padding-left:38px;color:var(--text,#444)}
+    .ns-order-row.drop-into{border-color:var(--primary,#07C160)}
+    .ns-order-row.drop-before{box-shadow:inset 0 2px 0 var(--primary,#07C160)}
+    .ns-order-row.drop-after{box-shadow:inset 0 -2px 0 var(--primary,#07C160)}
     .toggle{width:34px;height:19px;position:relative;display:inline-block;vertical-align:middle}
     .toggle input{opacity:0;width:0;height:0}
     .toggle .slider{position:absolute;cursor:pointer;inset:0;background:#b8b8b8;border-radius:22px;transition:.3s}
@@ -282,39 +326,24 @@
       <div class="ch-grid" id="channelList">加载中...</div>
     </div>
 
-    <!-- ====== 发送内容（主题 | 明细 主从表）===== -->
+    <!-- ====== 发送内容（大类 → 服务卡片 → 模态框）===== -->
     <div class="nf-panel" id="notifyPanel-content" style="display:none">
       <div class="nf-hint">
-        左侧按<b>通知主题</b>归类（服务与网络、系统资源、备份与网盘…），点主题右侧显示该主题的<b>通知事件</b>；展开主题后点<b>磁盘</b>等子组，右侧就只显示该组的正文内容项。
-        每行右侧的拨动开关即「变更了是否要发送 / 是否带上该内容」，改动后<b>自动保存</b>，无需手动点保存。
-        <b>通用信息</b>（标题名 / 事项 / 机器名 / 时间 / 严重级别）全局共用一份，所有事件都适用，只配一次。
-        拖动 <b>⠿</b> 手柄可调整正文大类、子组、条目的先后顺序（正文按这个顺序拼装）。
+        每个服务一张卡片，按<b>操作系统 / 面板系统 / 服务配置</b>三类排列。卡片右侧是总开关；总开关开启后点卡片，弹窗里按<b>事件</b>逐项选择这个事件是否要通知（自适应网格，一行 3~4 个）。
+        改动后<b>自动保存</b>。正文里出现哪些内容项，在顶部「通知格式设置 → 正文顺序」里勾选与排序。
       </div>
-      <div class="ct-layout">
-        <!-- 左：主题导航 -->
-        <div class="ct-side">
-          <div class="ct-side-head">
-            <div class="ct-side-title">主题<span class="count" id="ctEvCount"></span></div>
-            <input class="ct-search" type="text" id="evSearch" placeholder="&#x1F50D; 搜索事件..." oninput="filterEventChips(this.value)">
-          </div>
-          <div class="ct-side-body" id="evChips"></div>
-        </div>
-        <!-- 右：明细 -->
-        <div class="ct-main">
-          <div id="evHead"></div>
-          <div class="ct-tools">
-            <button class="btn btn-default btn-sm" onclick="tagResetCurrent()" title="恢复默认勾选的内容项">&#x21BB; 默认勾选</button>
-            <button class="btn btn-default btn-sm" onclick="tagResetOrder()" title="恢复大类/子组/条目的默认顺序">&#x21BB; 默认顺序</button>
-            <span class="save-status" id="tagSaveStatus" title="发送配置自动保存状态">改动会自动保存</span>
-            <span class="sp"></span>
-            <button class="btn btn-default btn-sm" onclick="tagPreview(currentEventId())" title="按当前勾选与顺序预览消息，不发送">&#x1F441; 预览</button>
-            <button class="btn btn-default btn-sm" onclick="testNotify(currentEventId(), this)" title="立即发送一条该事件的测试通知">&#x1F6A8; 测试</button>
-          </div>
-          <div id="evPanel"></div>
-          <div class="tg-foot">
-            <span class="tg-tip" id="tgTip">改动会自动保存。</span>
-          </div>
-        </div>
+      <div class="ns-toolbar">
+        <span class="save-status" id="tagSaveStatus" title="发送配置自动保存状态">改动会自动保存</span>
+        <span class="sp"></span>
+        <button class="btn btn-default btn-sm" onclick="tagResetCurrent()" title="恢复默认勾选的内容项">&#x21BB; 默认勾选</button>
+        <button class="btn btn-default btn-sm" onclick="tagResetOrder()" title="恢复大类/子组/条目的默认顺序">&#x21BB; 默认顺序</button>
+        <button class="btn btn-default btn-sm" onclick="tagPreview(currentEventId())" title="按当前勾选与顺序预览消息，不发送">&#x1F441; 预览</button>
+        <button class="btn btn-default btn-sm" onclick="testNotify(currentEventId(), this)" title="立即发送一条该事件的测试通知">&#x1F6A8; 测试</button>
+      </div>
+      <div id="nsGlobal"></div>
+      <div id="evPanel"></div>
+      <div class="tg-foot">
+        <span class="tg-tip" id="tgTip">改动会自动保存。</span>
       </div>
     </div>
 
