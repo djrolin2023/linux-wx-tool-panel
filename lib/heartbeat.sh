@@ -9,6 +9,8 @@ THROTTLE_FILE="/wechat/config/.notify_throttle.json"
 WECHAT_BIN="/wechat/program/wechat/wechat"
 
 source /wechat/config/env.sh 2>/dev/null
+# 面板保存的配置（阈值等）在 www/config/env.sh，后者优先，缺失键沿用旧配置
+source /wechat/www/config/env.sh 2>/dev/null
 source /wechat/lib/openclaw_notify.sh 2>/dev/null
 INTERVAL="${HEARTBEAT_INTERVAL:-30}"
 
@@ -91,6 +93,8 @@ LAST_WECHAT_STATUS="running"
 while true; do
     HOSTNAME=$(hostname)
     NOW=$(date '+%Y-%m-%d %H:%M:%S')
+    # 每轮重新加载面板配置：阈值/开关改动即时生效（面板保存到 www/config/env.sh）
+    source /wechat/www/config/env.sh 2>/dev/null
 
     # 1. 微信掉线检测（含恢复状态机）
     if ! pgrep -f "/wechat/program/wechat/wechat" > /dev/null 2>&1; then
@@ -152,14 +156,41 @@ while true; do
                 30 "$KW"
         fi
 
-        # 磁盘告警 (>90%)
-        DISK_THRESHOLD="${NOTIFY_DISK_THRESHOLD:-90}"
-        if [ "${DISK%%.*}" -ge "$DISK_THRESHOLD" ] 2>/dev/null; then
+        # 磁盘告警：按「剩余空间档位」判定（NOTIFY_DISK_FREE_LEVELS，如 30,20,15,10,5）
+        # 未配置档位时回退旧的「使用率阈值」判定（NOTIFY_DISK_THRESHOLD）
+        DISK_FREE_LEVELS="${NOTIFY_DISK_FREE_LEVELS:-30,20,15,10,5}"
+        DISK_FREE_PCT=""
+        if [ -n "${DISK_TOTAL:-}" ] && [ -n "${DISK_AVAIL:-}" ] && [ "${DISK_TOTAL%%.*}" -gt 0 ] 2>/dev/null; then
+            DISK_FREE_PCT=$(( DISK_AVAIL * 100 / DISK_TOTAL ))
+        fi
+        DISK_HIT=""
+        if [ -n "$DISK_FREE_PCT" ] && [ -n "$DISK_FREE_LEVELS" ]; then
+            _OLDIFS="$IFS"; IFS=','
+            for _LV in $DISK_FREE_LEVELS; do
+                _LV="${_LV// /}"
+                [ -z "$_LV" ] && continue
+                if [ "$DISK_FREE_PCT" -le "$_LV" ] 2>/dev/null; then
+                    if [ -z "$DISK_HIT" ] || [ "$_LV" -lt "$DISK_HIT" ]; then DISK_HIT="$_LV"; fi
+                fi
+            done
+            IFS="$_OLDIFS"
+        fi
+        if [ -n "$DISK_HIT" ]; then
             KW=$(build_metric_kwargs)
+            KW=$(python3 -c "import json,sys;d=json.loads(sys.argv[1]);d['disk_free_level']=sys.argv[2];print(json.dumps(d,ensure_ascii=False))" "$KW" "$DISK_HIT" 2>/dev/null || echo "$KW")
             send_notify "disk_high" \
                 "[紧急] ${HOSTNAME}磁盘空间告警" \
-                "磁盘使用率超过阈值" \
+                "磁盘剩余空间低于 ${DISK_HIT}%" \
                 60 "$KW"
+        elif [ -z "${NOTIFY_DISK_FREE_LEVELS:-}" ]; then
+            DISK_THRESHOLD="${NOTIFY_DISK_THRESHOLD:-90}"
+            if [ "${DISK%%.*}" -ge "$DISK_THRESHOLD" ] 2>/dev/null; then
+                KW=$(build_metric_kwargs)
+                send_notify "disk_high" \
+                    "[紧急] ${HOSTNAME}磁盘空间告警" \
+                    "磁盘使用率超过阈值" \
+                    60 "$KW"
+            fi
         fi
     fi
 
@@ -250,11 +281,24 @@ while true; do
             if [ -n "$END" ]; then
                 DAYS_LEFT=$(( ( $(date -d "$END" +%s 2>/dev/null) - $(date +%s) ) / 86400 ))
             fi
-            if [ "$DAYS_LEFT" -le 30 ] 2>/dev/null; then
-                KW=$(python3 -c "import json;print(json.dumps({'ssl_days_left':'${DAYS_LEFT}','ssl_domain':'$(hostname -f 2>/dev/null || hostname)','ssl_expire_date':'${END}'}))")
+            # 到期提醒档位（NOTIFY_SSL_WARN_DAYS，默认 7,3,1），取命中最紧的一档
+            SSL_WARN_DAYS="${NOTIFY_SSL_WARN_DAYS:-7,3,1}"
+            SSL_HIT=""
+            _OLDIFS="$IFS"; IFS=','
+            for _D in $SSL_WARN_DAYS; do
+                _D="${_D// /}"
+                [ -z "$_D" ] && continue
+                if [ "$DAYS_LEFT" -le "$_D" ] 2>/dev/null; then
+                    if [ -z "$SSL_HIT" ] || [ "$_D" -lt "$SSL_HIT" ]; then SSL_HIT="$_D"; fi
+                fi
+            done
+            IFS="$_OLDIFS"
+            if [ -n "$SSL_HIT" ]; then
+                KW=$(python3 -c "import json;print(json.dumps({'ssl_days_left':'${DAYS_LEFT}','ssl_domain':'$(hostname -f 2>/dev/null || hostname)','ssl_expire_date':'${END}','ssl_warn_level':'${SSL_HIT}'}))")
+                # 静默 1440 分钟 = 每天最多提醒一次（证书已过期时也只发一次/天）
                 send_notify "ssl_expiring" \
                     "${HOSTNAME}SSL证书即将过期" \
-                    "SSL证书即将过期" \
+                    "SSL证书剩余 ${DAYS_LEFT} 天，进入 ${SSL_HIT} 天提醒档位" \
                     1440 "$KW"
             fi
         fi

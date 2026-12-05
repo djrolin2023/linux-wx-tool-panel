@@ -99,6 +99,8 @@ TAG_GROUPS = [
                   'desc': '证书过期日期', 'sample': '2026-12-25'},
                  {'id': 'ssl_days_left', 'label': '证书剩余天数', 'icon': '⏳', 'unit': '天',
                   'desc': '距离证书过期还有多少天', 'sample': '20'},
+                 {'id': 'ssl_warn_level', 'label': '到期提醒档位', 'icon': '🚨', 'unit': '天',
+                  'desc': '本次触发的到期提醒档位（7/3/1 天）', 'sample': '7'},
              ]},
             {'id': 'ddns', 'name': 'DDNS', 'icon': '📡',
              'desc': 'DDNS-GO 解析状态',
@@ -147,6 +149,8 @@ TAG_GROUPS = [
                   'desc': '根分区已用容量', 'sample': '25G'},
                  {'id': 'disk_available', 'label': '磁盘剩余', 'icon': '💾',
                   'desc': '根分区可用容量', 'sample': '15G'},
+                 {'id': 'disk_free_level', 'label': '剩余告警档位', 'icon': '🚨', 'unit': '%',
+                  'desc': '本次触发的剩余空间告警档位', 'sample': '15'},
              ]},
             {'id': 'misc', 'name': '负载与进程', 'icon': '⚖️',
              'desc': '负载、运行时长与进程数',
@@ -681,6 +685,14 @@ def _v_ssl_days(ctx, ev):
     return '' if d is None else d
 
 
+def _v_ssl_warn_level(ctx, ev):
+    return _ctx_val(ctx, 'ssl_warn_level', '')
+
+
+def _v_disk_free_level(ctx, ev):
+    return _ctx_val(ctx, 'disk_free_level', '')
+
+
 def _v_panel_password(ctx, ev):
     v = _ctx_val(ctx, 'panel_password', '')
     if v != '':
@@ -889,6 +901,8 @@ LIVE = {
     'ssl_issuer': _v_ssl_issuer,
     'ssl_expire_date': _v_ssl_expire,
     'ssl_days_left': _v_ssl_days,
+    'ssl_warn_level': _v_ssl_warn_level,
+    'disk_free_level': _v_disk_free_level,
     'panel_password': _v_panel_password,
     'pwd_type': _v_pwd_type,
     'channel_count': _v_channel_count,

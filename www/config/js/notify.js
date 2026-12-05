@@ -503,10 +503,11 @@ var TAG_THEMES = [
 /* 发送内容页：三大类 → 服务卡片 → 模态框内的通知项 */
 var NS_CATEGORIES = [
   {id:'os', name:'操作系统', cards:[
-    {id:'cpu', name:'CPU', icon:'🧠', events:['cpu_high'], tags:['cpu_percent']},
-    {id:'mem', name:'内存', icon:'💧', events:['memory_high'], tags:['memory_percent','memory_total','memory_used']},
-    {id:'disk', name:'存储空间', icon:'💾', events:['disk_high'], tags:['disk_percent','disk_total','disk_used','disk_available']},
-    {id:'load', name:'负载与进程', icon:'📊', events:[], tags:['load','uptime','process_count']},
+    {id:'resource', name:'负载与进程', icon:'📊',
+     events:['cpu_high','memory_high','disk_high'],
+     tags:['cpu_percent','memory_percent','memory_total','memory_used',
+           'disk_percent','disk_total','disk_used','disk_available',
+           'load','uptime','process_count']},
   ]},
   {id:'panel', name:'面板系统', cards:[
     {id:'wechat', name:'微信', icon:'💬', events:['wechat_offline','wechat_online','wechat_restart'], tags:['wechat_status','wechat_pid','wechat_version']},
@@ -532,7 +533,6 @@ var evSearchQ = '';        // 事件搜索词（左栏与右侧事件表同步�
 var dragState = null;      // 拖拽状态 {level:'group'|'sub'|'item', gid, sid, iid}
 var tagSaveTimer = null;   // 自动保存防抖
 var tagSaveHint = '改动会自动保存';
-var nsGlobalTabName = 'common';  // 通知格式设置弹窗当前标签
 
 function themeById(id){
   for(var i=0;i<TAG_THEMES.length;i++) if(TAG_THEMES[i].id===id) return TAG_THEMES[i];
@@ -817,8 +817,9 @@ function nsEventCell(id, ev){
 function nsOpenCard(cardId){
   var card=nsCardById(cardId);
   if(!card)return;
-  if(!nsCardHasItems(card)){showPopup('「'+card.name+'」暂无可配置项','info');return;}
-  if(!nsCardOn(card)){showPopup('请先打开「'+card.name+'」卡片总开关后再设置','error');return;}
+  var extra=nsCardExtra(card);
+  if(!nsCardHasItems(card)&&!extra){showPopup('「'+card.name+'」暂无可配置项','info');return;}
+  if(!nsCardOn(card)&&!extra){showPopup('请先打开「'+card.name+'」卡片总开关后再设置','error');return;}
   var html='<div class="ns-modal" style="white-space:normal">';
   if(card.events.length){
     html+='<div class="ns-ev-grid">';
@@ -827,56 +828,209 @@ function nsOpenCard(cardId){
       if(ev)html+=nsEventCell(id, ev);
     });
     html+='</div>';
-  }else{
+  }else if(!extra){
     html+='<div class="ns-empty">该服务没有独立通知事件；卡片开关控制它的内容项是否出现在通知正文里。</div>';
   }
+  if(extra)html+=extra;
+  if(!nsCardOn(card))html+='<div class="ns-note">当前卡片总开关未开启，这里的事件不会发送。</div>';
   html+='</div>';
   if(typeof mtModal==='function')mtModal(card.icon+' '+card.name, html, null, {html:true, okText:'完成'});
+  nsLoadCardConfig(card);
 }
 
-/* 顶部全局卡片：通用信息 + 正文顺序 */
+/* ── 卡片附加配置：阈值 / 到期档位 / 域名管理 ── */
+function nsCardExtra(card){
+  if(card.id==='resource')return nsResourceExtra();
+  if(card.id==='ssl')return nsSslExtra();
+  if(card.id==='domain')return nsDomainExtra();
+  return '';
+}
+
+function nsChipRow(label, chips, boxId, unit){
+  var html='<div class="ns-thr-row ns-thr-chips"><span class="ns-thr-label">'+esc(label)+'</span><span class="ns-chips" id="'+boxId+'">';
+  chips.forEach(function(v){
+    html+='<button type="button" class="ns-chip" data-v="'+esc(v)+'" onclick="nsToggleChip(this)">'+esc(v)+(unit||'')+'</button>';
+  });
+  html+='</span></div>';
+  return html;
+}
+
+function nsResourceExtra(){
+  return '<div class="ns-modal-sec">告警阈值</div>'+
+    '<div class="ns-thr-row"><span class="ns-thr-label">CPU 使用率 ≥</span>'+
+    '<input type="number" class="ns-thr-input" id="nsThrCpu" min="1" max="100" step="1"><span class="ns-thr-unit">%</span></div>'+
+    '<div class="ns-thr-row"><span class="ns-thr-label">内存使用率 ≥</span>'+
+    '<input type="number" class="ns-thr-input" id="nsThrMem" min="1" max="100" step="1"><span class="ns-thr-unit">%</span></div>'+
+    nsChipRow('存储空间剩余低于', ['30','20','15','10','5'], 'nsDiskLevels', '%')+
+    '<div class="ns-note">存储空间按「剩余百分比」判定，命中所选档位里最紧的一档时提醒（如剩余 12% 按 15% 档提醒）；一个都不选则不按剩余空间提醒。</div>'+
+    '<div class="ns-actions"><button class="btn btn-primary btn-sm" onclick="nsSaveThresholds()">保存阈值</button></div>';
+}
+
+function nsSslExtra(){
+  return '<div class="ns-modal-sec">到期提醒</div>'+
+    nsChipRow('证书剩余天数进入', ['7','3','1'], 'nsSslLevels', ' 天')+
+    '<div class="ns-note">命中档位时提醒一次，<b>每天最多提醒一次</b>；证书已过期同样每天提醒一次，直到 Caddy 续签成功。</div>'+
+    '<div class="ns-actions"><button class="btn btn-primary btn-sm" onclick="nsSaveSslLevels()">保存提醒档位</button></div>';
+}
+
+function nsDomainExtra(){
+  return '<div class="ns-modal-sec">域名管理</div>'+
+    '<div class="ns-dom-list" id="nsDomainList">加载中…</div>'+
+    '<div class="ns-thr-row"><input type="text" class="ns-dom-input" id="nsNewDomain" placeholder="example.com" autocomplete="off">'+
+    '<button class="btn btn-default btn-sm" onclick="nsAddDomain()">新增域名</button></div>'+
+    '<div class="ns-note">新增或删除主域名后会重写 Caddy 反代配置并重载，证书由 Caddy 自动签发；其它服务可继续用「域名反代」页绑定路径。</div>';
+}
+
+/* 读取当前配置填充弹窗（env.sh + 反代规则） */
+function nsLoadCardConfig(card){
+  if(card.id==='domain'){ nsLoadDomains(); return; }
+  if(card.id!=='resource'&&card.id!=='ssl')return;
+  fetch('/env.sh?t='+Date.now()).then(function(r){return r.text()}).then(function(txt){
+    var env={};
+    txt.split('\n').forEach(function(l){
+      var m=/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*"?([^"\n]*)"?\s*$/.exec(l);
+      if(m)env[m[1]]=m[2];
+    });
+    if(card.id==='resource'){
+      var cpu=document.getElementById('nsThrCpu');
+      if(cpu)cpu.value=env.NOTIFY_CPU_THRESHOLD||90;
+      var mem=document.getElementById('nsThrMem');
+      if(mem)mem.value=env.NOTIFY_MEM_THRESHOLD||90;
+      nsPaintChips('nsDiskLevels', nsSplitLevels(env.NOTIFY_DISK_FREE_LEVELS,'30,20,15,10,5'));
+    }else{
+      nsPaintChips('nsSslLevels', nsSplitLevels(env.NOTIFY_SSL_WARN_DAYS,'7,3,1'));
+    }
+  });
+}
+function nsSplitLevels(val,def){
+  var arr=(val===undefined||val===null||val===''?def:val).split(',');
+  return arr.map(function(x){return String(x).trim()}).filter(function(x){return x!==''});
+}
+function nsPaintChips(boxId, vals){
+  var box=document.getElementById(boxId);
+  if(!box)return;
+  box.querySelectorAll('.ns-chip').forEach(function(c){
+    c.classList.toggle('on', vals.indexOf(c.getAttribute('data-v'))>=0);
+  });
+}
+function nsToggleChip(btn){ btn.classList.toggle('on'); }
+function nsChipValues(boxId){
+  var out=[];
+  var box=document.getElementById(boxId);
+  if(!box)return out;
+  box.querySelectorAll('.ns-chip.on').forEach(function(c){out.push(c.getAttribute('data-v'));});
+  return out;
+}
+
+/* 保存阈值（CPU / 内存 / 存储空间档位） */
+function nsSaveThresholds(){
+  var cpu=document.getElementById('nsThrCpu');
+  var mem=document.getElementById('nsThrMem');
+  var parts=[];
+  if(cpu)parts.push('NOTIFY_CPU_THRESHOLD='+encodeURIComponent(cpu.value||90));
+  if(mem)parts.push('NOTIFY_MEM_THRESHOLD='+encodeURIComponent(mem.value||90));
+  parts.push('NOTIFY_DISK_FREE_LEVELS='+encodeURIComponent(nsChipValues('nsDiskLevels').join(',')));
+  nsSaveEnv(parts.join('&'),'告警阈值已保存');
+}
+/* 保存 SSL 到期提醒档位 */
+function nsSaveSslLevels(){
+  nsSaveEnv('NOTIFY_SSL_WARN_DAYS='+encodeURIComponent(nsChipValues('nsSslLevels').join(',')),'到期提醒档位已保存');
+}
+function nsSaveEnv(body, okMsg){
+  fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
+  .then(function(r){if(r.status===401){window.location.href='/login';throw new Error('expired');}return r.json()})
+  .then(function(d){
+    if(d&&d.success)showPopup(okMsg,'success');
+    else showPopup('保存失败: '+((d&&(d.msg||d.error))||'未知错误'),'error');
+  })
+  .catch(function(e){ if(e.message!=='expired')showPopup('保存失败: '+e.message,'error'); });
+}
+
+/* ── 域名反代：新增 / 删除主域名 ── */
+var nsProxyData=null;
+function nsLoadDomains(){
+  fetch('/api/proxy?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    nsProxyData=d||{};
+    nsPaintDomains();
+  }).catch(function(e){ showPopup('读取域名失败: '+e.message,'error'); });
+}
+function nsDomainList(){
+  var raw=(nsProxyData&&nsProxyData.main_domain)||'';
+  return raw.split(',').map(function(x){return x.trim()}).filter(function(x){return x!==''});
+}
+function nsPaintDomains(){
+  var box=document.getElementById('nsDomainList');
+  if(!box)return;
+  var list=nsDomainList();
+  var html='';
+  if(!list.length)html='<div class="ns-empty">还没有主域名，先在下面新增一个</div>';
+  list.forEach(function(d){
+    html+='<div class="ns-dom-item"><span class="ns-dom-name">'+esc(d)+'</span>'+
+      '<button class="btn btn-default btn-sm" onclick="nsRemoveDomain(\''+esc(d).replace(/'/g,"")+'\')">删除</button></div>';
+  });
+  var rules=((nsProxyData&&nsProxyData.servers)||[]).filter(function(s){return s.domain&&s.domain.trim();});
+  if(rules.length){
+    html+='<div class="ns-note">规则单独绑定的域名（需在「域名反代」页改）：'+esc(rules.map(function(s){return s.domain}).join('、'))+'</div>';
+  }
+  box.innerHTML=html;
+}
+function nsAddDomain(){
+  var inp=document.getElementById('nsNewDomain');
+  if(!inp)return;
+  var v=inp.value.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*$/,'');
+  if(!v){ showPopup('请填写域名','error'); return; }
+  if(!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(v)){
+    showPopup('域名格式不正确，例如 example.com','error'); return;
+  }
+  var list=nsDomainList();
+  if(list.indexOf(v)>=0){ showPopup('该域名已存在','error'); return; }
+  list.push(v);
+  nsSaveProxyDomains(list.join(','),'已新增域名 '+v);
+}
+function nsRemoveDomain(name){
+  var list=nsDomainList().filter(function(d){return d!==name;});
+  nsSaveProxyDomains(list.join(','),'已删除域名 '+name);
+}
+function nsSaveProxyDomains(main, okMsg){
+  if(!nsProxyData)nsProxyData={};
+  nsProxyData.main_domain=main;
+  fetch('/api/proxy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(nsProxyData)})
+  .then(function(r){return r.json()}).then(function(d){
+    if(d&&d.success){ showPopup(okMsg+(d.msg?('：'+d.msg):''),'success'); nsLoadDomains(); }
+    else showPopup('保存失败: '+((d&&d.msg)||'未知错误'),'error');
+  }).catch(function(e){ showPopup('保存失败: '+e.message,'error'); });
+}
+
+/* 顶部全局卡片：通知格式设置（只保留通用信息） */
 function renderGlobalCard(){
   var box=document.getElementById('nsGlobal');
   if(!box)return;
   var g=null,total=0,picked=0;
   tagTreeAll().forEach(function(x){if(x.id==='common')g=x});
   if(g)g.subgroups.forEach(function(sg){sg.items.forEach(function(it){total++;if(selHas(it.id))picked++;})});
-  box.innerHTML='<div class="ns-card global" onclick="nsOpenGlobal()" title="通用信息与正文顺序为全局配置">'+
+  box.innerHTML='<div class="ns-card global" onclick="nsOpenGlobal()" title="通用信息为全局配置（影响所有通知正文）">'+
     '<span class="ns-card-ic">🧾</span><span class="ns-card-tx">'+
     '<span class="ns-card-name">通知格式设置</span>'+
-    '<span class="ns-card-desc">通用信息 '+picked+'/'+total+' · 正文顺序 '+(tagData.order?'已配置':'默认')+'</span>'+
+    '<span class="ns-card-desc">通用信息 '+picked+'/'+total+'</span>'+
     '</span><span class="ns-card-desc">⚙️ 配置</span></div>';
 }
 
 function nsOpenGlobal(){
-  nsGlobalTabName='common';
-  var html='<div class="ns-modal" style="white-space:normal">'+
-    '<div class="ns-tabs">'+
-    '<button type="button" class="ns-tab active" onclick="nsGlobalTab(\'common\')">通用信息</button>'+
-    '<button type="button" class="ns-tab" onclick="nsGlobalTab(\'order\')">正文顺序</button>'+
-    '</div><div id="nsGlobalBody"></div></div>';
+  var html='<div class="ns-modal" style="white-space:normal"><div id="nsGlobalBody">'+
+    nsCommonContent()+'</div></div>';
   if(typeof mtModal==='function')mtModal('🧾 通知格式设置', html, null, {html:true, okText:'完成'});
-  nsGlobalTab('common');
 }
-
-function nsGlobalTab(tab){
-  nsGlobalTabName=tab;
+function nsRefreshGlobal(){
   var body=document.getElementById('nsGlobalBody');
-  if(!body)return;
-  document.querySelectorAll('.ns-modal .ns-tab').forEach(function(b){
-    b.classList.toggle('active', b.getAttribute('onclick').indexOf("'"+tab+"'")>=0);
-  });
-  body.innerHTML=(tab==='order')?nsOrderContent():nsCommonContent();
+  if(body)body.innerHTML=nsCommonContent();
 }
-function nsRefreshGlobal(){ nsGlobalTab(nsGlobalTabName); }
-function nsDropNode(e,el){ tagDropNode(e,el); nsRefreshGlobal(); }
 function nsDropItem(e,el){ tagDropItem(e,el); nsRefreshGlobal(); }
 
 function nsCommonContent(){
   var g=null;
   tagTreeAll().forEach(function(x){if(x.id==='common')g=x});
   if(!g)return '<div class="ns-empty">暂无通用信息配置项</div>';
-  var html='<div class="ns-modal-sec">通用信息（勾选后拖动 ⠿ 调整正文顺序）</div>';
+  var html='<div class="ns-modal-sec">通用信息（开关决定这些字段是否出现在通知正文里，⠿ 可拖动调整顺序）</div>';
   g.subgroups.forEach(function(sg){
     sg.items.forEach(function(it){
       html+='<div class="ns-opt" data-level="item" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" data-iid="'+esc(it.id)+'" ondragover="tagItemDragOver(event,this)" ondrop="nsDropItem(event,this)">'+
@@ -886,25 +1040,7 @@ function nsCommonContent(){
         '<label class="ct-sw"><input type="checkbox" data-tag="'+esc(it.id)+'"'+(selHas(it.id)?' checked':'')+' onchange="nsToggleTag(\''+esc(it.id)+'\',this.checked)"><span class="slider"></span></label></div>';
     });
   });
-  return html;
-}
-
-function nsOrderContent(){
-  var html='<div class="ns-modal-sec">正文内容（勾选＝出现在通知正文里，⠿ 拖动调整大类 / 子组 / 条目顺序）</div>';
-  tagTreeAll().forEach(function(g){
-    html+='<div class="ns-order-row" data-level="group" data-gid="'+esc(g.id)+'" ondragover="tagNodeDragOver(event,this)" ondrop="nsDropNode(event,this)">'+
-      '<span class="tg-grab" draggable="true" ondragstart="tagDragStart(event,\'group\',\''+esc(g.id)+'\')" ondragend="tagDragEnd(event)">⠿</span><b>'+esc(g.name)+'</b></div>';
-    g.subgroups.forEach(function(sg){
-      html+='<div class="ns-order-row sub" data-level="sub" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" ondragover="tagNodeDragOver(event,this)" ondrop="nsDropNode(event,this)">'+
-        '<span class="tg-grab" draggable="true" ondragstart="tagDragStart(event,\'sub\',\''+esc(g.id)+'\',\''+esc(sg.id)+'\')" ondragend="tagDragEnd(event)">⠿</span>'+esc(sg.name)+'</div>';
-      sg.items.forEach(function(it){
-        html+='<div class="ns-order-row item" data-level="item" data-gid="'+esc(g.id)+'" data-sid="'+esc(sg.id)+'" data-iid="'+esc(it.id)+'" ondragover="tagItemDragOver(event,this)" ondrop="nsDropItem(event,this)">'+
-          '<span class="tg-grab" draggable="true" ondragstart="tagDragStart(event,\'item\',\''+esc(g.id)+'\',\''+esc(sg.id)+'\',\''+esc(it.id)+'\')" ondragend="tagDragEnd(event)">⠿</span>'+
-          '<span class="ns-order-name">'+esc(it.label)+'</span>'+
-          '<label class="ct-sw" onclick="event.stopPropagation()"><input type="checkbox" data-tag="'+esc(it.id)+'"'+(selHas(it.id)?' checked':'')+' onchange="nsToggleTag(\''+esc(it.id)+'\',this.checked)"><span class="slider"></span></label></div>';
-      });
-    });
-  });
+  html+='<div class="ns-note">各服务专属字段（CPU、微信、备份的具体数据等）按事件自动匹配带出，无需在这里勾选。</div>';
   return html;
 }
 
@@ -1108,20 +1244,17 @@ function scheduleTagSave(){
 }
 
 function updateTagTip(){
-  var gTotal=0,gPick=0,evPick=0;
+  var gTotal=0,gPick=0;
   tagTreeAll().forEach(function(g){
+    if(g.id!=='common')return;
     g.subgroups.forEach(function(sg){
       sg.items.forEach(function(it){
         gTotal++;
         if(selHas(it.id))gPick++;
-        if(tagApplies(it,currentEv)&&selHas(it.id))evPick++;
       });
     });
   });
-  var ev=tagEventById(currentEv);
-  var tipText='内容项全局共用一份：已勾选 '+gPick+'/'+gTotal+' 项'+
-    (ev?('；当前事件「'+ev.name+'」实际会带 '+evPick+' 项'):'')+
-    ' · '+tagSaveHint;
+  var tipText='通用信息已选 '+gPick+'/'+gTotal+' 项（对所有通知生效），各服务专属字段按事件自动带出 · '+tagSaveHint;
   var tip=document.getElementById('tgTip');
   if(tip)tip.textContent=tipText;
 
