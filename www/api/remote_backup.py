@@ -254,11 +254,13 @@ def restore(name, token):
                 shutil.copy2(target, d)
         with tarfile.open(tar_path, 'r:gz') as tf:
             for rel, (m, target) in members.items():
-                data = tf.extractfile(m).read()
+                src = tf.extractfile(m)
+                if src is None:
+                    continue
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 tmp = target + '.restore_tmp'
                 with open(tmp, 'wb') as f:
-                    f.write(data)
+                    shutil.copyfileobj(src, f, length=65536)
                 os.replace(tmp, target)
                 restored.append(rel)
     except Exception as e:

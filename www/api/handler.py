@@ -324,15 +324,26 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         return ''
 
     def send_file(self, filepath, content_type):
+        import shutil as _shutil
         if filepath and os.path.isfile(filepath):
-            with open(filepath, 'rb') as f:
-                body = f.read()
-            # 仅文本类内容压缩（JS/CSS/HTML/SVG/JSON），图片/zip 等二进制一律不压缩
+            fsize = os.path.getsize(filepath)
             textish = (content_type.startswith('text/')
                        or 'javascript' in content_type
                        or 'json' in content_type
                        or 'svg' in content_type
                        or 'xml' in content_type)
+            # 大二进制文件（如 .zip/.tar.gz）走流式直接返回，避免 OOM
+            # 小文件或文本类继续走压缩逻辑（gzip 需要全量）
+            if not textish and fsize > 1 * 1024 * 1024:
+                self.send_response(200)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(fsize))
+                self.end_headers()
+                with open(filepath, 'rb') as f:
+                    _shutil.copyfileobj(f, self.wfile, length=65536)
+                return
+            with open(filepath, 'rb') as f:
+                body = f.read()
             gzipped = False
             if textish:
                 body, gzipped = self._gzip_body(body, content_type)
@@ -1342,9 +1353,10 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             self.send_response(200)
             self.send_header('Content-Type', 'application/octet-stream')
             self.send_header('Content-Disposition', f'attachment; filename="{fname}"')
+            self.send_header('Content-Length', str(os.path.getsize(fpath)))
             self.end_headers()
             with open(fpath, 'rb') as f:
-                self.wfile.write(f.read())
+                _shutil.copyfileobj(f, self.wfile, length=65536)
             return
         if endpoint == 'backup_download':
             name = params.get('name', [''])[0]
@@ -1355,9 +1367,10 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             self.send_response(200)
             self.send_header('Content-Type', 'application/octet-stream')
             self.send_header('Content-Disposition', f'attachment; filename="{fname}"')
+            self.send_header('Content-Length', str(os.path.getsize(fpath)))
             self.end_headers()
             with open(fpath, 'rb') as f:
-                self.wfile.write(f.read())
+                _shutil.copyfileobj(f, self.wfile, length=65536)
             return
         # 微信聊天记录备份
         if endpoint == 'chat_backup_list':
@@ -1388,9 +1401,10 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             self.send_response(200)
             self.send_header('Content-Type', 'application/zip')
             self.send_header('Content-Disposition', f'attachment; filename="{fname}"')
+            self.send_header('Content-Length', str(os.path.getsize(fpath)))
             self.end_headers()
             with open(fpath, 'rb') as f:
-                self.wfile.write(f.read())
+                _shutil.copyfileobj(f, self.wfile, length=65536)
             return
         # 旧版 action 参数兼容
         old_action = params.get('action', [''])[0]
