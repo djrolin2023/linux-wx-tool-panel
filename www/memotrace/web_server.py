@@ -88,6 +88,41 @@ class _MemotracePrefixMiddleware:
 
 app.wsgi_app = _MemotracePrefixMiddleware(app.wsgi_app)
 
+# ---- 静态文件 gzip 压缩（无额外依赖，减少 MemoTrace 首屏资源体积）----
+import gzip as _gzip
+_COMPRESS_MIMETYPES = {
+    'text/html', 'text/css', 'text/javascript',
+    'application/javascript', 'application/json', 'application/xml',
+    'text/xml', 'text/plain', 'application/xhtml+xml',
+    'application/rss+xml', 'image/svg+xml',
+}
+@app.after_request
+def _gzip_static(response):
+    if response.status_code != 200:
+        return response
+    ct = response.mimetype or ''
+    if ct not in _COMPRESS_MIMETYPES:
+        return response
+    # 已带 Content-Encoding 或 太小跳过
+    if response.headers.get('Content-Encoding') or response.content_length and response.content_length < 512:
+        return response
+    if response.direct_passthrough:
+        return response
+    try:
+        resp = response.get_data()
+    except RuntimeError:
+        return response
+    if not resp:
+        return response
+    compressed = _gzip.compress(resp, compresslevel=6)
+    if len(compressed) >= len(resp):
+        return response
+    response.set_data(compressed)
+    response.headers['Content-Encoding'] = 'gzip'
+    response.headers['Content-Length'] = str(len(compressed))
+    response.headers['Vary'] = 'Accept-Encoding'
+    return response
+
 # ---- 导入数据库模块（供模板中用到的全局变量）----
 from app.DataBase import msg_db, micro_msg_db
 from app.DataBase.hard_link import decodeExtraBuf

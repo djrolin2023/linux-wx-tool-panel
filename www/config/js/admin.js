@@ -21,6 +21,15 @@ var _statusLastFetch = 0;     // loadStatus 上次请求时间
 // 被 6 个模块 16 处分散判断替换，一处集中维护
 var _sessionRedirecting = false;  // 防抖：多个并发 fetch 同时 401 只跳一次
 function fetchAPI(url, opts){
+  // CSRF double-submit：自动读取 csrf_token cookie 并注入 X-CSRF-Token header
+  var headers = Object.assign({}, opts ? (opts.headers || {}) : {});
+  var cookieParts = document.cookie.split(';').map(function(s){ return s.trim(); });
+  var csrfEntry = cookieParts.filter(function(s){ return s.indexOf('csrf_token=') === 0; })[0];
+  var csrf = csrfEntry ? csrfEntry.split('=')[1] : '';
+  if(csrf){ headers['X-CSRF-Token'] = csrf; }
+  opts = opts || {};
+  opts.headers = headers;
+
   return fetch(url, opts).then(function(r){
     if(r.status === 401){
       if(!_sessionRedirecting){

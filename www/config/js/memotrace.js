@@ -291,3 +291,13 @@ function submitDbKey(){
     showAlert('请求失败: ' + e, 'error');
   });
 }
+
+// ── 冷启动预热：页面加载 2s 后预加载 iframe，减少首次打开 MemoTrace 的白屏时间 ──
+// 2s 延迟避免占用首屏 DOM/资源，等主页面完全渲染后悄悄发起一次 /memotrace/ 请求
+setTimeout(function(){
+  var frame = document.getElementById('memotraceFrame');
+  if(frame && !frame.src){
+    // 只设到 memotrace 根路径即可，后续 loadMemotrace 会按标签切换设具体 URL
+    frame.src = '/memotrace/';
+  }
+}, 2000);

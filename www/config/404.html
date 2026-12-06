@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>404 · 页面未找到</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: #0f1115; color: #e7eaee; min-height: 100vh;
+         display: flex; align-items: center; justify-content: center; }
+  .box { width: 460px; max-width: 92vw; background: #171a21; border: 1px solid #2a2f3a;
+         border-radius: 12px; padding: 36px 32px; text-align: center; }
+  .code { font-size: 72px; font-weight: 800; line-height: 1;
+          background: linear-gradient(135deg, #ff6b6b, #ffd93d);
+          -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+          background-clip: text; }
+  .sub { font-size: 18px; margin: 14px 0 8px; color: #e7eaee; font-weight: 600; }
+  .reason { font-size: 13px; color: #aeb6c2; line-height: 1.7; margin-bottom: 22px; }
+  .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  a.btn { display: inline-block; padding: 9px 22px; border-radius: 8px;
+          text-decoration: none; font-weight: 600; font-size: 14px; }
+  a.btn-primary { background: #4fd97e; color: #0f1115; }
+  a.btn-ghost { background: transparent; color: #aeb6c2; border: 1px solid #2a2f3a; }
+  a.btn:hover { opacity: 0.88; }
+  .tip { margin-top: 16px; font-size: 12px; color: #6b7280; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="code">404</div>
+    <div class="sub">页面未找到</div>
+    <p class="reason">您访问的路径可能已被移除、更名或从未存在。<br>请检查地址是否正确，或返回首页继续浏览。</p>
+    <div class="btns">
+      <a class="btn btn-primary" href="/">返回首页</a>
+      <a class="btn btn-ghost" href="/login">返回登录页</a>
+    </div>
+    <p class="tip">若此问题持续出现，请联系管理员。</p>
+  </div>
+</body>
+</html>

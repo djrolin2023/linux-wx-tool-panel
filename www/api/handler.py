@@ -254,6 +254,9 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', origin)
         if gzipped:
             self.send_header('Content-Encoding', 'gzip')
+        # CSRF double-submit：已认证请求自动注入 csrf_token cookie
+        if getattr(self, '_csrf_token', None):
+            self.send_header('Set-Cookie', f'csrf_token={self._csrf_token}; Path=/; SameSite=Strict')
         self.end_headers()
         self.wfile.write(body)
 
@@ -265,6 +268,9 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store, max-age=0')
         if gzipped:
             self.send_header('Content-Encoding', 'gzip')
+        # CSRF double-submit：已认证请求自动注入 csrf_token cookie
+        if getattr(self, '_csrf_token', None):
+            self.send_header('Set-Cookie', f'csrf_token={self._csrf_token}; Path=/; SameSite=Strict')
         self.end_headers()
         self.wfile.write(body)
 
@@ -479,6 +485,10 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             return self.send_auth_required_page(
                 '您尚未登录或登录会话已过期，无权访问该页面。请先登录运维面板。')
 
+        # 已认证通过：注入 CSRF double-submit cookie（每次请求刷新，避免过期不一致）
+        import secrets as _secrets
+        self._csrf_token = _secrets.token_urlsafe(32)
+
         # 主页面（扁平化一级路径路由）
         # 已知 section 列表：每个左侧菜单项对应一个一级路径
         CONFIG_SECTIONS = {
@@ -508,7 +518,14 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             if method == 'POST':
                 return self.handle_api_post(action, params)
 
-        return self.send_json({'error': 'Not found'}, 404)
+        # 路径不匹配：返回自定义 404 HTML
+        try:
+            with open(os.path.join(cfg.CONFIG_DIR, '404.html'), 'r', encoding='utf-8') as f:
+                html = f.read()
+        except Exception:
+            import traceback; traceback.print_exc()
+            html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>404</title></head><body><h1>404</h1></body></html>'
+        self.send_html(html, 404)
 
     def do_GET(self):
         self.route('GET')
@@ -573,6 +590,9 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             # §3.4 加 SameSite=Strict 防御 CSRF；面板存在内网 HTTP 访问场景，
             # 不强制 Secure，否则浏览器在 http:// 下拒绝存储 cookie 导致登录后立刻被踢回
             self.send_header('Set-Cookie', f'wxpanel_auth={auth}; Path=/; Max-Age={timeout}; HttpOnly; SameSite=Strict')
+            # 登录成功同时注入 CSRF double-submit cookie
+            import secrets as _secrets
+            self.send_header('Set-Cookie', f'csrf_token={_secrets.token_urlsafe(32)}; Path=/; SameSite=Strict')
             self.end_headers()
             self.wfile.write(json.dumps({'success': True, 'msg': '登录成功'}).encode())
         else:
@@ -758,8 +778,15 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 _req = _ur.Request('http://127.0.0.1:8091' + _path, data=_body, method=_method)
                 if _body is not None:
                     _req.add_header('Content-Type', 'application/json')
+                # 声明接受 gzip，让 memotrace 后端走压缩路径
+                _req.add_header('Accept-Encoding', 'gzip')
                 with _ur.urlopen(_req, timeout=310) as _resp:
-                    _raw = _resp.read().decode('utf-8', 'replace')
+                    _raw_bytes = _resp.read()
+                    # 后端返回 gzip 时手动解压（urllib 默认不自动解 Content-Encoding）
+                    if _resp.headers.get('Content-Encoding') == 'gzip':
+                        import gzip as _gz
+                        _raw_bytes = _gz.decompress(_raw_bytes)
+                    _raw = _raw_bytes.decode('utf-8', 'replace')
                 try:
                     return self.send_json(json.loads(_raw))
                 except ValueError:

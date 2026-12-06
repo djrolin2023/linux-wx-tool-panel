@@ -690,6 +690,121 @@ var LEGAL_DOC_TEMPLATES = {
   appeal: { title:'补发工资/赔偿金催告函', tip:'发给用人单位的催告函，作为后续主张权利、中断时效的书面证据。' },
   legalaid: { title:'法律援助申请表', tip:'向法律援助机构申请免费律师代理，附经济困难说明与证据材料清单（农民工讨薪等情形可免经济困难核查）。' }
 };
+// ---- 本地兜底文书模板（OpenClaw AI 不可用时使用）----
+function _fmtDate(d){ d = d || new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+
+function genArbitrationDoc(f){
+  var today = f.today || _fmtDate();
+  var pos = f.fact && /担任[^，,。\n]{2,20}/.exec(f.fact);
+  var position = pos ? pos[0].replace(/^担任/, '') : '【岗位，如：客服、车间工人等】';
+  var addrLine = (f.areaTxt || '').trim() || '【申请人住址】';
+  var claims = f.claims ? f.claims.trim() : '【仲裁请求，如：1. 裁决支付拖欠工资 XX 元；2. 裁决支付经济补偿金 XX 元；…】';
+  var amountLine = f.baseSalary ? '月工资 ' + f.baseSalary + ' 元' : '月工资 【X】 元';
+  var factBody = f.fact ? f.fact.trim() : '（请在此处简述入职岗位、工资发放、争议发生经过等事实）';
+  return '仲裁申请书\n'
+    + '\n'
+    + '申请人：' + f.applicant + (f.applicantId ? '，身份证号：' + f.applicantId : '') + '\n'
+    + '住址：' + addrLine + '    联系电话：【请填写联系电话】\n'
+    + '\n'
+    + '被申请人：' + f.respondent + (f.credit ? '（统一社会信用代码：' + f.credit + '）' : '') + '\n'
+    + '住所地：' + (f.addr || '【公司住所地/注册地址】') + '    法定代表人：【法定代表人姓名】\n'
+    + '\n'
+    + '仲裁请求：\n'
+    + claims + '\n'
+    + '\n'
+    + '事实与理由：\n'
+    + '申请人于 ' + (f.hireDate || '【入职日期】') + ' 入职被申请人处，担任 ' + position + ' 职务，' + amountLine + '。\n'
+    + (f.leaveDate ? '于 ' + f.leaveDate + ' 离开公司。\n' : '')
+    + '\n'
+    + factBody + '\n'
+    + '\n'
+    + '综上，被申请人的行为已违反劳动法律法规，损害了申请人的合法权益。\n'
+    + '现依法申请劳动仲裁，恳请仲裁委员会依法裁决。\n'
+    + '\n'
+    + '此致\n'
+    + '【劳动人事争议仲裁委员会，如：XX 市劳动人事争议仲裁委员会】\n'
+    + '\n'
+    + '申请人（签名）：______________\n'
+    + '日期：' + today + '\n'
+    + '\n'
+    + '（注：本草稿为本地模板，未经过 AI 润色。正式提交前请核对事实并咨询当地法律援助机构。）\n';
+}
+
+function genResignDoc(f){
+  var today = f.today || _fmtDate();
+  var pos = f.fact && /担任[^，,。\n]{2,20}/.exec(f.fact);
+  var position = pos ? pos[0].replace(/^担任/, '') : '【岗位】';
+  var factBody = f.fact ? f.fact.trim() : '（请在此处简述欠薪/未缴社保/违法调岗等具体事实，例如：贵司自 2025 年 X 月 X 日起拖欠工资，至今已累计拖欠 XX 元）';
+  return '被迫解除劳动合同通知书\n'
+    + '\n'
+    + '致 ' + f.respondent + '：\n'
+    + '\n'
+    + '本人 ' + f.applicant + (f.applicantId ? '，身份证号 ' + f.applicantId : '') + '，于 ' + (f.hireDate || '【入职日期】')
+    + ' 入职贵司，担任 ' + position + ' 职务。\n'
+    + '\n'
+    + '因贵司存在以下严重违反劳动法律法规的情形，现依据《中华人民共和国劳动合同法》\n'
+    + '第三十八条之规定，正式通知贵司：本人被迫于 ' + today + ' 解除与贵司的劳动合同。\n'
+    + '\n'
+    + '一、事实陈述：\n'
+    + '  ' + factBody + '\n'
+    + '\n'
+    + '二、解除依据：\n'
+    + '  《劳动合同法》第三十八条第（二）项：未及时足额支付劳动报酬的，劳动者可以解除劳动合同。\n'
+    + '  （如涉及未依法缴纳社会保险费，请同步引用第（三）项）\n'
+    + '\n'
+    + '三、后续权利主张：\n'
+    + '  本人保留就拖欠工资、经济补偿金等事项申请劳动仲裁的权利。\n'
+    + '\n'
+    + '请贵司于 ' + today + ' 前为本人办理离职交接及社保转移手续。\n'
+    + '\n'
+    + '通知人（签名）：' + f.applicant + '\n'
+    + '日期：' + today + '\n'
+    + '\n'
+    + '（注：本草稿为本地模板，正式提交前请核对事实并咨询专业律师或当地法律援助机构。）\n';
+}
+
+function genComplaintDoc(f){
+  var today = f.today || _fmtDate();
+  var addrLine = (f.areaTxt || '').trim() || '【申请人住址】';
+  var pos = f.fact && /担任[^，,。\n]{2,20}/.exec(f.fact);
+  var position = pos ? pos[0].replace(/^担任/, '') : '【岗位】';
+  var factBody = f.fact ? f.fact.trim() : '（请在此处简述入职时间、岗位、欠薪/未签合同/未缴社保/违法辞退等具体事实，附相关证据清单）';
+  var claims = f.claims ? f.claims.trim() : '1. 责令被投诉单位支付拖欠工资 【X】 元；\n2. 责令被投诉单位支付经济补偿金 【X】 元；\n3. 对被投诉单位的违法行为依法作出处理。';
+  return '劳动保障监察投诉书\n'
+    + '\n'
+    + '投诉人：' + f.applicant + '\n'
+    + '身份证号：' + (f.applicantId || '【请填写】') + '\n'
+    + '住址：' + addrLine + '    联系电话：【请填写联系电话】\n'
+    + '\n'
+    + '被投诉单位：' + f.respondent + (f.credit ? '（统一社会信用代码：' + f.credit + '）' : '') + '\n'
+    + '住所地：' + (f.addr || '【公司住所地/注册地址】') + '    法定代表人：【法定代表人姓名】\n'
+    + '\n'
+    + '投诉事项：\n'
+    + '请求依法查处被投诉单位 【请填写：拖欠工资 / 未签合同 / 未缴社保 / 违法辞退 等】 违法行为。\n'
+    + '\n'
+    + '事实与理由：\n'
+    + '投诉人于 ' + (f.hireDate || '【入职日期】') + ' 入职被投诉单位，担任 ' + position + ' 职务。\n'
+    + (f.leaveDate ? '于 ' + f.leaveDate + ' 离开单位。\n' : '')
+    + '\n'
+    + factBody + '\n'
+    + '\n'
+    + '投诉请求：\n'
+    + claims + '\n'
+    + '\n'
+    + '此致\n'
+    + '【XX 市/县 人力资源和社会保障局劳动保障监察大队】\n'
+    + '\n'
+    + '投诉人（签名）：' + f.applicant + '\n'
+    + '日期：' + today + '\n'
+    + '\n'
+    + '附：证据材料清单（如有）\n'
+    + '（1）身份证复印件；\n'
+    + '（2）劳动合同 / 工资条 / 银行流水 / 社保缴费记录等；\n'
+    + '（3）相关聊天记录截图（可从本工具导出）。\n'
+    + '\n'
+    + '（注：本草稿为本地模板，正式提交前请核对事实并咨询当地法律援助机构。）\n';
+}
+
 // ---- 被申请人统一社会信用代码：自动带出 + 记忆 ----
 function legalAutoCredit(){
   var name = document.getElementById('legalDocRespondent').value.trim();
@@ -806,23 +921,72 @@ function legalGenerateDoc(){
       '检索关键词：'+legalCurrent.keyword+'（对方当事人：'+legalCurrent.name+'）\n\n'+
       '微信聊天证据（节选）：\n'+evidence+'\n'+
       (promptTail || '') + lawBlock + webSearchTail;
-    fetch('/api/openclaw/ask', {
+    // 20 秒超时兜底 OpenClaw 网关异常时自动 fallback 本地模板
+    var _fetchTimer = null;
+    var fetchPromise = fetch('/api/openclaw/ask', {
       method:'POST',
       headers:{'Content-Type':'application/x-www-form-urlencoded'},
       body: 'prompt=' + encodeURIComponent(prompt) + '&timeout=240'
-    })
-      .then(function(r){ return r.json(); })
+    });
+    var timeoutPromise = new Promise(function(_, rej){
+      _fetchTimer = setTimeout(function(){ rej(new Error('OpenClaw 网关超时')); }, 20000);
+    });
+    Promise.race([fetchPromise, timeoutPromise])
+      .then(function(r){
+        if(_fetchTimer){ clearTimeout(_fetchTimer); _fetchTimer = null; }
+        return r.json();
+      })
       .then(function(d){
         btn.disabled = false; btn.textContent = '生成文书';
         stat.textContent = '基于小龙虾（OpenClaw）' + (localLaws.length ? ' + 本地法规库' : '');
-        if(!d.success){ box.style.display='block'; box.innerHTML = '<div class="legal-empty" style="color:var(--danger)">生成失败：'+(d.error||'未知错误')+'</div>'; copyBtn.style.display='none'; return; }
+        if(!d.success){
+          // OpenClaw 返回业务失败 → 尝试本地兜底
+          _tryLocalFallback(type, {
+            applicant: applicant, applicantId: applicantId,
+            respondent: respondent, credit: credit, addr: addr,
+            claims: claims, hireDate: hireDate, leaveDate: leaveDate,
+            baseSalary: baseSalary, mealAllow: mealAllow, otherAllow: otherAllow,
+            fact: fact, areaTxt: areaTxt
+          }, btn, box, stat, copyBtn);
+          return;
+        }
         box.style.display = 'block';
         box.innerHTML = '<div class="legal-ai-out">'+markedText(d.text||'（无返回内容）')+'</div>';
         copyBtn.style.display = ''; copyBtn.dataset.txt = d.text || '';
       })
-      .catch(function(){ btn.disabled=false; btn.textContent='生成文书'; stat.textContent='基于小龙虾（OpenClaw）';
-        box.style.display='block'; box.innerHTML='<div class="legal-empty" style="color:var(--danger)">请求异常，请检查小龙虾网关状态</div>'; copyBtn.style.display='none'; });
+      .catch(function(err){
+        if(_fetchTimer){ clearTimeout(_fetchTimer); _fetchTimer = null; }
+        btn.disabled = false; btn.textContent = '生成文书';
+        // OpenClaw 不可用（超时/网络/404/500） → 本地兜底
+        var used = _tryLocalFallback(type, {
+          applicant: applicant, applicantId: applicantId,
+          respondent: respondent, credit: credit, addr: addr,
+          claims: claims, hireDate: hireDate, leaveDate: leaveDate,
+          baseSalary: baseSalary, mealAllow: mealAllow, otherAllow: otherAllow,
+          fact: fact, areaTxt: areaTxt
+        }, btn, box, stat, copyBtn);
+        if(!used){
+          stat.textContent = '请求异常';
+          box.style.display='block';
+          box.innerHTML='<div class="legal-empty" style="color:var(--danger)">请求异常，请稍后重试</div>';
+          copyBtn.style.display='none';
+        }
+      });
   });
+}
+
+// 本地兜底：当 OpenClaw 不可用时，用纯文本模板生成文书；返回 true 表示成功生成
+function _tryLocalFallback(type, fields, btn, box, stat, copyBtn){
+  var fnMap = { arbitration: genArbitrationDoc, resign: genResignDoc, complaint: genComplaintDoc };
+  var fn = fnMap[type];
+  if(!fn){ return false; }
+  var doc = fn(fields);
+  stat.textContent = '本地模板（OpenClaw 不可用）';
+  box.style.display = 'block';
+  box.innerHTML = '<div class="legal-ai-out" style="white-space:pre-wrap;font-family:monospace;font-size:13px">'+escHtml(doc)+'</div>';
+  copyBtn.style.display = ''; copyBtn.dataset.txt = doc;
+  showAlert('OpenClaw 暂时不可用，已为您生成本地模板草稿（可点击"复制文书"复制全文）', 'info');
+  return true;
 }
 
 // 复制生成的文书
