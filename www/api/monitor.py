@@ -120,7 +120,8 @@ def get_service_status(force=False):
             running = (r.stdout.strip() == 'active')
             detail = svc_name + (' 运行中' if running else r.stdout.strip())
             return running, detail
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             return False, '无法检测'
 
     def check_wechat_proc():
@@ -129,7 +130,8 @@ def get_service_status(force=False):
             running = (r.returncode == 0)
             detail = '进程运行中 PID:' + r.stdout.strip().replace('\n', ',') if running else '进程未运行'
             return running, detail
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             return False, '无法检测'
 
     def check_vnc_port():
@@ -139,7 +141,8 @@ def get_service_status(force=False):
             running = f':{vnc_port}' in r.stdout
             detail = f'端口{vnc_port} ' + ('监听中' if running else '未监听')
             return running, detail, vnc_port
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             return False, '无法检测', '5901'
 
     def check_memotrace_detail():
@@ -148,7 +151,8 @@ def get_service_status(force=False):
             with urllib.request.urlopen(req, timeout=1.5) as resp:
                 data = json.loads(resp.read().decode())
             return data
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             return None
 
     def check_openclaw():
@@ -227,14 +231,16 @@ def get_service_status(force=False):
             except Exception:
                 pass
         results['wechat_proc'] = {'running': running, 'name': '微信进程', 'detail': detail, **ext}
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
 
     try:
         running, detail, vnc_port = vnc_future.result()
         results['vnc_port'] = {'running': running, 'name': f'VNC端口({vnc_port})', 'detail': detail,
                                'pid': None, 'process': '', 'start_time': '', 'uptime': ''}
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
 
     try:
@@ -247,7 +253,8 @@ def get_service_status(force=False):
             results['memotrace']['mt_key_count'] = mt_detail.get('key_count', 0)
             results['memotrace']['mt_decrypted'] = mt_detail.get('decrypted_db_available', False)
             results['memotrace']['mt_xwechat'] = mt_detail.get('xwechat', {}).get('is_xwechat', False)
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
 
     try:
@@ -286,7 +293,8 @@ def get_service_status(force=False):
             'wechat_bound': oc['wechat_bound'],
             **ext,
         }
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
 
     # 写入缓存
@@ -377,7 +385,8 @@ def get_system_monitor():
                         stats['total'] = total
                         stats['idle'] = idle
                         break
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
         return stats
 
@@ -389,7 +398,8 @@ def get_system_monitor():
                     parts = line.split(':')
                     if len(parts) == 2:
                         info[parts[0].strip()] = int(parts[1].strip().split()[0])  # KB
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
         return info
 
@@ -418,7 +428,8 @@ def get_system_monitor():
                 d_total = s2['total'] - s1['total']
                 d_idle = s2['idle'] - s1['idle']
                 data['cpu'] = round(100 * (1 - d_idle / d_total), 1) if d_total > 0 else 0
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
 
         # 内存：/proc/meminfo（MemTotal / MemAvailable，KB）
@@ -432,7 +443,8 @@ def get_system_monitor():
                 data['mem_total'] = f'{round(total/1024)}MB'
                 data['mem_used'] = f'{round(used/1024)}MB'
                 data['mem_avail'] = f'{round(avail/1024)}MB'
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
 
         try:
@@ -449,7 +461,8 @@ def get_system_monitor():
                     if dm:
                         data['disk'] = int(dm.group(1))
             data['disk_detail'] = disk_out
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
 
         try:
@@ -458,12 +471,14 @@ def get_system_monitor():
             m = re.search(r'load average:\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)', uptime_out)
             if m:
                 data['load'] = f'{m.group(1)} {m.group(2)} {m.group(3)}'
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
 
         try:
             data['process_count'] = f_ps.result()
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
 
         try:
@@ -472,7 +487,8 @@ def get_system_monitor():
                     if line.startswith('btime'):
                         data['boot_time'] = int(line.split()[1])
                         break
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
 
     return data
@@ -528,13 +544,15 @@ def get_cpu_detail():
         r = subprocess.run("cat /proc/cpuinfo | grep 'model name' | head -1", shell=True, capture_output=True, text=True, timeout=3)
         m = re.search(r'[Mm]odel\s+[Nn]ame\s*:\s*(.+)', r.stdout)
         result['cpu_model'] = m.group(1).strip() if m else ''
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
     # 获取 CPU 信息（核数等）
     try:
         r = subprocess.run("lscpu | head -20", shell=True, capture_output=True, text=True, timeout=3)
         result['cpu_info'] = r.stdout.strip()
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
     # 每核使用率：优先 /proc/stat 两次采样（0.1s，无需 mpstat 依赖）
     try:
@@ -564,7 +582,8 @@ def get_cpu_detail():
                 else:
                     usage = 0
                 result['cores'].append({'core': core, 'usage': usage})
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
     # 若 /proc/stat 不可用（理论上不会），fallback 到 mpstat -P ALL
     if not result['cores']:
@@ -579,10 +598,12 @@ def get_cpu_detail():
                     try:
                         idle = float(parts[-1])
                         usage = round(100 - idle, 1)
-                    except:
+                    except Exception:
+                        import traceback; traceback.print_exc()
                         usage = 0
                     result['cores'].append({'core': core_name, 'usage': usage})
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
     # Top CPU 进程
     result['top_processes'] = _get_top_processes('cpu')
@@ -612,7 +633,8 @@ def get_mem_detail():
                 result['swap_total'] = parts[1] if len(parts) > 1 else ''
                 result['swap_used'] = parts[2] if len(parts) > 2 else ''
                 result['swap_free'] = parts[3] if len(parts) > 3 else ''
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
     # Top 内存进程
     result['top_processes'] = _get_top_processes('mem')
@@ -638,7 +660,8 @@ def get_disk_detail():
                     'use_pct': pct_used,
                     'mount': parts[5]
                 })
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
     return result
 
@@ -687,7 +710,8 @@ def _get_top_processes(sort_by='cpu', limit=10):
                         })
                     except (ValueError, IndexError):
                         pass
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
     return result
 
@@ -740,7 +764,8 @@ def get_processes(page=1, per_page=50, sort_by='cpu', sort_dir='desc', search=''
         # 分页
         start_idx = (page - 1) * per_page
         result['processes'] = procs[start_idx:start_idx+per_page]
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
     return result
 

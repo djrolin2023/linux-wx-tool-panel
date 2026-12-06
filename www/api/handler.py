@@ -1643,7 +1643,8 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                     templates_data = json.loads(body)
                     notification.save_templates(templates_data)
                     return self.send_json({'success': True, 'msg': '通知模板已保存'})
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 pass
             return self.send_json({'success': False, 'msg': '模板数据格式错误'}, 400)
 
@@ -1823,7 +1824,8 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                         ok, dm = proxy.apply_domain_config(config)
                         return self.send_json({'success': ok, 'msg': '代理规则已保存 | ' + dm})
                     return self.send_json({'success': True, 'msg': '代理规则已保存'})
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 pass
             return self.send_json({'success': False, 'msg': '代理数据格式错误'}, 400)
 
@@ -1858,7 +1860,8 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                             s['port'] = pm[s['id']]
                     proxy.save_proxy_rules(pd)
                     proxy_msg = ' | 代理规则已保存'
-                except:
+                except Exception:
+                    import traceback; traceback.print_exc()
                     proxy_msg = ' | 代理规则解析失败'
 
             for k in list(post_data.keys()):
@@ -2027,7 +2030,8 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             body = self.read_body().decode('utf-8', 'ignore')
             try:
                 data = json.loads(body)
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 data = {}
             pid = data.get('pid', 0)
             sig = data.get('signal', '9')

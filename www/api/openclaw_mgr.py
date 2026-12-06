@@ -131,16 +131,21 @@ def get_status(host=None):
                 req = urllib.request.Request("http://127.0.0.1:18789/health")
                 resp = urllib.request.urlopen(req, timeout=2)
                 return resp.status == 200
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 return False
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             f_pgrep = executor.submit(_pgrep_gateway)
             f_health = executor.submit(_http_health)
             try: gw_process = f_pgrep.result()
-            except: gw_process = False
+            except Exception:
+                import traceback; traceback.print_exc()
+                gw_process = False
             try: health_ok = f_health.result()
-            except: health_ok = False
+            except Exception:
+                import traceback; traceback.print_exc()
+                health_ok = False
 
         gw_running = health_ok or gw_process
 
@@ -150,7 +155,8 @@ def get_status(host=None):
             out, _, _ = _run_cli(["--version"], timeout=10)
             if out:
                 version = out.strip().split("\n")[0]
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
 
         # 3) 微信绑定状态 — 从配置文件 + 账号目录双重判断
@@ -169,7 +175,8 @@ def get_status(host=None):
                             if adata.get("token"):
                                 wechat_bound = True
                                 break
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 pass
 
         # 4) 模型配置
@@ -572,14 +579,16 @@ def install_deps_check():
                     if r.returncode == 0:
                         node_found = True
                         break
-                except:
+                except Exception:
+                    import traceback; traceback.print_exc()
                     pass
     if not node_found:
         try:
             r = subprocess.run(["node", "--version"], capture_output=True, text=True, timeout=5)
             if r.returncode == 0:
                 node_found = True
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
     if not node_found:
         issues.append("Node.js 未找到（请确保 nvm 已安装）")
@@ -608,7 +617,8 @@ def get_install_log():
                 with open(f, 'r') as fh:
                     content = fh.read()
                 lines.append(f"=== {os.path.basename(f)} ===\n{content[-4096:]}")
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 pass
     return "\n\n".join(lines) if lines else "暂无日志"
 
