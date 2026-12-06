@@ -526,6 +526,84 @@ function loadRdpBasic(){
     var ru=document.getElementById('RDP_USER');
     if(ru && !ru.value) ru.value=(d.rdp_user||'Administrator');
   }).catch(function(e){console.log('loadRdpBasic error',e)});
+  totpStatusRefresh();
+}
+
+// ── 两步验证 TOTP 管理 ──
+var _qrCodePromise=null;
+function _ensureQRCode(){
+  if(window.QRCode)return Promise.resolve();
+  if(!_qrCodePromise){
+    _qrCodePromise=new Promise(function(res,rej){
+      var s=document.createElement('script');
+      s.src='https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js';
+      s.onload=res;s.onerror=function(){rej(new Error('qrcode.js 加载失败'))};
+      document.head.appendChild(s);
+    });
+  }
+  return _qrCodePromise;
+}
+function totpStatusRefresh(){
+  fetchAPI('/api/totp_status').then(function(r){return r.json()}).then(function(d){
+    var badge=document.getElementById('totpStatusBadge');
+    var bindBtn=document.getElementById('totpBindBtn');
+    var unbindBtn=document.getElementById('totpUnbindBtn');
+    if(d.bound){
+      if(badge){badge.textContent='已启用 ✓';badge.style.background='rgba(34,197,94,.18)';badge.style.color='var(--ok)';}
+      if(bindBtn)bindBtn.style.display='none';
+      if(unbindBtn)unbindBtn.style.display='';
+    }else{
+      if(badge){badge.textContent='未启用';badge.style.background='rgba(148,163,184,.15)';badge.style.color='var(--text-muted)';}
+      if(bindBtn)bindBtn.style.display='';
+      if(unbindBtn)unbindBtn.style.display='none';
+    }
+  }).catch(function(){});
+}
+function totpStartBind(){
+  fetchAPI('/api/totp_bind_start',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''}).then(function(r){return r.json()}).then(function(d){
+    if(!d.success){showAlert(d.msg||'启动失败','error');return;}
+    var area=document.getElementById('totpBindArea');
+    area.style.display='';
+    document.getElementById('totpBindMsg').textContent='';
+    document.getElementById('totpSecret').textContent=d.secret;
+    document.getElementById('totpVerifyCode').value='';
+    _ensureQRCode().then(function(){
+      var qr=document.getElementById('totpQr');qr.innerHTML='';
+      new QRCode(qr,{text:d.uri,width:220,height:220,correctLevel:QRCode.CorrectLevel.M});
+    }).catch(function(){
+      var qr=document.getElementById('totpQr');
+      qr.innerHTML='<div style="padding:20px;background:var(--bg);border-radius:8px;color:var(--text-muted);text-align:center;font-size:.78rem">二维码库加载失败<br>请手动输入密钥：<code>'+d.secret+'</code></div>';
+    });
+  }).catch(function(e){showAlert('请求失败: '+e.message,'error');});
+}
+function totpConfirm(){
+  var code=document.getElementById('totpVerifyCode').value.trim();
+  if(!/^\d{6}$/.test(code)){showAlert('请输入 6 位数字验证码','error');return;}
+  fetchAPI('/api/totp_bind_confirm',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+code}).then(function(r){return r.json()}).then(function(d){
+    var msg=document.getElementById('totpBindMsg');
+    if(d.success){
+      msg.textContent='✅ 绑定成功！下次登录就需要两步验证了';msg.style.color='var(--ok)';
+      setTimeout(function(){
+        document.getElementById('totpBindArea').style.display='none';
+        totpStatusRefresh();
+      },1200);
+    }else{
+      msg.textContent=d.msg||'验证失败';msg.style.color='var(--err)';
+      var el=document.getElementById('totpVerifyCode');
+      el.focus();el.select();
+    }
+  }).catch(function(e){showAlert('请求失败','error');});
+}
+function totpUnbind(){
+  if(!confirm('确定禁用两步验证？下次登录就只需要密码了'))return;
+  fetchAPI('/api/totp_unbind',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''}).then(function(r){return r.json()}).then(function(d){
+    if(d.success){showAlert('已禁用两步验证','success');}
+    else{showAlert(d.msg||'失败','error');}
+    totpStatusRefresh();
+  });
+}
+function totpCancel(){
+  document.getElementById('totpBindArea').style.display='none';
 }
 
 function saveConfig(btn){

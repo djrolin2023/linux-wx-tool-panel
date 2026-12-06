@@ -68,3 +68,4 @@ __pycache__/
 *.swp
 .idea/
 .vscode/
+www/config/.totp.json

@@ -555,6 +555,64 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
     _login_fail = {}
     _LOGIN_MAX_FAIL = 5
     _LOGIN_BAN_SECONDS = 300
+    _phase1_sessions = {}  # 一次性 phase1 token → 时间戳，5 分钟过期
+    _phase1_MAX_AGE = 300
+
+    def _make_phase1_token(self):
+        """密码正确但还需要 TOTP → 生成一次性 phase1 token（签名 + 5 分钟过期）。"""
+        import secrets as _secrets
+        now = datetime.now().timestamp()
+        payload = {'at': now, 'exp': now + APIHandler._phase1_MAX_AGE,
+                   'nonce': _secrets.token_hex(16)}
+        stored = cfg.load_panel_password()
+        sig = hashlib.sha256(
+            (json.dumps({'at': payload['at'], 'exp': payload['exp'],
+                         'nonce': payload['nonce']}, sort_keys=True)
+             + ':' + stored).encode()).hexdigest()
+        token = base64.b64encode(json.dumps({**payload, 'sig': sig}).encode()).decode()
+        APIHandler._phase1_sessions[token[:16]] = now
+        # 惰性清理
+        if len(APIHandler._phase1_sessions) > 1000:
+            APIHandler._phase1_sessions = {k: v for k, v in APIHandler._phase1_sessions.items()
+                                           if now - v < APIHandler._phase1_MAX_AGE}
+        return token
+
+    def _verify_phase1_token(self, token):
+        try:
+            data = json.loads(base64.b64decode(token).decode())
+            if datetime.now().timestamp() > data.get('exp', 0):
+                return False
+            stored = cfg.load_panel_password()
+            expected = hashlib.sha256(
+                (json.dumps({'at': data['at'], 'exp': data['exp'], 'nonce': data['nonce']}, sort_keys=True)
+                 + ':' + stored).encode()).hexdigest()
+            if data.get('sig') != expected:
+                return False
+            if token[:16] not in APIHandler._phase1_sessions:
+                return False  # 一次性，用过就失效
+            APIHandler._phase1_sessions.pop(token[:16], None)
+            return True
+        except Exception:
+            return False
+
+    def _finish_login(self, remember):
+        """发送登录 cookie + CSRF cookie。"""
+        now = datetime.now().timestamp()
+        timeout = cfg.SESSION_LONG_TIMEOUT if remember else cfg.SESSION_TIMEOUT
+        stored = cfg.load_panel_password()
+        hash_val = hashlib.sha256(('admin:' + stored + ':' + str(now)).encode()).hexdigest()
+        auth = base64.b64encode(
+            json.dumps({'user': 'admin', 'time': now, 'long': 1 if remember else 0,
+                        'hash': hash_val}).encode()).decode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Set-Cookie',
+                         f'wxpanel_auth={auth}; Path=/; Max-Age={timeout}; HttpOnly; SameSite=Strict')
+        import secrets as _secrets
+        self.send_header('Set-Cookie',
+                         f'csrf_token={_secrets.token_urlsafe(32)}; Path=/; SameSite=Strict')
+        self.end_headers()
+        self.wfile.write(json.dumps({'success': True, 'msg': '登录成功'}).encode())
 
     def _handle_login_post(self):
         body = self.read_body().decode('utf-8', 'ignore')
@@ -563,7 +621,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             if '=' in pair:
                 k, v = pair.split('=', 1)
                 post_data[urllib.parse.unquote(k)] = urllib.parse.unquote(v)
-        client_ip = self._rate_client_ip()  # 统一用反代感知 IP
+        client_ip = self._rate_client_ip()
         now_ts = datetime.now().timestamp()
 
         # 失败限速：达到阈值后临时封禁一段时间
@@ -572,35 +630,61 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             if now_ts - rec[1] < APIHandler._LOGIN_BAN_SECONDS:
                 self.send_json({'success': False, 'error': '尝试过于频繁，请稍后再试'}, 429)
                 return
-            else:
-                APIHandler._login_fail.pop(client_ip, None)
-
-        password = post_data.get('password', '')
-        if cfg.verify_panel_password(password):
             APIHandler._login_fail.pop(client_ip, None)
-            now = datetime.now().timestamp()
-            remember = post_data.get('remember', '') in ('1', 'on', 'true')
-            timeout = cfg.SESSION_LONG_TIMEOUT if remember else cfg.SESSION_TIMEOUT
-            # cookie 签名基于当前存储串（登录成功后已升级为哈希串），无需明文
-            stored = cfg.load_panel_password()
-            hash_val = hashlib.sha256(('admin:' + stored + ':' + str(now)).encode()).hexdigest()
-            auth = base64.b64encode(json.dumps({'user': 'admin', 'time': now, 'long': 1 if remember else 0, 'hash': hash_val}).encode()).decode()
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-            # §3.4 加 SameSite=Strict 防御 CSRF；面板存在内网 HTTP 访问场景，
-            # 不强制 Secure，否则浏览器在 http:// 下拒绝存储 cookie 导致登录后立刻被踢回
-            self.send_header('Set-Cookie', f'wxpanel_auth={auth}; Path=/; Max-Age={timeout}; HttpOnly; SameSite=Strict')
-            # 登录成功同时注入 CSRF double-submit cookie
-            import secrets as _secrets
-            self.send_header('Set-Cookie', f'csrf_token={_secrets.token_urlsafe(32)}; Path=/; SameSite=Strict')
-            self.end_headers()
-            self.wfile.write(json.dumps({'success': True, 'msg': '登录成功'}).encode())
-        else:
+
+        # ── Phase 1：密码阶段 ──
+        phase = post_data.get('phase', '1')
+        if phase == '1':
+            password = post_data.get('password', '')
+            if cfg.verify_panel_password(password):
+                APIHandler._login_fail.pop(client_ip, None)
+                # 检查是否绑定了 TOTP
+                try:
+                    from . import totp as _totp
+                    if _totp.is_bound():
+                        token = self._make_phase1_token()
+                        self.send_json({'success': True, 'need_totp': True,
+                                        'phase1_token': token})
+                        return
+                except Exception:
+                    pass
+                return self._finish_login(
+                    post_data.get('remember', '') in ('1', 'on', 'true'))
+            # 密码错误
             rec = APIHandler._login_fail.get(client_ip, [0, 0])
             rec[0] += 1
             rec[1] = now_ts
             APIHandler._login_fail[client_ip] = rec
             self.send_json({'success': False, 'error': '密码错误，请重试'}, 401)
+            return
+
+        # ── Phase 2：TOTP 阶段 ──
+        if phase == '2':
+            p1token = post_data.get('phase1_token', '')
+            code = post_data.get('totp_code', '').strip()
+            if not self._verify_phase1_token(p1token):
+                self.send_json({'success': False,
+                                'error': '登录会话已过期（超过 5 分钟），请重新输入密码'}, 401)
+                return
+            try:
+                from . import totp as _totp
+                r = _totp.verify_login(code)
+            except Exception as e:
+                self.send_json({'success': False, 'error': f'两步验证服务异常: {e}'}, 500)
+                return
+            if not r.get('success'):
+                # TOTP 错误也算登录失败计数
+                rec = APIHandler._login_fail.get(client_ip, [0, 0])
+                rec[0] += 1
+                rec[1] = now_ts
+                APIHandler._login_fail[client_ip] = rec
+                self.send_json({'success': False, 'error': r.get('msg', '验证码错误，请重试')}, 401)
+                return
+            APIHandler._login_fail.pop(client_ip, None)
+            return self._finish_login(
+                post_data.get('remember', '') in ('1', 'on', 'true'))
+
+        self.send_json({'success': False, 'error': '非法的登录阶段'}, 400)
 
     # ========== 配置页面 ==========
     def handle_config_page(self):
@@ -1859,6 +1943,35 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         if endpoint == 'rclone_set_default':
             from . import netdisk_admin
             return self.send_json(netdisk_admin.set_backup_remote(post_data.get('remote', '')))
+
+        # ── 两步验证 TOTP 管理（均需已登录） ──
+        if endpoint == 'totp_status' and method == 'GET':
+            try:
+                from . import totp as _totp
+                return self.send_json(_totp.status())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'totp_bind_start' and method == 'POST':
+            try:
+                from . import totp as _totp
+                return self.send_json(_totp.bind_start())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'totp_bind_confirm' and method == 'POST':
+            try:
+                from . import totp as _totp
+                return self.send_json(_totp.bind_confirm(post_data.get('code', '').strip()))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'totp_unbind' and method == 'POST':
+            try:
+                from . import totp as _totp
+                return self.send_json(_totp.unbind())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
 
         if endpoint == 'local_backup':
             return self.send_json(local_backup.create(
