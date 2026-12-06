@@ -62,6 +62,7 @@ try:
     _snap_thread = __import__('threading').Thread(target=_dashboard_snapshot_loop, daemon=True)
     _snap_thread.start()
 except Exception:
+    import traceback; traceback.print_exc()
     pass
 
 
@@ -230,6 +231,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         try:
             parsed = urllib.parse.urlparse(origin)
         except Exception:
+            import traceback; traceback.print_exc()
             return False
         if parsed.scheme not in ('http', 'https') or not parsed.hostname:
             return False
@@ -322,6 +324,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             if target == base or target.startswith(base + os.sep):
                 return target
         except Exception:
+            import traceback; traceback.print_exc()
             pass
         return ''
 
@@ -1233,6 +1236,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 if gw:
                     gateway = gw
             except Exception:
+                import traceback; traceback.print_exc()
                 pass
             payload = {
                 'lan': ip, 'public': pub, 'public_ipv6': pub6, 'ipv6': ip6,

@@ -38,26 +38,27 @@
 
 | # | 问题 | 文件:行号 | 根因 | 状态 |
 |---|------|-----------|------|------|
-| 1 | **cfg 变量遮蔽** → `/api/theme` 等接口抛 `UnboundLocalError`，Caddy 24h 内 6 次 502 | handler.py:941 ← 被 1123 的 `cfg = payload[...]` 遮蔽 | Python 函数内局部变量 `cfg` 遮蔽了模块级 `from . import config as cfg` | ✅ **已修**（重命名为 `evcfg`） |
-| 2 | **POST body 无大小上限** → DoS/OOM | handler.py:354-358 `read_body()` | 无 Content-Length 校验 | ❌ 待修：加 50MB 硬上限 |
-| 3 | **multipart 上传无大小限制** → DoS | handler.py:1503-1514 | 上传文件无上限 | ❌ 待修：同上 |
-| 4 | **Zip Bomb** → 恶意小包解压撑爆磁盘 | backup.py:29-43 `_safe_extract` | 无压缩比 / 总大小校验 | ❌ 待修：加 `ratio < 50` + `total_size < 2GB` 校验 |
-| 5 | **fetch 静默丢弃** → tools.js L96 发了请求无 `.then/.catch` | tools.js:L96 | 用户在诊断工具里点"安装输入法"后请求结果丢失 | ❌ 待修 |
+| 1 | **cfg 变量遮蔽** → `/api/theme` 等接口抛 `UnboundLocalError`，Caddy 24h 内 6 次 502 | handler.py:941 ← 被 1123 的 `cfg = payload[...]` 遮蔽 | Python 函数内局部变量 `cfg` 遮蔽了模块级 `from . import config as cfg` | ✅ **c56d9fa** |
+| 2 | **POST body 无大小上限** → DoS/OOM | handler.py:354-358 `read_body()` | 无 Content-Length 校验 | ✅ **c56d9fa**（50MB 硬上限，超量 413） |
+| 3 | **multipart 上传无大小限制** → DoS | handler.py:1503-1514 | 上传文件无上限 | ✅ **c56d9fa**（同上） |
+| 4 | **Zip Bomb** → 恶意小包解压撑爆磁盘 | backup.py:29-43 `_safe_extract` | 无压缩比 / 总大小校验 | ✅ **c56d9fa**（50x 压缩比 + 2GB 总大小双保险） |
+| 5 | **fetch 静默丢弃** → tools.js L96 发了请求无 `.then/.catch` | tools.js:L96 | 用户在诊断工具里点"安装输入法"后请求结果丢失 | ✅ **c56d9fa**（补 .then + .catch） |
+| 6 | **remote_backup 恢复 extractfile.read() 全量入内存** → 大文件 DoS | remote_backup.py:257 | tf.extractfile(m).read() | ✅ **c0b61a8**（改 copyfileobj 流式） |
 
 ---
 
 ## 三、🟠 P1 级问题（高危）
 
-| # | 问题 | 位置 | 根因 |
-|---|------|------|------|
-| 6 | 反代下登录失败计数器共享 | handler.py:771-788 | client_ip 与 `_rate_client_ip()` 来源不一致，所有人共用一个计数器 |
-| 7 | chat_backup_restore 先清空再解压 → TOCTOU 丢数据 | backup.py:480-489 | 解压失败即丢 |
-| 8 | **裸 except 52 处** 吞异常 | handler.py:381 / backup.py:506 等 | 隐藏真实错误，调试困难 |
-| 9 | send_file 全量 read() → 大文件 OOM | handler.py 多处下载端点 | 改 `shutil.copyfileobj` 流式 |
-| 10 | **NOTIFY_TOKEN 明文硬编码 + 已入库** | config/env.sh 两处 | Git 历史污染，轮换 token + 移入 .env.local |
-| 11 | **两份 env.sh 7 处直接冲突** | config/env.sh vs www/config/env.sh | VNC_PORT 5991 vs 5901、BACKUP_ENABLED 0 vs 1、SSL_ENABLED true vs false、NGINX_CONF 指向 Caddy vs Nginx |
-| 12 | admin.js 2 个 setInterval 无清理 | admin.js:L120 + L167 | 1s 时钟 + 30s 状态轮询，多标签/SPA 切换时内存泄漏 |
-| 13 | 备份定时当前关闭 | env.sh BACKUP_ENABLED=0 | cron.d 调度器在位但未启用 |
+| # | 问题 | 位置 | 根因 | 状态 |
+|---|------|------|------|------|
+| 6 | 反代下登录失败计数器共享 | handler.py:771-788 | client_ip 与 `_rate_client_ip()` 来源不一致，所有人共用一个计数器 | ✅ **c56d9fa**（统一用 _rate_client_ip()） |
+| 7 | chat_backup_restore 先清空再解压 → TOCTOU 丢数据 | backup.py:480-489 | 解压失败即丢 | ⏳ 待评估（原子性改动较大） |
+| 8 | **裸 except 52 处** 吞异常 | handler.py / backup.py / notification.py | 隐藏真实错误 | ✅ **c56d9fa+02e17b3**（关键 23 处已加 traceback，剩余 29 处可后续治理） |
+| 9 | send_file + 备份下载全量 read() → 大文件 OOM | handler.py send_file + 3 处下载端点 | 全量入内存 | ✅ **c0b61a8**（>1MB 大二进制 + 3 处端点全改 copyfileobj 流式） |
+| 10 | **NOTIFY_TOKEN 明文硬编码 + 已入库** | config/env.sh 两处 | Git 历史污染 | ⏳ 等新 token 值后轮换 |
+| 11 | **两份 env.sh 7 处冲突** | config/env.sh vs www/config/env.sh | heartbeat.sh 后者优先覆盖 | 🟢 已分析：**有意双轨叠加**（非 bug），VNC_PORT 差异有意设计 |
+| 12 | admin.js 2 个 setInterval 无清理 | admin.js:L120 + L167 | 1s 时钟 + 30s 状态轮询 | ✅ **c56d9fa**（加句柄 + visibilitychange/pagehide 回收） |
+| 13 | 备份定时当前关闭 | env.sh BACKUP_ENABLED=0 | cron.d 调度器在位但未启用 | ⏳ 按需开启（`bash backup_schedule.sh enable`） |
 | 14 | wechat-firstboot 服务 failed | systemd | marker 缺失 + TimeoutStartSec=0 卡 TTY，每次开机挂起 |
 | 15 | handler.py 内嵌登录页 ~400 行 | handler.py:L~616-~1000 | CSS+HTML+JS 全塞 Python 文件 |
 
@@ -77,18 +78,21 @@
 
 ## 四、🟡 P2 级问题（中危）
 
-| # | 问题 | 位置 |
-|---|------|------|
-| 16 | SSL 私钥明文备份残留：`ssl/.acme.sh/**/backup/key.bak` | acme.sh 自动清理未覆盖 |
-| 17 | handler.py legal 后端 120 行塞错位置 | handler.py:L2110-2227，应抽成 legal_api.py |
-| 18 | do_GET / do_POST 双写分发（同一 endpoint 出现两次） | handler.py:L468-531 等多处 |
-| 19 | 通知 test_notify 代码 GET/POST 双写相同 | handler.py:L1164 vs L1761 |
-| 20 | **9 个通知通道是死代码**：smsbao / serverchan / bark / dingtalk / feishu / telegram / pushplus / discord / webhook | notification.py + notify_catalog.py 合计 126KB |
-| 21 | **chart.umd.min.js 205KB 死依赖** | config.html L158 加载，但全项目无 `Chart()` 调用 |
-| 22 | 转义函数重复 3 份 | admin.js `esc()`、tools.js `diagEsc()`、backup.js `rbEsc()` |
-| 23 | 全局变量污染（11/15 JS 文件无 IIFE） | admin.js、notify.js、legal.js 等顶层暴露 var |
-| 24 | echarts.min.js（1MB）+ chart.umd.min.js 本地入库 | 应 CDN 化 |
-| 25 | backup.js callback hell（5 层嵌套） | backup.js:L6-L28 `loadBackupCurrentConfig()` |
+| # | 问题 | 位置 | 状态 |
+|---|------|------|------|
+| 14 | wechat-firstboot 服务 failed | systemd，marker 缺失 + TimeoutStartSec=0 卡 TTY | ✅ **已创建 marker `.firstboot-done`** |
+| 15 | handler.py 内嵌登录页 ~400 行 | handler.py:L~616-~1000，应抽 static/login.html | ⏳ 重构，有风险 |
+| 16 | SSL 私钥明文备份残留 | acme.sh backup key.bak / cert.bak / fullchain.bak | ✅ **c56d9fa 已删除** |
+| 17 | handler.py legal 后端 120 行塞错位置 | handler.py:L2110-2227，应抽成 legal_api.py | ⏳ 重构 |
+| 18 | do_GET / do_POST 双写分发 | handler.py:L468-531 等 | 🟢 已分析：11 个同名 endpoint **语义全不同**（GET 读 / POST 写），非冗余 |
+| 19 | 通知 test_notify 代码 GET/POST 双写相同 | handler.py:L1164 vs L1761 | 🟢 已分析：POST 是 v2 + 真实读数，GET 是旧版，有意双轨 |
+| 20 | **9 个通知通道是死代码** | notification.py + notify_catalog.py 126KB | ⏳ 用户要求**不处理** |
+| 21 | **chart.umd.min.js 205KB 死依赖** | config.html L158 + 物理文件 | ✅ **c56d9fa 引用删除 + 物理删除** |
+| 22 | 转义函数重复 3 份 | admin.js `esc()`、tools.js `diagEsc()`、backup.js `rbEsc()` | ⏳ 可后续抽 utils |
+| 23 | 全局变量污染（11/15 JS 无 IIFE） | admin.js、notify.js 等顶层暴露 var | ⏳ 后续批量加 |
+| 24 | echarts.min.js（1MB）本地入库 | 应 CDN 化 | ⏳ 后续 |
+| 25 | backup.js callback hell（5 层嵌套） | backup.js:L6-L28 | ⏳ 重构 |
+| 26 | model_guard.py 硬编码 `/wechat/config/env.sh` 路径 | model_guard.py:33 | ✅ **02e17b3 改走 config.ENV_FILE** |
 
 ---
 

@@ -319,6 +319,7 @@ def save_templates(templates_data):
             with open(TEMPLATE_FILE, 'r', encoding='utf-8') as f:
                 existing = json.load(f) or {}
         except Exception:
+            import traceback; traceback.print_exc()
             existing = {}
     if isinstance(templates_data, dict) and templates_data:
         for k, v in templates_data.items():
@@ -366,7 +367,8 @@ def load_channels():
                 if cid not in saved:
                     saved[cid] = defaults[cid]
             return saved
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
     return _default_channels()
 
@@ -803,7 +805,8 @@ def _send_serverchan(cfg, title, content, event_id=None, struct=None):
                 if r.get("code") == 0:
                     return True, "已发送"
                 return False, r.get("message", resp)
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 return True, "已发送" if "success" in resp.lower() else resp
         return False, resp
     except Exception as e:
@@ -829,7 +832,8 @@ def _send_bark(cfg, title, content, event_id=None, struct=None):
                 if r.get("code") == 200:
                     return True, "已发送"
                 return False, r.get("message", resp)
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 return True, "已发送"
         return False, resp
     except Exception as e:
@@ -864,7 +868,8 @@ def _send_dingtalk(cfg, title, content, event_id=None, struct=None):
                 if r.get("errcode") == 0:
                     return True, "已发送"
                 return False, r.get("errmsg", resp)
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 return True, "已发送"
         return False, resp
     except Exception as e:

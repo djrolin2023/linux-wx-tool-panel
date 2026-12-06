@@ -245,6 +245,7 @@ def backup_create(password, notify=True):
                 backup_items=items_text,
             )
         except Exception:
+            import traceback; traceback.print_exc()
             pass
     return True, f'备份成功: {fname} ({size_str}, {file_count} 个文件)'
 
@@ -276,6 +277,7 @@ def backup_import_restore(file_data, password):
     try:
         plaintext = backup_decrypt(file_data, password.strip())
     except Exception:
+        import traceback; traceback.print_exc()
         return False, '密码错误或备份文件损坏'
 
     try:
@@ -522,7 +524,8 @@ def chat_backup_import(file_data):
                 for file in files:
                     full_path = os.path.join(root, file)
                     zf.write(full_path, os.path.relpath(full_path, WECHAT_ROOT))
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         pass
 
     import_bk = os.path.join(CHAT_BACKUP_DIR, f'wechat_backup_imported_{ts}.zip')
