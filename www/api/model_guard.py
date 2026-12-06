@@ -27,10 +27,11 @@ _TOOLS = [{
 
 
 def validate_model(provider_cfg, model_id, timeout=25):
+    from . import config as _cfg
     disabled = os.environ.get('MODEL_GUARD_DISABLE')
     if disabled is None:
         try:
-            for line in open('/wechat/config/env.sh', encoding='utf-8'):
+            for line in open(_cfg.ENV_FILE, encoding='utf-8'):
                 if line.strip().startswith('MODEL_GUARD_DISABLE='):
                     disabled = line.split('=', 1)[1].strip().strip('"\'')
                     break

@@ -54,7 +54,7 @@ def _dashboard_snapshot_loop():
         try:
             monitor.build_dashboard_snapshot(force=True)
         except Exception:
-            pass
+            import traceback; traceback.print_exc()
         _t.sleep(monitor.DASHBOARD_SNAPSHOT_INTERVAL)
 
 
@@ -73,6 +73,7 @@ def _real_metric_kwargs():
     try:
         m = monitor.get_system_monitor()
     except Exception:
+        import traceback; traceback.print_exc()
         return {}
     return {
         'cpu_percent': str(m.get('cpu', 0)),
@@ -129,14 +130,14 @@ def _notify_config_saved(changes, extra=None):
                                 stderr=_sp.DEVNULL).returncode != 0
                 wx_state = '未运行' if _down else '在线'
             except Exception:
-                pass
+                import traceback; traceback.print_exc()
             kwargs = dict(changes or {})
             if extra:
                 kwargs.update(extra)
             kwargs['微信状态'] = wx_state
             notification.send_notification_v2('config_saved', **kwargs)
         except Exception:
-            pass
+            import traceback; traceback.print_exc()
 
     Thread(target=_bg, daemon=True).start()
 
@@ -168,7 +169,7 @@ def _secure_sensitive_files():
             if os.path.exists(p):
                 os.chmod(p, 0o600)
         except Exception:
-            pass
+            import traceback; traceback.print_exc()
 
 
 _secure_sensitive_files()
@@ -219,6 +220,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 return data_bytes, False
             return compressed, True
         except Exception:
+            import traceback; traceback.print_exc()
             return data_bytes, False
 
     def _cors_allowed(self, origin):
@@ -395,8 +397,8 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 ).hexdigest()
                 if data['hash'] == expected:
                     return True
-        except:
-            pass
+        except Exception:
+            import traceback; traceback.print_exc()
         return False
 
     def get_query(self):
@@ -447,8 +449,8 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                         if m:
                             novnc_port = m.group(1)
                             break
-            except:
-                pass
+            except Exception:
+                import traceback; traceback.print_exc()
             host = self.headers.get('Host', 'localhost').split(':')[0]
             target = f'http://{host}:{novnc_port}{path}'
             self.send_response(302)
@@ -1002,6 +1004,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                     try:
                         _body = self.rfile.read(_len)
                     except Exception:
+                        import traceback; traceback.print_exc()
                         _body = None
             try:
                 _req = _ur.Request('http://127.0.0.1:8091' + _path, data=_body, method=_method)
@@ -1056,7 +1059,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             try:
                 monitor.save_monitor_history(monitor.get_system_monitor())
             except Exception:
-                pass
+                import traceback; traceback.print_exc()
             return self.send_json(monitor.build_monitor_payload())
         if endpoint == 'monitor/app_disk':
             try:
@@ -1156,6 +1159,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             try:
                 limit = int(params.get('limit', ['20'])[0])
             except Exception:
+                import traceback; traceback.print_exc()
                 limit = 20
             limit = max(1, min(limit, 50))
             with_content = params.get('with_content', ['0'])[0] in ('1', 'true', 'yes', 'on')
