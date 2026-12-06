@@ -398,7 +398,7 @@ var _RCLONE_HELP = [
 ];
 function renderNetdiskCards(){
   var box=document.getElementById('netdiskCards');if(!box)return;
-  box.innerHTML='<div style="font-size:.78rem;color:var(--text-muted);padding:12px;text-align:center">加载中...</div>';
+  box.innerHTML='<div style="font-size:.78rem;color:var(--text-muted);padding:12px;text-align:center">正在启动网盘配置...</div>';
   // 并行请求 schema + remotes（之前是串行 await，慢两倍）
   Promise.all([
     fetchAPI('/api/rclone_schema').then(function(r){return r.json()}),
@@ -417,7 +417,7 @@ function renderNetdiskCards(){
     }else{
       // 表头
       html+='<div style="display:grid;grid-template-columns:1fr 100px 100px 160px;padding:8px 12px;font-size:.72rem;color:var(--text-muted);background:var(--bg-soft)">'+
-        '<div>Remote 名称</div><div>类型</div><div>状态</div><div style="text-align:right">操作</div></div>';
+        '<div>网盘名称</div><div>类型</div><div>状态</div><div style="text-align:right">操作</div></div>';
       remotes.forEach(function(rm){
         html+='<div style="display:grid;grid-template-columns:1fr 100px 100px 160px;padding:10px 12px;align-items:center;border-top:1px solid var(--border)">'+
           '<div><span style="font-size:.9rem">'+(rm.icon||'📂')+'</span> <b>'+rbEsc(rm.name)+'</b></div>'+
@@ -430,14 +430,13 @@ function renderNetdiskCards(){
     html+='</div>';
     // ── 支持的网盘说明（折叠卡片） ──
     html+='<details style="margin-top:14px;border:1px dashed var(--border);border-radius:8px;padding:10px 14px;background:var(--bg-soft)">'+
-      '<summary style="cursor:pointer;font-size:.78rem;font-weight:600;color:var(--text-sub)">📖 支持哪些网盘？（统一通过 rclone 实现）</summary>'+
+      '<summary style="cursor:pointer;font-size:.78rem;font-weight:600;color:var(--text-sub)">📖 支持哪些网盘？</summary>'+
       '<div style="margin-top:10px;font-size:.74rem;color:var(--text-muted);line-height:1.9">';
     _RCLONE_HELP.forEach(function(h){
       html+='<div>• '+h.icon+' <b style="color:var(--text)">'+h.name+'</b> — '+h.hint+'</div>';
     });
     html+='<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);font-size:.72rem">'+
-      '💡 高级用户：也可以直接在终端运行 <code>rclone config</code> 手动配置，面板和终端共用同一份配置<br>'+
-      '🎯 备份场景只需 1 个 remote 上传即可；需要多网盘分散备份可在终端配多个 remote 后逐一点选测试</div>'+
+      '💡 高级用户也可以直接在终端手动配置，面板和终端共用同一份配置目录</div>'+
       '</div></details>';
     // 默认备份目标
     html+='<div style="margin-top:16px;display:flex;gap:10px;align-items:center">'+
@@ -451,7 +450,7 @@ function renderNetdiskCards(){
       '<button class="btn btn-primary btn-sm" onclick="rcloneAdd()">+ 添加网盘</button>'+
       '<button class="btn btn-default btn-sm" onclick="rcloneSaveDefault()">保存目标</button></div>';
     // 帮助按钮
-    html+='<div style="margin-top:12px;font-size:.7rem;color:var(--text-muted)">💡 高级用户也可以直接在终端运行 <code>rclone config</code> 手动配置，面板和终端共用同一份配置</div>';
+    html+='<div style="margin-top:12px;font-size:.7rem;color:var(--text-muted)">💡 高级用户也可以直接在终端手动配置，面板和终端共用同一份配置</div>';
     box.innerHTML=html;
     // 同步 env.sh 里的 BACKUP_RCLONE_REMOTE 到下拉
     fetchAPI('/api/backup_config').then(function(r){return r.json()}).then(function(b){
@@ -474,7 +473,7 @@ function renderNetdiskCards(){
 function rcloneAdd(){
   var types=_rcloneSchema||{};
   var names=Object.keys(types);
-  if(!names.length){showAlert('rclone schema 未加载','error');return;}
+  if(!names.length){showAlert('网盘类型列表未加载','error');return;}
   var html='<div style="margin-bottom:12px;font-size:.82rem"><b>① 选择网盘类型：</b></div>'+
     '<select id="rcloneAddType" onchange="rcloneRenderFields()" style="width:100%;font-size:.85rem;padding:9px 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg)">';
   names.forEach(function(n){html+='<option value="'+n+'">'+(types[n].icon||'📂')+' '+types[n].label+'</option>';});
@@ -495,7 +494,7 @@ function rcloneRenderFields(){
   var t=type.value;var s=_rcloneSchema[t];if(!s)return;
   var container=document.getElementById('rcloneAddFields');if(!container)return;
   // Remote 名称（固定在顶部）
-  var html='<div style="margin-bottom:12px"><label style="font-size:.72rem;color:var(--text-muted)">Remote 名称（英文数字短横线）</label>'+
+  var html='<div style="margin-bottom:12px"><label style="font-size:.72rem;color:var(--text-muted)">网盘名称（英文数字短横线，如 my_cloud）</label>'+
     '<input id="rcloneAddName" style="width:100%;font-size:.85rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)" placeholder="my_cloud"></div>';
   // 一键授权（只有需要 refresh_token 的类型才显示）
   var needsOAuth=(s.fields||[]).some(function(f){return f.key==='refresh_token'});
@@ -588,7 +587,7 @@ function rcloneSubmitAdd(){
   var nameEl=document.getElementById('rcloneAddName');var typeEl=document.getElementById('rcloneAddType');
   if(!nameEl||!typeEl)return false;
   var name=nameEl.value.trim();var t=typeEl.value;
-  if(!name){showAlert('请填 Remote 名称','error');return false;}
+  if(!name){showAlert('请填网盘名称','error');return false;}
   var s=_rcloneSchema[t];var payload={name:name,type:t};
   s.fields.forEach(function(f){payload[f.key]=(document.getElementById('rcloneAdd_'+f.key)||{}).value||'';});
   fetchAPI('/api/rclone_create',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
@@ -609,7 +608,7 @@ function rcloneTest(name){
 }
 
 function rcloneDelete(name){
-  if(!confirm('删除 rclone remote「'+name+'」？\n（只删面板记录，不会删除网盘里的文件）'))return;
+  if(!confirm('删除网盘配置「'+name+'」？\n（只删面板记录，不会删除网盘里的文件）'))return;
   fetchAPI('/api/rclone_delete',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:'name='+encodeURIComponent(name)}).then(function(r){return r.json()}).then(function(d){
     showAlert(d.msg||(d.success?'删除成功':'删除失败'),d.success?'success':'error');
