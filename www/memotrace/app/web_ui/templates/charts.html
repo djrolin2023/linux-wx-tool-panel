@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>留痕 - 图表分析</title>
+    <script type="text/javascript" src="/memotrace/static/js/echarts.min.js"></script>
+    <script type="text/javascript" src="/memotrace/static/js/echarts-wordcloud.min.js"></script>
+    <link rel="stylesheet" href="/memotrace/static/css/theme.css">
+    <style>
+        body{
+            display: flex;
+            flex-direction: column;
+            margin: 0;
+            align-items: center;
+            padding-top: 8px;
+        }
+        h1{font-size:1.5rem;color:var(--mt-text);text-align:center;margin:14px 0 6px}
+        h2{font-size:1.15rem;color:var(--mt-text);margin:10px 0}
+        p{color:var(--mt-muted);margin:4px 0;font-size:.92rem}
+        #first_time,.first-time{font-size:1.05rem;color:var(--mt-green-d);font-weight:700}
+        #t_d,#t_h,#t_m,#t_s{color:var(--mt-text);font-weight:600}
+#nav-bar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+    background: rgba(0,20,60,0.94); backdrop-filter: blur(10px);
+    padding: 0 20px; height: 48px; display: flex; align-items: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.nav-inner { display: flex; align-items: center; gap: 4px; width: 100%; }
+.nav-brand { color: #fff; font-size: 1.1em; font-weight: 700; text-decoration: none; padding: 6px 16px; border-radius: 6px; letter-spacing: 1px; }
+.nav-brand:hover { background: rgba(255,255,255,0.12); }
+.nav-dropdown { position: relative; }
+.nav-trigger { color: #ccd; cursor: pointer; padding: 8px 14px; border-radius: 6px; font-size: 0.92em; user-select: none; display: inline-block; transition: background .15s; }
+.nav-trigger:hover { background: rgba(255,255,255,0.12); color: #fff; }
+.nav-menu { display: none; position: absolute; top: 44px; left: 0; background: rgba(10,30,80,0.96); backdrop-filter: blur(12px); border-radius: 8px; min-width: 170px; box-shadow: 0 8px 32px rgba(0,0,0,0.45); flex-direction: column; padding: 6px 0; }
+.nav-dropdown:hover .nav-menu { display: flex; }
+.nav-menu a { color: #ccd; text-decoration: none; padding: 10px 18px; font-size: 0.9em; white-space: nowrap; transition: background .12s; }
+.nav-menu a:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    </style>
+    <style>
+        /* ===== 全局搜索弹窗 ===== */
+        #searchModal{display:none;position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.5);backdrop-filter:blur(4px);align-items:flex-start;justify-content:center;padding-top:8vh}
+        .mt-search-panel{width:min(700px,92vw);max-height:80vh;background:var(--mt-card);border:1px solid var(--mt-line);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.45);display:flex;flex-direction:column;overflow:hidden;color:var(--mt-text)}
+        .mt-search-head{display:flex;gap:8px;padding:14px;border-bottom:1px solid var(--mt-line);align-items:center}
+        .mt-search-head input{flex:1;padding:10px 14px;border:1px solid var(--mt-border);border-radius:9px;background:var(--mt-bg);color:var(--mt-text);font-size:.95rem;outline:none}
+        .mt-search-head input:focus{border-color:var(--mt-green);box-shadow:0 0 0 3px var(--mt-green-soft)}
+        .mt-search-head .btn{padding:10px 18px;border:none;border-radius:9px;cursor:pointer;background:var(--mt-green);color:#fff;font-size:.92rem;font-weight:600;white-space:nowrap}
+        .mt-search-head .close{background:var(--mt-default);color:var(--mt-text);font-weight:400}
+        .mt-search-body{overflow-y:auto;padding:10px 12px;min-height:140px}
+        .mt-search-item{display:block;text-decoration:none;padding:11px 13px;border-radius:9px;margin-bottom:7px;background:var(--mt-bg);border:1px solid transparent;color:var(--mt-text);transition:border-color .15s,background .15s}
+        .mt-search-item:hover{border-color:var(--mt-green);background:var(--mt-card2)}
+        .mt-search-meta{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--mt-muted);margin-bottom:4px}
+        .mt-search-contact{font-weight:700;color:var(--mt-text);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .mt-search-sender{font-size:.7rem;padding:1px 7px;border-radius:5px}
+        .mt-search-sender.me{background:var(--mt-green-soft);color:var(--mt-green-d)}
+        .mt-search-sender.ta{background:rgba(82,196,26,.18);color:#389e0f}
+        .mt-search-time{margin-left:auto}
+        .mt-search-text{font-size:.92rem;line-height:1.55;word-break:break-word}
+        .mt-hl{background:var(--mt-warn);color:#1a1a1a;padding:0 3px;border-radius:4px;font-weight:800}
+        .mt-search-empty,.mt-search-loading{padding:34px;text-align:center;color:var(--mt-muted);font-size:.92rem}
+        /* 顶部筛选范围标签（与总览榜单一致） */
+        .mt-range-label{font-size:.8rem;color:var(--mt-muted);opacity:.9;margin:0 0 4px;text-align:center;width:100%;order:99}
+    </style>
+</head>
+<body>
+    <div id="mtNav"></div>
+
+    <script>
+    // embed 模式（快捷分析弹出窗口）：隐藏页面自带搜索栏与搜索弹窗，保持图表清爽
+    (function(){
+        var p = new URLSearchParams(location.search);
+        if(p.get('embed') === '1' || p.get('hideNav') === '1'){
+            window.__mtEmbed = true;
+            var s = document.createElement('style');
+            s.textContent = '.mt-searchbar,#searchModal{display:none !important}';
+            document.head.appendChild(s);
+        }
+    })();
+    </script>
+
+    <!-- 时间范围筛选（三个快捷分析功能共用） -->
+    <div class="mt-timerange" id="mtTimeRange" style="display:flex;gap:8px;align-items:center;justify-content:center;padding:14px 12px 0;flex-wrap:wrap">
+        <span style="color:var(--mt-text);opacity:.7;font-size:.85rem">时间范围</span>
+        <select id="trPreset" onchange="applyPreset()" style="padding:8px 10px;border:1px solid var(--mt-border);border-radius:8px;background:var(--mt-card);color:var(--mt-text);font-size:.85rem">
+            <option value="all">全部</option>
+            <option value="thisyear">今年</option>
+            <option value="lastyear">去年</option>
+            <option value="oneyear">近一年</option>
+            <option value="threemonth">近三月</option>
+            <option value="thismonth">本月</option>
+            <option value="thisquarter">本季度</option>
+            <option value="custom">自定义…</option>
+        </select>
+        <input id="trStart" type="date" style="padding:8px 10px;border:1px solid var(--mt-border);border-radius:8px;background:var(--mt-card);color:var(--mt-text);font-size:.85rem" disabled>
+        <span style="opacity:.6">至</span>
+        <input id="trEnd" type="date" style="padding:8px 10px;border:1px solid var(--mt-border);border-radius:8px;background:var(--mt-card);color:var(--mt-text);font-size:.85rem" disabled>
+        <button onclick="reloadCharts()" style="padding:8px 18px;border:none;border-radius:8px;background:var(--mt-green);color:#fff;font-weight:600;cursor:pointer">应用</button>
+        <span class="mt-range-label" id="mtRangeLabel" style="order:99">📅 全部时间</span>
+    </div>
+
+    <div class="mt-searchbar" style="display:flex;gap:8px;align-items:center;justify-content:center;padding:16px 12px 0;flex-wrap:wrap">
+        <input id="topSearch" type="text" placeholder="🔍 全局搜索所有聊天记录…" onkeydown="if(event.key==='Enter')searchMsg()" style="width:min(460px,80vw);padding:10px 14px;border:1px solid var(--mt-border);border-radius:9px;background:var(--mt-card);color:var(--mt-text);font-size:.95rem;outline:none">
+        <button onclick="searchMsg()" style="padding:10px 20px;border:none;border-radius:9px;background:var(--mt-green);color:#fff;font-weight:600;cursor:pointer">全局搜索</button>
+    </div>
+
+    <div id="searchModal">
+        <div class="mt-search-panel">
+            <div class="mt-search-head">
+                <input id="searchInputBox" type="text" placeholder="输入关键词，回车搜索全部聊天…">
+                <button class="btn" onclick="runSearch()">搜索</button>
+                <button class="close" onclick="closeSearchModal()">✕</button>
+            </div>
+            <div class="mt-search-body" id="searchResults">
+                <div class="mt-search-empty">输入关键词，搜索你与所有联系人的聊天记录</div>
+            </div>
+        </div>
+    </div>
+<h1>{{my_nickname}}——{{ta_nickname}}</h1>
+<div>
+    <p class="mt-3">我们第一次聊天在</p>
+    <p id="first_time" class="first-time">{{first_time}}</p>
+    <p class="mt-3">距今已有</p>
+    <div class="mt-3">
+        <span id="t_d"></span>
+        <span id="t_h"></span>
+        <span id="t_m"></span>
+        <span id="t_s"></span>
+    </div>
+    <div><br></div>
+</div>
+<div id="echarts-month_count" style="width: 800px; height: 600px;"></div>
+<div>
+    <h2>消息统计</h2>
+    <div id="echarts-sender" style="width: 800px; height: 600px;"></div>
+    <div id="echarts-types" style="width: 800px; height: 600px;"></div>
+    <div id="echarts-weekday" style="width: 800px; height: 600px;"></div>
+</div>
+<div id="echarts-wordcloud" style="width: 800px; height: 800px;"></div>
+<div id="echarts-calendar" style="width: 800px; height: 300px;"></div>
+
+
+<script type="text/javascript"> function getRTime() {
+    var tt = document.getElementById("first_time").innerText;
+    var EndTime = new Date(tt);
+    var NowTime = new Date();
+    var t = NowTime.getTime()-EndTime.getTime();
+    var d = Math.floor(t / 1000 / 60 / 60 / 24);
+    var h = Math.floor(t / 1000 / 60 / 60 % 24);
+    var m = Math.floor(t / 1000 / 60 % 60);
+    var s = Math.floor(t / 1000 % 60);
+    document.getElementById("t_d").innerHTML = d + " 天";
+    document.getElementById("t_h").innerHTML = h + " 时";
+    document.getElementById("t_m").innerHTML = m + " 分";
+    document.getElementById("t_s").innerHTML = s + " 秒";
+}
+setInterval(getRTime, 1000);
+
+</script>
+<script>
+    var wxid = '{{wxid}}';
+    function month_count(time_range){
+        const requestData = {
+            wxid: wxid,
+            time_range: time_range
+        };
+        fetch('/month_count',{
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(requestData)
+        })
+        .then(response => response.json())
+        .then(chartOptions => {
+            // 在这里使用 ECharts 渲染图表
+            var option = chartOptions.chart_data;
+            if(!option){ showChartEmpty('echarts-month_count'); return; }
+            var myChart = echarts.init(document.getElementById('echarts-month_count'));
+            myChart.setOption(JSON.parse(option));
+        });
+    }
+    function wordcloud(time_range){
+        const requestData = {
+            wxid: wxid,
+            time_range: time_range
+        };
+        fetch('/wordcloud',{
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(requestData)
+        })
+        .then(response => response.json())
+        .then(chartOptions => {
+            // 在这里使用 ECharts 渲染图表
+            var option = chartOptions.chart_data;
+            if(!option){ showChartEmpty('echarts-wordcloud'); return; }
+            var myChart = echarts.init(document.getElementById('echarts-wordcloud'));
+            myChart.setOption(JSON.parse(option));
+        });
+    }
+    function calendar(time_range){
+        const requestData = {
+            wxid: wxid,
+            time_range: time_range
+        };
+        fetch('/calendar',{
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(requestData)
+        })
+        .then(response => response.json())
+        .then(chartOptions => {
+            // 在这里使用 ECharts 渲染图表
+            var option = chartOptions.chart_data;
+            if(!option){ showChartEmpty('echarts-calendar'); return; }
+            var myChart = echarts.init(document.getElementById('echarts-calendar'));
+            myChart.setOption(JSON.parse(option));
+        });
+    }
+    function message_counter(time_range){
+        const requestData = {
+            wxid: wxid,
+            time_range: time_range
+        };
+        fetch('/message_counter',{
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(requestData)
+        })
+        .then(response => response.json())
+        .then(chartOptions => {
+            var optSender = chartOptions.chart_data_sender;
+            if(!optSender){ showChartEmpty('echarts-sender'); }
+            else { echarts.init(document.getElementById('echarts-sender')).setOption(JSON.parse(optSender)); }
+            var optTypes = chartOptions.chart_data_types;
+            if(!optTypes){ showChartEmpty('echarts-types'); }
+            else { echarts.init(document.getElementById('echarts-types')).setOption(JSON.parse(optTypes)); }
+            var optWeekday = chartOptions.chart_data_weekday;
+            if(!optWeekday){ showChartEmpty('echarts-weekday'); }
+            else { echarts.init(document.getElementById('echarts-weekday')).setOption(JSON.parse(optWeekday)); }
+        });
+    }
+    // 时间范围筛选逻辑
+    function pad(n){ return n < 10 ? '0' + n : '' + n; }
+    function fmt(d){ return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function getCurrentRange(){
+        var start = document.getElementById('trStart').value;
+        var end = document.getElementById('trEnd').value;
+        if(!start) start = '1997-01-01';
+        if(!end) end = '2035-01-01';
+        return [start + ' 00:00:00', end + ' 23:59:59'];
+    }
+    function applyPreset(){
+        var preset = document.getElementById('trPreset').value;
+        var s = document.getElementById('trStart'), e = document.getElementById('trEnd');
+        var now = new Date();
+        if(preset === 'custom'){
+            s.disabled = false; e.disabled = false; return;
+        }
+        s.disabled = true; e.disabled = true;
+        if(preset === 'all'){ s.value=''; e.value=''; }
+        else if(preset === 'thisyear'){ s.value = now.getFullYear() + '-01-01'; e.value = fmt(now); }
+        else if(preset === 'lastyear'){ var y = now.getFullYear() - 1; s.value = y + '-01-01'; e.value = y + '-12-31'; }
+        else if(preset === 'oneyear'){ var d = new Date(now); d.setFullYear(d.getFullYear() - 1); s.value = fmt(d); e.value = fmt(now); }
+        else if(preset === 'threemonth'){ var d2 = new Date(now); d2.setMonth(d2.getMonth() - 3); s.value = fmt(d2); e.value = fmt(now); }
+        else if(preset === 'thismonth'){ s.value = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-01'; e.value = fmt(now); }
+        else if(preset === 'thisquarter'){ var q = Math.floor(now.getMonth() / 3) * 3; s.value = fmt(new Date(now.getFullYear(), q, 1)); e.value = fmt(new Date(now.getFullYear(), q + 3, 0)); }
+        reloadCharts();
+    }
+    function reloadCharts(){
+        var tr = getCurrentRange();
+        updateRangeLabel(tr);
+        message_counter(tr);
+        calendar(tr);
+        wordcloud(tr);
+    }
+    // 在筛选栏下方显示当前筛选范围（与总览榜单样式一致）
+    function updateRangeLabel(tr){
+        var el = document.getElementById('mtRangeLabel');
+        if(!el) return;
+        var s = (tr ? tr[0] : '').split(' ')[0];
+        var e = (tr ? tr[1] : '').split(' ')[0];
+        if(s && s.indexOf('1997') === 0 && e && e.indexOf('2035') === 0){
+            el.textContent = '📅 全部时间';
+        } else {
+            el.textContent = '📅 ' + (s || '全部') + ' ~ ' + (e || '全部');
+        }
+    }
+    window.addEventListener('DOMContentLoaded', function(){
+        var p = new URLSearchParams(location.search);
+        if(p.get('start') && p.get('end')){
+            document.getElementById('trPreset').value = 'custom';
+            document.getElementById('trStart').value = p.get('start');
+            document.getElementById('trEnd').value = p.get('end');
+            document.getElementById('trStart').disabled = false;
+            document.getElementById('trEnd').disabled = false;
+            reloadCharts();   // 带筛选打开时按范围重新计算（此前遗漏，导致筛选不生效）
+        }
+    });
+    // 统一空数据/出错提示，避免出现“无声无数据”
+    function showChartEmpty(id){
+        var el = document.getElementById(id);
+        if(!el) return;
+        el.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;'
+            + 'color:#9aa;font-size:.9rem">该时间范围内暂无数据</div>';
+    }
+    // 捕获图表渲染异常并提示，便于排查（不再静默白屏）
+    window.addEventListener('error', function(e){
+        console.error('charts render error:', e.message);
+    });
+    var time_range = getCurrentRange();
+    message_counter(time_range);
+    month_count(time_range);
+    calendar(time_range);
+    wordcloud(time_range);
+</script>
+
+<script>
+function escapeHtml(s){
+    if(!s) return '';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function searchMsg() {
+    var inp = document.getElementById('topSearch');
+    var kw = (inp ? inp.value : '') || '';
+    openSearchModal(kw);
+}
+function openSearchModal(prefill){
+    var m = document.getElementById('searchModal');
+    m.style.display = 'flex';
+    var inp = document.getElementById('searchInputBox');
+    inp.value = prefill || '';
+    setTimeout(function(){ inp.focus(); }, 30);
+    inp.onkeydown = function(e){ if(e.key === 'Enter'){ runSearch(); } };
+    m.onclick = function(e){ if(e.target === m) closeSearchModal(); };
+}
+function closeSearchModal(){
+    document.getElementById('searchModal').style.display = 'none';
+}
+function runSearch(){
+    var keyword = document.getElementById('searchInputBox').value.trim();
+    if(!keyword) return;
+    var box = document.getElementById('searchResults');
+    box.innerHTML = '<div class="mt-search-loading">搜索中…</div>';
+    fetch('/memotrace/api/search_messages', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({wxid: '', keyword: keyword, num: 50, max_len: 80})
+    }).then(r => r.json()).then(function(d){
+        if(d.error){ box.innerHTML = '<div class="mt-search-empty">出错：' + escapeHtml(d.error) + '</div>'; return; }
+        var list = d.dialogs || [];
+        if(!list.length){ box.innerHTML = '<div class="mt-search-empty">未找到与「' + escapeHtml(keyword) + '」相关的消息</div>'; return; }
+        var html = '';
+        for(var i=0;i<list.length;i++){
+            var it = list[i];
+            var isMe = it.is_send == 1;
+            html += '<a class="mt-search-item" href="/memotrace/preview/' + encodeURIComponent(it.wxid || '') + '/?hideNav=1" target="_blank" onclick="closeSearchModal()">';
+            html += '<div class="mt-search-meta">';
+            html += '<span class="mt-search-contact">' + escapeHtml(it.contact || it.wxid || '') + '</span>';
+            html += '<span class="mt-search-sender ' + (isMe ? 'me' : 'ta') + '">' + (isMe ? '我' : '对方') + '</span>';
+            html += '<span class="mt-search-time">' + escapeHtml(it.time || '') + '</span>';
+            html += '</div>';
+            html += '<div class="mt-search-text">' + highlight(it.text || '', keyword) + '</div>';
+            html += '</a>';
+        }
+        box.innerHTML = html;
+    }).catch(function(e){ box.innerHTML = '<div class="mt-search-empty">请求失败：' + escapeHtml('' + e) + '</div>'; });
+}
+function highlight(text, kw){
+    text = text || '';
+    if(!kw) return escapeHtml(text);
+    var lower = text.toLowerCase(), lk = kw.toLowerCase(), out = '', idx = 0, p;
+    while((p = lower.indexOf(lk, idx)) >= 0){
+        out += escapeHtml(text.substring(idx, p));
+        out += '<mark class="mt-hl">' + escapeHtml(text.substring(p, p + kw.length)) + '</mark>';
+        idx = p + kw.length;
+    }
+    out += escapeHtml(text.substring(idx));
+    return out;
+}
+</script>
+    <script>window.__mtWxid='{{wxid}}';</script>
+    <script src="/memotrace/static/js/mt_nav.js?v=2"></script>
+</body>
+</html>

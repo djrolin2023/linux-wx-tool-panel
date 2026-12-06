@@ -93,7 +93,9 @@ function startInstall(cmd, name){
   };
   tick();
   shurufaPollTimer=setInterval(tick,1500);
-  fetch('/api/action?action='+cmd+'&t='+Date.now());
+  fetch('/api/action?action='+cmd+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(!d.success&&d.output){mtNotice(d.output,'info');}
+  }).catch(function(e){/* 用户主动关闭即忽略 */});
 }
 
 // ── 快捷诊断 ──
@@ -193,18 +195,12 @@ function mtCleanupStats(){
     var mtMax=Math.max.apply(null,(d.categories||[]).map(function(c){return c.bytes||0}).concat([1]));
     (d.categories||[]).forEach(function(c){
       var bytes=c.bytes||0, files=c.files||0;
-      // 占比条：按占最大项的比例；为 0 的项不画
-      var bar='';
-      if(bytes>0){
-        var pct=Math.max(2,bytes/mtMax*100);
-        bar='<span class="clean-card-bar"><span style="width:'+pct.toFixed(1)+'%;background:var(--primary,#07C160)"><i class="prog-shine"></i></span></span>';
-      }
       html+='<label class="clean-card">'+
         '<span class="clean-card-top">'+
           '<input type="checkbox" class="mtCat" value="'+diagEsc(c.id)+'" data-bytes="'+bytes+'" onchange="mtUpdateAfter()">'+
           '<span class="clean-card-name">'+diagEsc(c.name)+'</span>'+
           '<span class="clean-card-size">'+mtFmtBytes(bytes)+'</span>'+
-        '</span>'+bar+
+        '</span>'+
         '<span class="clean-card-desc">'+diagEsc(c.desc)+'</span>'+
         '<span class="clean-card-path">'+diagEsc(c.path)+'　·　'+files+' 个文件</span>'+
         '</label>';
@@ -323,7 +319,7 @@ function mtProgressModal(title, pollUrl, onDone){
   shine.className='prog-shine';
   bar.appendChild(shine);
   var pct=document.createElement('div');
-  pct.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:700;color:#111;text-shadow:0 1px 1px rgba(255,255,255,.6)';
+  pct.style.cssText='position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:700;color:#111;text-shadow:0 1px 1px rgba(255,255,255,.6)';
   pct.textContent='0%';
   track.appendChild(bar); track.appendChild(pct);
   var detail=document.createElement('div');
@@ -332,7 +328,7 @@ function mtProgressModal(title, pollUrl, onDone){
   foot.style.cssText='display:flex;justify-content:flex-end;gap:8px;margin-top:18px';
   var closeBtn=document.createElement('button');
   closeBtn.className='btn btn-primary btn-sm';
-  closeBtn.textContent='完成';
+  closeBtn.textContent='确认';
   closeBtn.style.display='none';
   closeBtn.onclick=function(){ if(overlay.parentNode)overlay.parentNode.removeChild(overlay); };
   foot.appendChild(closeBtn);
@@ -342,13 +338,21 @@ function mtProgressModal(title, pollUrl, onDone){
   document.body.appendChild(overlay);
 
   var timer=null, lastError='';
+  var _d=function(s){if(!s)return '';try{return decodeURIComponent(s)}catch(e){return s}};
   function done(data){
     if(timer)clearInterval(timer);
     var ok=data && data.success!==false && !data.error;
     stage.textContent=ok?'清理完成':'清理未完成';
     track.classList.add('done');
     bar.style.background=ok?'linear-gradient(90deg,#07C160,#52c41a)':'linear-gradient(90deg,#ff9800,#f5222d)';
-    detail.textContent=data&&data.error?data.error:(data&&data.stage?data.stage:'');
+    if(data&&data.error){
+      detail.textContent=data.error;
+    }else if(ok){
+      var lastPath=_d(data&&data.stage)||_d(data&&data.detail);
+      detail.textContent=lastPath?'路径：'+lastPath:'';
+    }else{
+      detail.textContent='';
+    }
     closeBtn.style.display='';
     if(onDone)onDone(data||{});
   }
@@ -357,11 +361,12 @@ function mtProgressModal(title, pollUrl, onDone){
       .then(function(r){return r.json()})
       .then(function(d){
         if(!d||d.error){ lastError=(d&&d.error)||'进度查询失败'; done({error:lastError,success:false}); return; }
-        stage.textContent=d.stage||'处理中...';
+        stage.textContent=_d(d.stage)||'处理中...';
         var p=Math.max(0,Math.min(100,Number(d.percent)||0));
         bar.style.width=p+'%';
         pct.textContent=p+'%';
-        detail.textContent=(d.detail||'')+(d.total?('   ·   第 '+d.current+' / '+d.total+' 步'):'');
+        var det=_d(d.detail);
+        detail.textContent=det+(d.total?('   ·   第 '+d.current+' / '+d.total+' 步'):'');
         if(d.done)done(d);
       })
       .catch(function(e){ lastError=e&&e.message||'网络错误'; done({error:lastError,success:false}); });
@@ -434,18 +439,12 @@ function sysCleanScan(){
       var info=CLEAN_INFO[p[0]]||{level:'safe',impact:'不影响系统运行'};
       var lv=CLEAN_LEVELS[info.level]||CLEAN_LEVELS.safe;
       var badge='<span style="background:'+lv.color+';color:#fff;font-size:.62rem;padding:1px 6px;border-radius:10px;flex-shrink:0">'+lv.label+'</span>';
-      // 进度条：按占最大项的比例；为 0 的项不画（无内容可释放，显示空条无意义）
-      var bar='';
-      if(bytes>0){
-        var pct=Math.max(2,bytes/max*100);
-        bar='<span class="clean-card-bar"><span style="width:'+pct.toFixed(1)+'%;background:'+lv.color+'"><i class="prog-shine"></i></span></span>';
-      }
       html+='<label class="clean-card">'+
         '<span class="clean-card-top">'+
           '<input type="checkbox" class="sysCleanItem" value="'+diagEsc(p[0])+'" data-bytes="'+bytes+'">'+
           '<span class="clean-card-name">'+diagEsc(p[1])+'</span>'+badge+
           '<span class="clean-card-size">'+mtFmtBytes(bytes)+'</span>'+
-        '</span>'+bar+
+        '</span>'+
         '<span class="clean-card-desc">'+diagEsc(info.impact)+'</span>'+
         '<span class="clean-card-path">'+diagEsc(p[3])+'</span>'+
         '</label>';

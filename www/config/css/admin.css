@@ -546,8 +546,7 @@ textarea{resize:vertical;min-height:60px;font-family:monospace}
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .clean-card-bar{height:5px;background:rgba(0,0,0,.15);border-radius:3px;overflow:hidden;position:relative}
 .clean-card-bar>span{display:block;height:5px;border-radius:3px;position:relative;overflow:hidden}
-/* 小卡里的占比条也带一道循环扫光 */
-.clean-card-bar>span .prog-shine{width:45%}.diag-item{
+.diag-item{
   display:flex;align-items:center;gap:12px;
   padding:14px 16px;border-radius:var(--radius-sm);
   background:var(--card-bg);border:1px solid var(--border);

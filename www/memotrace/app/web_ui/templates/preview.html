@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>聊天记录 — {{ remark }}</title>
+  <link rel="stylesheet" href="/memotrace/static/css/style.css?v=2">
+  <script>window.__mtWxid='{{ wxid }}';</script>
+  <style>
+    html, body { margin: 0; height: 100%; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: #ededed; display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+    }
+    .chat-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 18px; background: #2e2e2e; color: #fff; flex: 0 0 auto;
+    }
+    .chat-head .title { font-size: 1rem; font-weight: 600; }
+    .chat-head .sub { font-size: .76rem; color: #bbb; margin-top: 3px; }
+    .pkg-btn {
+      background: #07c160; color: #fff; border: none; padding: 8px 16px;
+      border-radius: 6px; cursor: pointer; font-size: .85rem; font-weight: 600; white-space: nowrap;
+    }
+    .pkg-btn:hover { background: #06ad56; }
+    .pkg-btn:disabled { background: #9ed9b8; cursor: default; }
+    .chat-body { flex: 1; border: none; width: 100%; background: #f5f5f5; }
+    #toast {
+      position: fixed; left: 50%; top: 20px; transform: translateX(-50%);
+      background: rgba(0,0,0,.82); color: #fff; padding: 8px 16px; border-radius: 6px;
+      z-index: 9999; opacity: 0; transition: opacity .25s; font-size: .85rem; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="chat-head">
+    <div>
+      <div class="title">聊天记录 — {{ remark }}</div>
+      <div class="sub">共 {{ msg_count }} 条消息 · 生成于 {{ generated_at }}</div>
+    </div>
+    <button class="pkg-btn" id="pkgBtn" onclick="downloadPackage()">📦 一键打包</button>
+  </div>
+  <iframe class="chat-body" src="/memotrace/preview/{{ wxid }}/index.html"></iframe>
+  <div id="toast"></div>
+  <script>
+    function showToast(m){
+      var t = document.getElementById('toast');
+      t.textContent = m; t.style.opacity = 1;
+      clearTimeout(t._timer);
+      t._timer = setTimeout(function(){ t.style.opacity = 0; }, 2400);
+    }
+    function downloadPackage(){
+      var btn = document.getElementById('pkgBtn');
+      btn.disabled = true; btn.textContent = '打包中...';
+      showToast('正在打包文字记录与媒体...');
+      var ifr = document.createElement('iframe');
+      ifr.style.display = 'none';
+      ifr.src = '/memotrace/export/package/{{ wxid }}';
+      document.body.appendChild(ifr);
+      setTimeout(function(){
+        ifr.remove();
+        btn.disabled = false; btn.textContent = '📦 一键打包';
+        showToast('打包完成，已开始下载 ZIP');
+      }, 6000);
+    }
+  </script>
+</body>
+</html>

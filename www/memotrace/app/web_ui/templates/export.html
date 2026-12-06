@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>留痕 - 导出中心</title>
+    <link rel="stylesheet" href="/memotrace/static/css/theme.css">
+    <style>
+        /* ===== 页面本地主题变量（浅色 / 深色，与运维面板一致） ===== */
+        :root{
+            --ex-bg:#f5f7fa; --ex-card:#ffffff; --ex-text:#333; --ex-muted:#666;
+            --ex-line:#f0f0f0; --ex-border:#d9d9d9; --ex-th:#fafafa;
+            --ex-primary:#1677ff; --ex-primary-t:#fff;
+            --ex-success:#52c41a; --ex-success-t:#fff;
+            --ex-warning:#faad14; --ex-warning-t:#1a1a1a;
+            --ex-danger:#ff4d4f; --ex-danger-t:#fff;
+            --ex-default:#f0f0f0; --ex-default-t:#333;
+            --ex-row-hover:#f6ffed;
+            --ex-hl-bg:#fffbe6; --ex-hl-border:#ffe58f;          /* 高亮（浅色） */
+            --ex-sel-bg:#e6f4ff; --ex-sel-border:#91caff;        /* 选中行（浅色） */
+        }
+        [data-theme="dark"]{
+            --ex-bg:#0d1117; --ex-card:#161b22; --ex-text:#e6edf3; --ex-muted:#8b949e;
+            --ex-line:#21262d; --ex-border:#30363d; --ex-th:#161b22;
+            --ex-primary:#58a6ff; --ex-primary-t:#0d1117;
+            --ex-success:#3fb950; --ex-success-t:#0d1117;
+            --ex-warning:#d29922; --ex-warning-t:#0d1117;
+            --ex-danger:#f85149; --ex-danger-t:#0d1117;
+            --ex-default:#21262d; --ex-default-t:#e6edf3;
+            --ex-row-hover:rgba(63,185,80,.10);
+            /* 深色高亮：改用暖金底，避免浅色黄在暗背景下刺眼 */
+            --ex-hl-bg:rgba(210,153,34,.16); --ex-hl-border:#d29922;
+            --ex-sel-bg:rgba(88,166,255,.16); --ex-sel-border:#58a6ff;
+        }
+        @media (prefers-color-scheme: dark){
+            [data-theme="auto"]{
+                --ex-bg:#0d1117; --ex-card:#161b22; --ex-text:#e6edf3; --ex-muted:#8b949e;
+                --ex-line:#21262d; --ex-border:#30363d; --ex-th:#161b22;
+                --ex-primary:#58a6ff; --ex-primary-t:#0d1117;
+                --ex-success:#3fb950; --ex-success-t:#0d1117;
+                --ex-warning:#d29922; --ex-warning-t:#0d1117;
+                --ex-danger:#f85149; --ex-danger-t:#0d1117;
+                --ex-default:#21262d; --ex-default-t:#e6edf3;
+                --ex-row-hover:rgba(63,185,80,.10);
+                --ex-hl-bg:rgba(210,153,34,.16); --ex-hl-border:#d29922;
+                --ex-sel-bg:rgba(88,166,255,.16); --ex-sel-border:#58a6ff;
+            }
+        }
+
+        *{box-sizing:border-box}
+        body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;margin:0;background:var(--ex-bg);color:var(--ex-text);font-size:14px}
+        .container{max-width:1100px;margin:0 auto;padding:20px}
+        .header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:12px}
+        h1{margin:0;font-size:1.4rem;color:var(--ex-text)}
+        .stats{display:flex;gap:16px;font-size:.85rem;color:var(--ex-muted)}
+        .card{background:var(--ex-card);border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:16px;margin-bottom:16px;border:1px solid var(--ex-line)}
+        .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+        input[type=text],input[type=number]{padding:6px 10px;border:1px solid var(--ex-border);border-radius:4px;font-size:.85rem;background:var(--ex-card);color:var(--ex-text)}
+        input[type=text]{min-width:220px}
+        button{padding:6px 12px;border:none;border-radius:4px;cursor:pointer;font-size:.82rem;transition:opacity .2s}
+        button:hover{opacity:.85}
+        .btn-primary{background:var(--ex-primary);color:var(--ex-primary-t)}
+        .btn-default{background:var(--ex-default);color:var(--ex-default-t);border:1px solid var(--ex-border)}
+        .btn-success{background:var(--ex-success);color:var(--ex-success-t)}
+        .btn-warning{background:var(--ex-warning);color:var(--ex-warning-t)}
+        .btn-danger{background:var(--ex-danger);color:var(--ex-danger-t)}
+        .btn-sm{padding:4px 8px;font-size:.75rem}
+        .contacts{max-height:calc(100vh - 260px);overflow-y:auto;border:1px solid var(--ex-line);border-radius:6px}
+        table{width:100%;border-collapse:collapse;background:var(--ex-card)}
+        th{background:var(--ex-th);color:var(--ex-muted);font-weight:600;position:sticky;top:0;z-index:1;text-align:center}
+        td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--ex-line);font-size:.85rem;color:var(--ex-text)}
+        tr:hover td{background:var(--ex-row-hover)}
+        tr.selected td{background:var(--ex-sel-bg)!important}
+        .name{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .wxid{font-family:monospace;color:var(--ex-muted);font-size:.78rem;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .empty{text-align:center;color:var(--ex-muted);padding:40px 0}
+        .loading{padding:40px 0;text-align:center;color:var(--ex-muted)}
+        /* 批量高亮条：深色/浅色使用各自的高亮配色 */
+        .batch-bar{display:none;align-items:center;gap:10px;background:var(--ex-hl-bg)!important;border:1px solid var(--ex-hl-border)!important;border-radius:6px;padding:10px 14px;margin-bottom:12px}
+        [data-theme="dark"] .batch-bar{background:var(--ex-hl-bg)!important;border-color:var(--ex-hl-border)!important}
+        @media (prefers-color-scheme: dark){ [data-theme="auto"] .batch-bar{background:var(--ex-hl-bg)!important;border-color:var(--ex-hl-border)!important} }
+        .batch-bar.show{display:flex}
+        .checkbox{cursor:pointer}
+        .tag{font-size:.72rem;padding:2px 6px;border-radius:4px;background:var(--ex-sel-bg);color:var(--ex-primary)}
+        .tag-group{background:rgba(82,196,26,.16);color:#389e0f}
+    </style>
+</head>
+<body>
+<div id="mtNav"></div>
+<div class="container">
+    <div class="header">
+        <h1>&#x1F4E5; 导出中心</h1>
+        <div class="stats">
+            <span id="statTotal">联系人: --</span>
+            <span id="statSelected">已选: 0</span>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="toolbar">
+            <input type="text" id="searchInput" placeholder="搜索备注/昵称/wxid..." oninput="filterContacts()">
+            <button class="btn-primary" onclick="exportAllCsv()">导出全部 CSV</button>
+            <button class="btn-default" onclick="toggleBatch()">批量模式</button>
+            <button class="btn-default" onclick="cleanupExports()" title="只删除 data/聊天记录 下生成的 HTML/媒体/ZIP 等，绝不触碰微信数据库">🧹 清理生成文件</button>
+            <span style="font-size:.78rem;color:var(--ex-muted)">媒体（图片/语音/视频等）请在「网页版」中点击 <b>媒体包</b> 或 <b>打包下载</b> 获取；CSV/TXT/DOCX/JSON 仅含文字，<b>HTML</b> 为内嵌媒体的网页版（打包成 ZIP 下载，解压后打开 .html）</span>
+        </div>
+        <div class="batch-bar" id="batchBar">
+            <span id="batchText">已选择 0 位联系人</span>
+            <button class="btn-primary btn-sm" style="font-weight:600" onclick="batchExport('csv')">批量 CSV</button>
+            <button class="btn-success btn-sm" onclick="batchExport('txt')">批量 TXT</button>
+            <button class="btn-warning btn-sm" onclick="batchExport('docx')">批量 DOCX</button>
+            <button class="btn-default btn-sm" style="font-weight:600" onclick="batchExport('html')">批量 HTML</button>
+            <button class="btn-default btn-sm" onclick="batchExport('json')">批量 JSON</button>
+            <button class="btn-default btn-sm" onclick="batchExport('md')">批量 MD</button>
+            <button class="btn-default btn-sm" onclick="batchExport('package')">批量打包</button>
+            <button class="btn-default btn-sm" onclick="clearSelection()">清空</button>
+        </div>
+        <div id="taskBar" style="display:none;background:var(--ex-hl-bg);border:1px solid var(--ex-hl-border);border-radius:6px;padding:10px 14px;margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;font-size:.85rem;margin-bottom:6px">
+                <span id="taskLabel">排队中...</span><span id="taskPct">0%</span>
+            </div>
+            <div style="height:8px;background:rgba(128,128,128,.2);border-radius:4px;overflow:hidden">
+                <div id="taskBarFill" style="height:100%;width:0;background:#1677ff;transition:width .3s"></div>
+            </div>
+        </div>
+        <div class="toolbar" style="font-size:.8rem">
+            <label>增量导出：<input type="date" id="incStart"> 至 <input type="date" id="incEnd"></label>
+            <span style="color:var(--ex-muted)">留空则导出全部；设置后只导出该时间范围内的消息</span>
+        </div>
+        <div class="contacts" id="contactsBox">
+            <div class="loading">加载联系人中...</div>
+        </div>
+    </div>
+</div>
+
+<script>
+var contacts = [];
+var filtered = [];
+var batchMode = false;
+var selected = new Set();
+
+function loadContacts(){
+    // 先检查数据库状态
+    fetch('/memotrace/api/wx_info?t=' + Date.now())
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+            if(!d.db_connected){
+                document.getElementById('contactsBox').innerHTML = '<div class="empty" style="color:#cf1322">' +
+                    (d.need_key ? '⚠ 数据库已加密，请先在配置面板输入解密密钥' : '⚠ 数据库未连接，请检查微信是否正在运行') +
+                    '</div>';
+                document.getElementById('statTotal').textContent = '数据库未连接';
+                return;
+            }
+            return fetch('/memotrace/api/contact_list?t=' + Date.now());
+        })
+        .then(function(r){
+            if(!r) return;
+            return r.json();
+        })
+        .then(function(d){
+            if(!d) return;
+            contacts = d.contacts || [];
+            document.getElementById('statTotal').textContent = '联系人: ' + contacts.length;
+            filterContacts();
+        })
+        .catch(function(e){
+            document.getElementById('contactsBox').innerHTML = '<div class="empty">加载失败: ' + e + '</div>';
+        });
+}
+
+function filterContacts(){
+    var kw = document.getElementById('searchInput').value.trim().toLowerCase();
+    filtered = contacts.filter(function(c){
+        if(!kw) return true;
+        return (c.name || '').toLowerCase().indexOf(kw) >= 0 ||
+               (c.wxid || '').toLowerCase().indexOf(kw) >= 0;
+    });
+    renderContacts();
+}
+
+function renderContacts(){
+    var box = document.getElementById('contactsBox');
+    if(!filtered.length){
+        box.innerHTML = '<div class="empty">未找到联系人</div>';
+        return;
+    }
+    var html = '<table><thead><tr>';
+    if(batchMode) html += '<th style="width:40px"><input type="checkbox" class="checkbox" onchange="toggleSelectAll(this)"></th>';
+    html += '<th>联系人</th><th>微信号</th><th>消息数</th><th>操作</th></tr></thead><tbody>';
+    for(var i=0;i<filtered.length;i++){
+        var c = filtered[i];
+        var isGroup = (c.wxid || '').indexOf('@chatroom') >= 0;
+        html += '<tr' + (selected.has(c.wxid)?' class="selected"':'') + '>';
+        if(batchMode){
+            html += '<td><input type="checkbox" class="checkbox" value="' + escapeHtml(c.wxid) + '" ' + (selected.has(c.wxid)?'checked':'') + ' onchange="toggleOne(this)"></td>';
+        }
+        html += '<td class="name" title="' + escapeHtml(c.name) + '">' + escapeHtml(c.name) + (isGroup?' <span class="tag tag-group">群</span>':'') + '</td>';
+        html += '<td class="wxid" title="' + escapeHtml(c.wxid) + '">' + escapeHtml(c.wxid) + '</td>';
+        html += '<td>' + (c.msg_count || 0) + '</td>';
+        html += '<td>';
+        html += '<button class="btn-danger btn-sm" onclick="viewPreview(\'' + escapeHtml(c.wxid) + '\')" title="打开微信风格聊天窗口（含文字与媒体），可一键打包下载">网页版（含媒体）</button> ';
+        html += '</td>';
+        html += '</tr>';
+    }
+    html += '</tbody></table>';
+    box.innerHTML = html;
+}
+
+function escapeHtml(s){
+    if(!s) return '';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function viewPreview(wxid) {
+    window.open('/memotrace/preview/' + encodeURIComponent(wxid) + '/', '_blank');
+}
+
+function exportContact(wxid, fmt){
+    window.open('/memotrace/export/' + fmt + '/' + encodeURIComponent(wxid), '_blank');
+}
+
+function exportAllCsv(){
+    window.open('/memotrace/export/all_csv', '_blank');
+}
+
+function toggleBatch(){
+    batchMode = !batchMode;
+    document.getElementById('batchBar').className = batchMode ? 'batch-bar show' : 'batch-bar';
+    document.querySelector('.toolbar button:nth-child(3)').textContent = batchMode ? '退出批量' : '批量模式';
+    renderContacts();
+    updateBatchText();
+}
+
+function toggleOne(chk){
+    if(chk.checked) selected.add(chk.value);
+    else selected.delete(chk.value);
+    // 同步当前行高亮
+    var tr = chk.closest('tr');
+    if(tr) tr.className = chk.checked ? 'selected' : '';
+    updateBatchText();
+}
+
+function toggleSelectAll(chk){
+    for(var i=0;i<filtered.length;i++){
+        if(chk.checked) selected.add(filtered[i].wxid);
+        else selected.delete(filtered[i].wxid);
+    }
+    renderContacts();
+    updateBatchText();
+}
+
+function clearSelection(){
+    selected.clear();
+    renderContacts();
+    updateBatchText();
+}
+
+function updateBatchText(){
+    document.getElementById('statSelected').textContent = '已选: ' + selected.size;
+    document.getElementById('batchText').textContent = '已选择 ' + selected.size + ' 位联系人';
+}
+
+var pollingTimer = null;
+function batchExport(fmt){
+    if(selected.size === 0){
+        alert('请至少选择一个联系人');
+        return;
+    }
+    if(!confirm('确定批量导出 ' + selected.size + ' 位联系人的 ' + fmt.toUpperCase() + ' 记录吗？')) return;
+    var wxids = Array.from(selected);
+    var start = document.getElementById('incStart').value;
+    var end = document.getElementById('incEnd').value;
+    if(start && end && start > end){ alert('开始日期不能晚于结束日期'); return; }
+
+    fetch('/memotrace/api/export/tasks', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({wxids: wxids, format: fmt, start: start, end: end})
+    }).then(function(r){ return r.json(); }).then(function(d){
+        if(d.error){ alert('创建导出任务失败: ' + d.error); return; }
+        document.getElementById('taskBar').style.display = 'block';
+        pollTask(d.task_id, fmt);
+    }).catch(function(e){ alert('请求失败: ' + (e && e.message ? e.message : e)); });
+}
+
+function pollTask(taskId, fmt){
+    if(pollingTimer) clearInterval(pollingTimer);
+    pollingTimer = setInterval(function(){
+        fetch('/memotrace/api/export/tasks/' + taskId).then(function(r){ return r.json(); }).then(function(t){
+            document.getElementById('taskLabel').textContent = t.label || t.status;
+            document.getElementById('taskPct').textContent = (t.percent || 0) + '%';
+            document.getElementById('taskBarFill').style.width = (t.percent || 0) + '%';
+            if(t.status === 'done'){
+                clearInterval(pollingTimer); pollingTimer = null;
+                if(t.fail) alert('导出完成：成功 ' + t.ok + ' 个，失败 ' + t.fail + ' 个。');
+                window.location.href = '/memotrace/api/export/tasks/' + taskId + '/download';
+            } else if(t.status === 'failed'){
+                clearInterval(pollingTimer); pollingTimer = null;
+                alert('导出失败: ' + (t.error || '未知错误'));
+            }
+        }).catch(function(){});
+    }, 1000);
+}
+
+function exModal(title, message, onOk, opts){
+    opts = opts || {};
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay show'; overlay.style.zIndex = '300';
+    var box = document.createElement('div');
+    box.className = 'modal-box';
+    box.style.cssText = 'max-width:680px;width:92%;max-height:86vh;overflow:auto';
+    box.onclick = function(e){ e.stopPropagation(); };
+    function close(){ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+    overlay.onclick = function(e){ if(e.target===overlay) close(); };
+    var head = document.createElement('div');
+    head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:12px';
+    var h = document.createElement('h4'); h.style.margin='0'; h.textContent = title;
+    var x = document.createElement('button'); x.className='btn btn-sm btn-default'; x.textContent='✕'; x.onclick=close;
+    head.appendChild(h); head.appendChild(x);
+    var body = document.createElement('div');
+    body.style.cssText = 'font-size:.85rem;line-height:1.8;white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow:auto;background:rgba(0,0,0,.15);padding:12px;border-radius:8px';
+    body.textContent = message;
+    var input = null;
+    if(opts.input){
+        input = document.createElement('input');
+        input.type='text'; input.value=opts.input||'';
+        input.placeholder='输入 wxid，留空表示全部';
+        input.style.cssText='width:100%;margin-top:12px;font-size:.85rem;padding:8px';
+        body.appendChild(input);
+    }
+    var foot = document.createElement('div');
+    foot.style.cssText='display:flex;justify-content:flex-end;gap:8px;margin-top:14px';
+    var cancel=document.createElement('button'); cancel.className='btn btn-default btn-sm'; cancel.textContent='取消'; cancel.onclick=close;
+    var ok=document.createElement('button'); ok.className='btn btn-primary btn-sm'; ok.textContent=opts.okText||'确定';
+    ok.onclick=function(){ var v=input?input.value.trim():null; close(); if(onOk) onOk(v); };
+    foot.appendChild(cancel); foot.appendChild(ok);
+    box.appendChild(head); box.appendChild(body); box.appendChild(foot);
+    overlay.appendChild(box); document.body.appendChild(overlay);
+    if(input){ input.focus(); }
+}
+function exNotice(msg){
+    var old=document.querySelector('.toast-container'); if(old) old.remove();
+    var wrap=document.createElement('div'); wrap.className='toast-container';
+    var t=document.createElement('div'); t.className='toast'; t.textContent=msg;
+    wrap.appendChild(t); document.body.appendChild(wrap);
+    setTimeout(function(){ wrap.remove(); }, 4000);
+}
+/* Windows 风格进度弹窗：轮询 task_progress，完成后回调 */
+function exProgressModal(title, pollUrl, onDone){
+    var overlay=document.createElement('div');
+    overlay.className='modal-overlay show'; overlay.style.zIndex='320';
+    var box=document.createElement('div');
+    box.className='modal-box'; box.style.cssText='max-width:540px;width:92%;padding:22px 24px;box-sizing:border-box';
+    var h=document.createElement('h4'); h.style.cssText='margin:0 0 16px'; h.textContent=title;
+    var stage=document.createElement('div');
+    stage.style.cssText='font-size:.82rem;margin-bottom:10px;min-height:1.4em'; stage.textContent='准备中...';
+    var track=document.createElement('div');
+    track.style.cssText='height:18px;border:1px solid #ccc;border-radius:3px;overflow:hidden;background:rgba(0,0,0,.15);position:relative';
+    var bar=document.createElement('div');
+    bar.style.cssText='height:100%;width:0%;background:linear-gradient(90deg,#07C160,#52c41a);transition:width .25s ease';
+    var pct=document.createElement('div');
+    pct.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:700';
+    pct.textContent='0%';
+    track.appendChild(bar); track.appendChild(pct);
+    var detail=document.createElement('div');
+    detail.style.cssText='font-size:.72rem;opacity:.7;margin-top:9px;min-height:1.3em';
+    var foot=document.createElement('div'); foot.style.cssText='display:flex;justify-content:flex-end;margin-top:18px';
+    var closeBtn=document.createElement('button');
+    closeBtn.className='btn btn-primary btn-sm'; closeBtn.textContent='完成'; closeBtn.style.display='none';
+    closeBtn.onclick=function(){ if(overlay.parentNode)overlay.parentNode.removeChild(overlay); };
+    foot.appendChild(closeBtn);
+    box.appendChild(h); box.appendChild(stage); box.appendChild(track);
+    box.appendChild(detail); box.appendChild(foot);
+    overlay.appendChild(box); document.body.appendChild(overlay);
+    var timer=null;
+    function done(data){
+        if(timer)clearInterval(timer);
+        var ok=data&&data.success!==false&&!data.error;
+        stage.textContent=ok?'清理完成':'清理未完成';
+        bar.style.background=ok?'linear-gradient(90deg,#07C160,#52c41a)':'linear-gradient(90deg,#ff9800,#f5222d)';
+        detail.textContent=data&&data.error?data.error:(data&&data.stage?data.stage:'');
+        closeBtn.style.display='';
+        if(onDone)onDone(data||{});
+    }
+    function poll(){
+        fetch(pollUrl+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+            if(!d||d.error){done({error:(d&&d.error)||'进度查询失败',success:false});return}
+            stage.textContent=d.stage||'处理中...';
+            var p=Math.max(0,Math.min(100,Number(d.percent)||0));
+            bar.style.width=p+'%'; pct.textContent=p+'%';
+            detail.textContent=(d.detail||'')+(d.total?('   ·   第 '+d.current+' / '+d.total+' 步'):'');
+            if(d.done)done(d);
+        }).catch(function(e){done({error:e&&e.message||'网络错误',success:false})});
+    }
+    poll(); timer=setInterval(poll,600);
+}
+function cleanupExports(){
+    exModal('清理生成文件',
+        '按 wxid 过滤（留空 = 全部）。\n只删 data/聊天记录/ 下的生成文件，微信数据库与密钥不会被删除。',
+        function(wxid){
+            var body = JSON.stringify({wxid: wxid, dry_run: true});
+            fetch('/memotrace/api/cleanup/exports', {
+                method: 'POST', headers: {'Content-Type': 'application/json'}, body: body
+            }).then(function(r){ return r.json(); }).then(function(d){
+                if(d.error){ exNotice('统计失败: ' + d.error); return; }
+                if(!d.files){ exNotice('没有可清理的生成文件。'); return; }
+                var msg = '预计清理 ' + d.files + ' 个文件（约 ' + (d.bytes/1048576).toFixed(1) + ' MB）。\n'
+                    + '当前剩余约 ' + ((d.free_after-d.bytes)/1073741824).toFixed(1) + ' GB → 清理后约 ' + (d.free_after/1073741824).toFixed(1) + ' GB\n\n'
+                    + '示例：\n' + (d.preview || []).slice(0, 5).join('\n') + '\n\n确认执行？此操作不可撤销。';
+                exModal('确认清理', msg, function(){
+                    fetch('/memotrace/api/cleanup/exports_async', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({wxid: wxid})
+                    }).then(function(r){ return r.json(); }).then(function(d){
+                        if(!d.success){ exNotice(d.error||'启动清理失败'); return; }
+                        exProgressModal('正在清理生成文件',
+                            '/memotrace/api/cleanup/progress?id='+encodeURIComponent(d.task),
+                            function(res){
+                                if(res&&res.result&&res.result.files!==undefined){
+                                    exNotice('已清理 '+res.result.files+' 个文件，释放约 '+(res.result.bytes/1048576).toFixed(1)+' MB。');
+                                }
+                            });
+                    }).catch(function(e){ exNotice('清理请求失败: ' + (e && e.message ? e.message : e)); });
+                }, {okText:'确认清理'});
+            }).catch(function(e){ exNotice('统计请求失败: ' + (e && e.message ? e.message : e)); });
+        }, {input:'', okText:'下一步'});
+}
+
+loadContacts();
+</script>
+    <script src="/memotrace/static/js/mt_nav.js?v=2"></script>
+</body>
+</html>

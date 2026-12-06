@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>留痕 - 总览</title>
+    <script>
+      /* 与运维面板主题统一：读取面板 admin_theme 应用到本页，避免嵌入面板时白屏 */
+      (function(){
+        function resolve(t){
+          if(t === 'auto'){ t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; }
+          return (t === 'dark' || t === 'light') ? t : null;
+        }
+        function apply(t){ if(t){ document.documentElement.setAttribute('data-theme', t); } }
+        try{
+          var saved = localStorage.getItem('admin_theme');
+          var t = resolve(saved);
+          if(t){ apply(t); }
+          else {
+            /* localStorage 未设置时，向面板服务（同源 /api/theme）兜底取默认主题(dark) */
+            fetch('/api/theme', {cache:'no-store'})
+              .then(function(r){ return r.json(); })
+              .then(function(d){ if(d && d.theme){ localStorage.setItem('admin_theme', d.theme); apply(resolve(d.theme)); } })
+              .catch(function(){});
+          }
+          /* 面板切换主题（localStorage 变更）时实时同步到本 iframe */
+          window.addEventListener('storage', function(e){
+            if(e.key === 'admin_theme'){ apply(resolve(localStorage.getItem('admin_theme'))); }
+          });
+        }catch(e){}
+      })();
+    </script>
+    <link rel="stylesheet" href="/memotrace/static/css/style.css">
+    <link rel="stylesheet" href="/memotrace/static/css/theme.css">
+    <script type="text/javascript" src="/memotrace/static/js/echarts.min.js"></script>
+    <script type="text/javascript" src="/memotrace/static/js/echarts-wordcloud.min.js"></script>
+    <script type="text/javascript" src="/memotrace/static/js/jquery-3.6.4.min.js"></script>
+    <style>
+        body{background:var(--mt-bg);color:var(--mt-text);margin:0;
+            font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;}
+        .ov-wrap{max-width:1180px;margin:0 auto;padding:18px 18px 60px}
+
+        /* 账号卡 */
+        .ov-acct{display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+            background:var(--mt-card);border:1px solid var(--mt-line);border-radius:14px;
+            padding:16px 20px;box-shadow:var(--mt-shadow);margin-bottom:18px}
+        .ov-avatar{width:64px;height:64px;border-radius:50%;object-fit:cover;
+            border:2px solid var(--mt-line);background:var(--mt-card2)}
+        .ov-acct-main{display:flex;flex-direction:column;gap:4px;min-width:160px}
+        .ov-name{font-size:1.25rem;font-weight:800;color:var(--mt-text)}
+        .ov-meta{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.86rem;color:var(--mt-muted)}
+        .ov-meta b{color:var(--mt-text);font-weight:600}
+        .ov-meta .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+        .ov-acct-side{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+        .ov-status{align-self:flex-end;padding:3px 12px;border-radius:20px;
+            font-weight:700;font-size:.82rem}
+        .ov-ok{background:var(--mt-green-soft);color:var(--mt-green-d)}
+        .ov-enc{background:#fff2f0;color:var(--mt-danger)}
+        .ov-found{background:#fffbe6;color:var(--mt-warn)}
+        .ov-none{background:#fff2f0;color:var(--mt-danger)}
+        .ov-db-badge{display:inline-block;padding:2px 10px;border-radius:20px;font-weight:600;font-size:.78rem}
+        .ov-db-badge.ov-ok{background:var(--mt-green-soft);color:var(--mt-green-d)}
+        .ov-db-badge.ov-enc{background:#fff2f0;color:var(--mt-danger)}
+        .ov-db-badge.ov-found{background:#fffbe6;color:var(--mt-warn)}
+        .ov-db-badge.ov-none{background:#fff2f0;color:var(--mt-danger)}
+        .ov-decrypt-btn{padding:6px 16px;border:none;border-radius:8px;background:var(--mt-green);color:#fff;
+            font-weight:600;font-size:.85rem;cursor:pointer;transition:opacity .2s}
+        .ov-decrypt-btn:hover{opacity:.88}
+        .ov-decrypt-btn:disabled{opacity:.6;cursor:wait}
+        .ov-decrypt-btn--locked{background:#8b949e!important;opacity:1!important;cursor:not-allowed}
+        .ov-last-decrypt{margin-top:8px;font-size:.78rem;color:var(--mt-muted);text-align:right;line-height:1.4}
+
+        /* 自动解密卡 */
+        .ov-auto{background:var(--mt-card);border:1px solid var(--mt-line);border-radius:14px;
+            padding:14px 18px;box-shadow:var(--mt-shadow);margin-bottom:18px}
+        .ov-auto-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+        .ov-auto-title-l{display:flex;align-items:center;gap:12px;flex-shrink:0}
+        .ov-auto-title{font-size:1.05rem;font-weight:700;color:var(--mt-green-d)}
+        .ov-btn-sm{padding:5px 14px;font-size:.82rem}
+        .ov-auto-interval{display:flex;align-items:center;gap:8px;white-space:nowrap}
+        .ov-auto-label{font-size:.9rem;color:var(--mt-text);flex-shrink:0}
+        .ov-auto-row{display:flex;align-items:center;justify-content:space-between;margin:10px 0;font-size:.9rem}
+        .ov-auto-row-inline{justify-content:flex-start;gap:8px}
+        .ov-auto-row-inline b{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:600;color:var(--mt-text)}
+        .ov-auto-inputs{display:flex;align-items:center;gap:8px}
+        .ov-num{width:68px;padding:6px 10px;border:1px solid var(--mt-line);border-radius:8px;
+            font-size:.92rem;text-align:center;background:var(--mt-card2);color:var(--mt-text)}
+        .ov-num:focus{outline:none;border-color:var(--mt-green-d)}
+        .ov-unit{display:inline-flex;border:1px solid var(--mt-line);border-radius:8px;overflow:hidden;background:var(--mt-card2)}
+        .ov-unit button{border:none;background:transparent;color:var(--mt-text);
+            padding:6px 12px;font-size:.88rem;cursor:pointer;transition:.15s;line-height:1.2}
+        .ov-unit button + button{border-left:1px solid var(--mt-line)}
+        .ov-unit button:hover{background:var(--mt-green-soft)}
+        .ov-unit button.on{background:var(--mt-green-d);color:#fff;font-weight:700}
+        .ov-unit button:focus{outline:none}
+        .ov-auto-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;flex-wrap:wrap}
+        .ov-auto-next{font-size:.82rem;color:var(--mt-muted);text-align:right}
+        .ov-auto-actions{margin-top:6px}
+        .ov-btn{padding:8px 22px;border:none;border-radius:10px;background:var(--mt-green-d);color:#fff;
+            font-weight:700;font-size:.9rem;cursor:pointer}
+        .ov-btn:disabled{opacity:.6;cursor:not-allowed}
+        .ov-auto-status{margin-top:10px;font-size:.85rem;min-height:1.2em;line-height:1.4}
+        .ov-auto-status.ok{color:var(--mt-green-d)}
+        .ov-auto-status.err{color:var(--mt-danger)}
+        .ov-auto-status.warn{color:var(--mt-warn)}
+        .ov-switch{position:relative;display:inline-block;width:46px;height:26px}
+        .ov-switch input{opacity:0;width:0;height:0}
+        .ov-slider{position:absolute;cursor:pointer;inset:0;background:var(--mt-line);border-radius:26px;transition:.2s}
+        .ov-slider:before{content:"";position:absolute;height:20px;width:20px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}
+        .ov-switch input:checked + .ov-slider{background:var(--mt-green-d)}
+        .ov-switch input:checked + .ov-slider:before{transform:translateX(20px)}
+
+        /* 快捷分析入口 */
+        .ov-quick{background:var(--mt-card);border:1px solid var(--mt-line);border-radius:14px;
+            padding:14px 16px;box-shadow:var(--mt-shadow);margin-bottom:18px}
+        .ov-quick-head{font-size:1rem;font-weight:700;color:var(--mt-green-d);margin-bottom:10px}
+        .ov-quick-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+        .ov-quick-sel{padding:8px 10px;border:1px solid var(--mt-line);border-radius:8px;
+            background:var(--mt-card2);color:var(--mt-text);font-size:.9rem;min-width:200px;flex:1;max-width:320px}
+        .ov-quick-btn{padding:8px 16px;border:1px solid var(--mt-green-d);border-radius:8px;
+            background:var(--mt-green-soft);color:var(--mt-green-d);font-size:.9rem;font-weight:600;
+            cursor:pointer;transition:.15s}
+        .ov-quick-btn:hover{background:var(--mt-green-d);color:#fff}
+
+        /* 统计卡 */
+        .ov-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+        .stat{background:var(--mt-card);border:1px solid var(--mt-line);border-radius:14px;
+            padding:16px;box-shadow:var(--mt-shadow);text-align:center}
+        .stat .num{font-size:1.9rem;font-weight:800;color:var(--mt-green-d);line-height:1.1}
+        .stat .lbl{margin-top:6px;font-size:.85rem;color:var(--mt-muted)}
+
+        /* 图表网格 */
+        .ov-charts{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;margin-bottom:18px}
+        .chart-card{background:var(--mt-card);border:1px solid var(--mt-line);border-radius:14px;
+            padding:14px 16px;box-shadow:var(--mt-shadow)}
+        .chart-card h3{margin:0 0 8px;font-size:1rem;color:var(--mt-green-d)}
+        .chart-card.full{grid-column:1 / -1}
+        .ec{width:100%;height:380px}
+        #word_cloud{height:420px}
+        .wc-load-btn{float:right;font-size:.78rem;padding:4px 12px}
+        .wc-load-btn:disabled{opacity:.6;cursor:wait}
+        .wc-placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;
+            width:100%;height:100%;color:var(--mt-muted);font-size:.92rem;text-align:center;
+            line-height:1.8;padding:0 24px;box-sizing:border-box}
+        .wc-placeholder.err{color:#f85149}
+
+        /* 解密进度模态框 */
+        .dec-modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:9999;
+            display:none;align-items:center;justify-content:center}
+        .dec-modal-mask.show{display:flex}
+        .dec-modal{width:min(520px,92vw);background:#15181d;border:1px solid #2b3038;
+            border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.55)}
+        .dec-modal-head{display:flex;align-items:center;justify-content:space-between;
+            padding:18px 22px 0}
+        .dec-modal-head h3{margin:0;font-size:1.15rem;color:#e6edf3}
+        .dec-actions{display:flex;gap:8px}
+        .dec-mini, .dec-x{width:28px;height:28px;border-radius:7px;border:1px solid #2b3038;
+            background:#21262d;color:#8b949e;cursor:pointer;font-size:1rem;line-height:1;
+            display:flex;align-items:center;justify-content:center;padding:0}
+        .dec-mini:hover, .dec-x:hover{background:#2b3038;color:#e6edf3}
+        .dec-body{padding:8px 26px 24px}
+        .dec-modal h3{margin:0 0 6px;font-size:1.15rem;color:#e6edf3}
+        .dec-modal .dec-sub{color:var(--mt-muted);font-size:.85rem;margin-bottom:20px}
+        .dec-stage{font-size:.95rem;color:#3fb950;margin-bottom:12px;min-height:1.4em}
+        .dec-detail{color:var(--mt-muted);font-size:.8rem;margin-bottom:14px;word-break:break-all;
+            min-height:1.2em}
+        .dec-bar-wrap{height:10px;background:#21262d;border-radius:6px;overflow:hidden;margin-bottom:8px}
+        .dec-bar{height:100%;width:0;background:linear-gradient(90deg,#2ea043,#3fb950);
+            border-radius:6px;transition:width .35s ease;position:relative;overflow:hidden}
+        /* 一道光从左往右循环扫过（loading 效果），叠在真实进度之上 */
+        .dec-shine{position:absolute;top:0;bottom:0;left:0;width:45%;display:block;font-style:normal;
+            background:linear-gradient(90deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.7) 50%,rgba(255,255,255,0) 100%);
+            animation:dec-sweep 1.15s linear infinite}
+        @keyframes dec-sweep{
+            0%{transform:translateX(-120%)}
+            100%{transform:translateX(340%)}
+        }
+        @media (prefers-reduced-motion:reduce){.dec-shine{animation:none}}
+        /* 结束后停止扫光 */
+        .dec-bar.done .dec-shine{animation:none;opacity:0}
+        .dec-pct{text-align:right;color:#3fb950;font-weight:600;font-size:.9rem;margin-bottom:18px}
+        .dec-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px}
+        .dec-stat{background:#1c2026;border:1px solid #2b3038;border-radius:8px;
+            padding:10px 8px;text-align:center}
+        .dec-stat .v{font-size:1.05rem;color:#e6edf3;font-weight:600}
+        .dec-stat .l{font-size:.72rem;color:var(--mt-muted);margin-top:4px}
+        .dec-modal .dec-close{width:100%;padding:9px;border-radius:8px;border:1px solid #2b3038;
+            background:#21262d;color:#e6edf3;cursor:pointer;font-size:.9rem}
+        .dec-modal .dec-close:hover:not(:disabled){background:#2b3038}
+        .dec-modal .dec-close:disabled{opacity:.45;cursor:not-allowed}
+        /* 最小化浮标 */
+        .dec-float{position:fixed;right:22px;bottom:22px;z-index:9998;display:none;
+            align-items:center;gap:10px;background:#15181d;border:1px solid #2b3038;
+            border-radius:24px;padding:8px 14px;box-shadow:0 8px 30px rgba(0,0,0,.5);
+            cursor:pointer;color:#e6edf3;font-size:.82rem}
+        .dec-float.show{display:flex}
+        .dec-float .ring{width:26px;height:26px;border-radius:50%;flex:none;
+            background:conic-gradient(#3fb950 0%, #21262d 0%);position:relative}
+        .dec-float .ring:after{content:'';position:absolute;inset:3px;border-radius:50%;background:#15181d}
+        .dec-float .pct{font-weight:600;color:#3fb950;min-width:34px}
+
+        /* 聊天榜单 */
+        .ov-rank{background:var(--mt-card);border:1px solid var(--mt-line);border-radius:14px;
+            padding:16px 18px;box-shadow:var(--mt-shadow)}
+        .ov-rank h3{margin:0;font-size:1.05rem;color:var(--mt-green-d)}
+        .ov-rank-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+        .ov-rank-sort{padding:5px 12px;border:1px solid var(--mt-line);border-radius:8px;
+            background:var(--mt-card2);color:var(--mt-text);font-size:.8rem;cursor:pointer;font-weight:600}
+        .ov-rank-sort:hover{border-color:var(--mt-green)}
+        .ov-range-label{font-size:.78rem;color:var(--mt-muted);margin-bottom:12px;opacity:.85}
+        .rank-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+        .rank-item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;
+            background:var(--mt-card2);border:1px solid var(--mt-line);transition:transform .15s}
+        .rank-item:hover{transform:translateY(-2px)}
+        .rank-item img{width:42px;height:42px;border-radius:50%;object-fit:cover;border:1px solid var(--mt-line)}
+        .rank-item .rn{font-weight:700;color:var(--mt-text);font-size:.92rem;
+            overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .rank-item .rc{font-size:.78rem;color:var(--mt-muted);margin-top:2px}
+        .rank-item .num{color:var(--mt-green-d);font-weight:700;font-family:ui-monospace,Menlo,Consolas,monospace}
+
+        .empty{padding:40px;text-align:center;color:var(--mt-muted)}
+
+        /* 详情弹窗 */
+        .mod-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;
+            display:flex;align-items:center;justify-content:center;animation:fadeIn .2s}
+        .mod-overlay.hidden{display:none}
+        @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+        .mod-dialog{background:var(--mt-card);border:1px solid var(--mt-line);border-radius:16px;
+            width:90vw;max-width:760px;max-height:80vh;display:flex;flex-direction:column;
+            box-shadow:0 8px 40px rgba(0,0,0,.35);animation:slideUp .25s}
+        @keyframes slideUp{from{transform:translateY(30px);opacity:0}to{transform:translateY(0);opacity:1}}
+        .mod-hd{display:flex;align-items:center;justify-content:space-between;
+            padding:16px 20px;border-bottom:1px solid var(--mt-line)}
+        .mod-hd h3{margin:0;font-size:1.1rem;color:var(--mt-green-d)}
+        .mod-close{background:none;border:none;font-size:1.6rem;cursor:pointer;
+            color:var(--mt-muted);line-height:1;padding:0 4px}
+        .mod-close:hover{color:var(--mt-text)}
+        .mod-bd{flex:1;overflow-y:auto;padding:16px 20px;min-height:180px}
+        .mod-bd .sum{font-size:.85rem;color:var(--mt-muted);margin-bottom:10px;padding-bottom:8px;
+            border-bottom:1px dashed var(--mt-line)}
+        .mod-msg{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;
+            margin:4px 0;border-radius:8px;font-size:.88rem;line-height:1.5}
+        .mod-msg.send{background:var(--mt-green-soft);justify-content:flex-end}
+        .mod-msg.recv{background:var(--mt-card2)}
+        .mod-msg .mtag{display:inline-block;padding:1px 6px;margin-right:6px;
+            border-radius:4px;font-size:.72rem;font-weight:600;flex-shrink:0}
+        .mod-msg .mtxt{word-break:break-word}
+        .mod-msg .mtime{font-size:.72rem;color:var(--mt-muted);white-space:nowrap}
+        .mod-ft{padding:12px 20px;border-top:1px solid var(--mt-line);display:flex;justify-content:flex-end}
+
+        @media (max-width:820px){
+            .ov-stats{grid-template-columns:repeat(2,1fr)}
+            .ov-charts{grid-template-columns:1fr}
+            .ov-status{margin-left:0}
+        }
+    </style>
+</head>
+<body>
+    <div id="mtNav"></div>
+    <div class="ov-wrap">
+
+        {% include 'includes/account_card.html' %}
+        {% include 'includes/stats_cards.html' %}
+
+        <!-- 快捷分析入口 -->
+        <section class="ov-quick">
+            <div class="ov-quick-head">快捷分析</div>
+            <div class="ov-quick-row">
+                <select id="quickContact" class="ov-quick-sel"></select>
+                <button class="ov-quick-btn" onclick="quickOpen('report')">&#x1F384; 年度报告</button>
+                <button class="ov-quick-btn" onclick="quickOpen('wordcloud')">&#x2601; 词云分析</button>
+                <button class="ov-quick-btn" onclick="quickOpen('charts')">&#x1F4CA; 聊天分析</button>
+            </div>
+            <div class="ov-quick-row" style="margin-top:10px">
+                <span style="opacity:.7;font-size:.85rem">分析时间范围</span>
+                <select id="ovTimePreset" onchange="ovApplyPreset()" style="padding:6px 10px;border:1px solid var(--mt-border);border-radius:8px;background:var(--mt-card);color:var(--mt-text);font-size:.85rem">
+                    <option value="all">全部</option>
+                    <option value="thisyear">今年</option>
+                    <option value="lastyear">去年</option>
+                    <option value="oneyear">近一年</option>
+                    <option value="threemonth">近三月</option>
+                    <option value="thismonth">本月</option>
+                    <option value="thisquarter">本季度</option>
+                    <option value="custom">自定义…</option>
+                </select>
+                <input id="ovTimeStart" type="date" style="padding:6px 10px;border:1px solid var(--mt-border);border-radius:8px;background:var(--mt-card);color:var(--mt-text);font-size:.85rem" disabled>
+                <span style="opacity:.6">至</span>
+                <input id="ovTimeEnd" type="date" style="padding:6px 10px;border:1px solid var(--mt-border);border-radius:8px;background:var(--mt-card);color:var(--mt-text);font-size:.85rem" disabled>
+            </div>
+        </section>
+
+        <!-- 图表区 -->
+        <section class="ov-charts">
+            {% include 'includes/type_distribution.html' %}
+            {% include 'includes/sender_compare.html' %}
+            {% include 'includes/wordcloud.html' %}
+        </section>
+
+        {% include 'includes/ranking.html' %}
+
+    </div>
+
+    {% include 'includes/detail_modal.html' %}
+
+<!-- ============================================================ -->
+<!--  JavaScript — 按模块组织，需要修改哪个模块直接搜对应的标题  -->
+<!-- ============================================================ -->
+
+<script>
+// ===================================================================
+//  [1] 共享图表基础设施 — ECharts 主题、初始化、渲染
+//      * 服务模块：消息类型分布 / 收发对比 / 地区分布 / 词云
+// ===================================================================
+var typesOpt = {{chart_data_types|safe}};
+var senderOpt = {{chart_data_sender|safe}};
+var regionOpt = {{contact_region_map|safe}};
+var wordOpt = null;        // 词云改为按需生成，首屏不再注入数据
+var wordSenderHints = null;
+
+var mtDarkTheme = {
+    color: ['#58a6ff','#3fb950','#d29922','#f85149','#bc8cff','#39c5cf','#ff7b72','#a5d6ff'],
+    backgroundColor: 'transparent',
+    textStyle: { color: '#e6edf3' },
+    title: { textStyle: { color: '#e6edf3' } },
+    legend: { textStyle: { color: '#8b949e' } },
+    tooltip: { backgroundColor:'#161b22', borderColor:'#30363d', textStyle:{color:'#e6edf3'} },
+    categoryAxis: { axisLine:{lineStyle:{color:'#30363d'}}, axisTick:{lineStyle:{color:'#30363d'}}, axisLabel:{color:'#8b949e'}, splitLine:{lineStyle:{color:'#21262d'}} },
+    valueAxis: { axisLine:{lineStyle:{color:'#30363d'}}, axisLabel:{color:'#8b949e'}, splitLine:{lineStyle:{color:'#21262d'}} },
+    visualMap: { textStyle: { color: '#8b949e' } }
+};
+echarts.registerTheme('mtDark', mtDarkTheme);
+
+function mtChartTheme() {
+    var t = document.documentElement.getAttribute('data-theme');
+    if (!t) { try { t = localStorage.getItem('admin_theme') || 'dark'; } catch(e) { t = 'dark'; } }
+    if (t === 'auto') t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    return t === 'dark' ? 'mtDark' : null;
+}
+
+var mtCharts = {};
+function mtInit(id) {
+    if (mtCharts[id]) { try { mtCharts[id].dispose(); } catch(e){} }
+    var c = echarts.init(document.getElementById(id), mtChartTheme(), {renderer:'canvas'});
+    mtCharts[id] = c;
+    return c;
+}
+
+function renderCharts() {
+    if(typesOpt) { try { mtInit('types-chart').setOption(typesOpt); } catch(e){ console.error('types-chart', e); } }
+    if(senderOpt) { try { mtInit('sender-chart').setOption(senderOpt); } catch(e){ console.error('sender-chart', e); } }
+    // 词云不在这里渲染：由用户点击按钮后按需请求 /api/wordcloud/home
+}
+
+function renderWordcloud() {
+    if (!wordOpt) return;
+    var ph = document.getElementById('wcPlaceholder');
+    if (ph) ph.style.display = 'none';
+    var wc = mtInit('word_cloud');
+    var sw = window.innerWidth < 768 ? [5,40] : [10,100];
+    try { wordOpt.series[0].sizeRange = sw; } catch(e){}
+    wordOpt.tooltip = wordOpt.tooltip || {};
+    wordOpt.tooltip.formatter = function(p) {
+        var senders = wordSenderHints[p.name];
+        var html = '<strong>「' + p.name + '」</strong><br/>出现 ' + p.value + ' 次';
+        if (senders) {
+            html += '<br/><span style="font-size:.85rem;opacity:.8">';
+            var me = senders.me || 0, ta = senders.ta || 0, total = me + ta;
+            if (total > 0) {
+                html += '我 ' + me + ' 次 · Ta ' + ta + ' 次';
+                if (me > ta) html += ' (主要是我)';
+                else if (ta > me) html += ' (主要是Ta)';
+            }
+            html += '</span>';
+        }
+        return html;
+    };
+    wc.setOption(wordOpt, true);
+    wc.off('click').on('click', function(p) {
+        if (p.name) fetchDetail({keyword: p.name}, '热词「' + p.name + '」');
+    });
+}
+
+var wcLoading = false;
+function loadHomeWordcloud(force) {
+    if (wcLoading) return;
+    wcLoading = true;
+    var btn = document.getElementById('wcLoadBtn');
+    var ph = document.getElementById('wcPlaceholder');
+    if (btn) { btn.disabled = true; btn.textContent = '生成中…（约 1 分钟）'; }
+    if (ph) { ph.className = 'wc-placeholder'; ph.style.display = '';
+        ph.textContent = '正在分析聊天记录并生成词云，首次约需 1 分钟，请勿关闭页面…'; }
+    var r = ovGetRange();
+    var url = '/memotrace/api/wordcloud/home' + (r ? r.replace(/^&/, '?') : '') + (force ? '&force=1' : '');
+    fetch(url, {cache: 'no-store'})
+        .then(function(res){ return res.json().then(function(j){
+            if (!res.ok) throw new Error(j.error || res.status);
+            return j;
+        }); })
+        .then(function(j){
+            if (!j.chart_data_wordcloud) {
+                if (ph) { ph.className = 'wc-placeholder'; ph.style.display = '';
+                    ph.textContent = '暂无可分析的文字聊天记录。'; }
+                return;
+            }
+            wordOpt = j.chart_data_wordcloud;
+            wordSenderHints = j.word_sender_hints || {};
+            renderWordcloud();
+            if (btn) btn.textContent = '重新生成';
+        })
+        .catch(function(e){
+            if (ph) { ph.className = 'wc-placeholder err'; ph.style.display = '';
+                ph.textContent = '词云生成失败：' + e + '（点击按钮重试）'; }
+            if (btn) btn.textContent = '重试';
+        })
+        .then(function(){
+            wcLoading = false;
+            if (btn) btn.disabled = false;
+        });
+}
+
+(function(){
+    var b = document.getElementById('wcLoadBtn');
+    if (b) b.addEventListener('click', function(){ loadHomeWordcloud(false); });
+    // 解密后正在后台预生成词云时，给出提示（此时点击会走现场计算，约 1 分钟）
+    fetch('/memotrace/api/overview_cache/status', {cache:'no-store'})
+        .then(function(r){ return r.json(); })
+        .then(function(s){
+            if (b && s.state === 'building' && !s.cache_ready) {
+                b.textContent = '预生成中…';
+                b.title = '解密后正在后台预生成词云，稍后点击即可秒开';
+            }
+        })
+        .catch(function(){});
+})();
+
+fetch('/memotrace/static/js/china.json')
+    .then(function(r){ return r.json(); })
+    .then(function(geo){
+        echarts.registerMap('china', geo);
+        renderCharts();
+    })
+    .catch(function(e){
+        console.error('中国地图GeoJSON加载失败', e);
+        renderCharts();
+    });
+
+if (window.MutationObserver) {
+    new MutationObserver(function(){ renderCharts(); }).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+}
+</script>
+
+<script>
+// ===================================================================
+//  [0] 通用工具 — 清除缓存刷新 / 无工具栏新窗口打开预览
+// ===================================================================
+// 清除缓存并强制刷新（等效 Ctrl+F5）：清空 CacheStorage + 重新加载，不在 URL 追加时间戳
+function hardRefresh(){
+    try{
+        if(window.caches && caches.keys){
+            caches.keys().then(function(ks){ ks.forEach(function(k){ caches.delete(k); }); });
+        }
+    }catch(e){}
+    // 清理地址栏上可能残留的 _hr / _cc 时间戳，保持 URL 干净
+    try{
+        var clean = location.href.split('#')[0].replace(/[?&](_hr|_cc)=\d+/g, '');
+        if(clean.indexOf('?') === clean.length - 1) clean = clean.slice(0, -1);
+        history.replaceState(null, '', clean + (location.hash || ''));
+    }catch(e){}
+    // 强制从服务器重新加载（配合首页 no-store，必拉最新）
+    location.reload(true);
+}
+// 榜单卡片：无工具栏新窗口打开聊天预览
+function openPreview(e, a){
+    if(e){ e.preventDefault(); }
+    var url = a && a.href ? a.href : '';
+    if(!url) return false;
+    window.open(url, '_blank',
+        'noopener,toolbar=no,menubar=no,location=no,status=no,scrollbars=yes,resizable=yes,width=1100,height=860');
+    return false;
+}
+
+// 快捷分析入口：选好联系人后打开 年度报告/词云/聊天分析
+(function(){
+    var sel = document.getElementById('quickContact');
+    if(!sel) return;
+    fetch('/memotrace/api/contact_list?t=' + Date.now())
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+            var contacts = (d && d.contacts) || [];
+            if(!contacts.length){
+                sel.innerHTML = '<option value="">⚠ 暂无可分析的联系人</option>';
+                sel.disabled = true;
+                return;
+            }
+            sel.innerHTML = '';
+            var ph = document.createElement('option');
+            ph.value = ''; ph.textContent = '请选择联系人…';
+            sel.appendChild(ph);
+            contacts.forEach(function(c){
+                var o = document.createElement('option');
+                o.value = c.wxid;
+                o.textContent = (c.name || c.wxid) + ' (' + (c.msg_count || 0) + ')';
+                sel.appendChild(o);
+            });
+        })
+        .catch(function(){ sel.innerHTML = '<option value="">⚠ 获取联系人失败</option>'; sel.disabled = true; });
+})();
+
+// 总览全局时间范围：预设 + 自定义，供快捷分析继承
+function ovPad(n){ return n < 10 ? '0' + n : '' + n; }
+function ovFmt(d){ return d.getFullYear() + '-' + ovPad(d.getMonth() + 1) + '-' + ovPad(d.getDate()); }
+// 根据预设算出 [start,end] 日期字符串；返回 null 表示「全部」
+function computeOvRange(preset){
+    var now = new Date();
+    if(preset === 'all') return null;
+    if(preset === 'thisyear') return [now.getFullYear() + '-01-01', ovFmt(now)];
+    if(preset === 'lastyear'){ var y = now.getFullYear() - 1; return [y + '-01-01', y + '-12-31']; }
+    if(preset === 'oneyear'){ var d = new Date(now); d.setFullYear(d.getFullYear() - 1); return [ovFmt(d), ovFmt(now)]; }
+    if(preset === 'threemonth'){ var d2 = new Date(now); d2.setMonth(d2.getMonth() - 3); return [ovFmt(d2), ovFmt(now)]; }
+    if(preset === 'thismonth') return [now.getFullYear() + '-' + ovPad(now.getMonth() + 1) + '-01', ovFmt(now)];
+    if(preset === 'thisquarter'){
+        var q = Math.floor(now.getMonth() / 3) * 3;
+        var qs = new Date(now.getFullYear(), q, 1);
+        var qe = new Date(now.getFullYear(), q + 3, 0);
+        return [ovFmt(qs), ovFmt(qe)];
+    }
+    if(preset === 'custom'){
+        var s = document.getElementById('ovTimeStart').value;
+        var e = document.getElementById('ovTimeEnd').value;
+        if(s && e) return [s, e];
+        return null;
+    }
+    return null;
+}
+function ovApplyPreset(){
+    var preset = document.getElementById('ovTimePreset').value;
+    var s = document.getElementById('ovTimeStart'), e = document.getElementById('ovTimeEnd');
+    if(preset === 'custom'){ s.disabled = false; e.disabled = false; return; }
+    s.disabled = true; e.disabled = true;
+    var r = computeOvRange(preset);
+    s.value = r ? r[0] : '';
+    e.value = r ? r[1] : '';
+    ovRefreshRank();
+}
+function ovGetRange(){
+    var preset = document.getElementById('ovTimePreset').value;
+    var r = computeOvRange(preset);
+    if(!r) return '';
+    return '&start=' + r[0] + '&end=' + r[1];
+}
+var ovRankSort = 'msg_num';   // 榜单排序维度：msg_num / text_length
+// 总览时间选择器/排序变化时，局部刷新聊天榜单（不整页跳转）
+function ovRefreshRank(){
+    var r = computeOvRange(document.getElementById('ovTimePreset').value);
+    var qs = '?sort=' + ovRankSort + (r ? ('&start=' + encodeURIComponent(r[0]) + '&end=' + encodeURIComponent(r[1])) : '');
+    fetch('/memotrace/api/contact_topN' + qs, {cache: 'no-store'})
+        .then(function(res){ return res.json(); })
+        .then(function(json){
+            var box = document.getElementById('contactTopNList');
+            if(!box) return;
+            if(!json.items || !json.items.length){
+                box.innerHTML = '<div class="empty">该时间范围内暂无聊天记录</div>';
+                ovUpdateRangeLabel(r);
+                return;
+            }
+            var html = '';
+            json.items.forEach(function(it){
+                var avatar = it.smallHeadImgUrl ? it.smallHeadImgUrl
+                    : '/memotrace/static/img/default_avatar.png';
+                var metric = ovRankSort === 'text_length'
+                    ? ('<span class="num">' + it.text_length + '</span> 字')
+                    : ('<span class="num">' + it.msg_num + '</span> 条消息');
+                html += '<a class="rank-item" href="/memotrace/preview/' + encodeURIComponent(it.wxid)
+                    + '/?hideNav=1" target="_blank" rel="noopener" style="text-decoration:none" onclick="openPreview(event,this)">'
+                    + '<img src="' + avatar + '" onerror="this.style.visibility=\'hidden\'">'
+                    + '<div style="min-width:0"><div class="rn">' + (it.remark || it.wxid)
+                    + '</div><div class="rc">' + metric + ' · '
+                    + (ovRankSort === 'text_length' ? (it.msg_num + ' 条') : (it.text_length + ' 字'))
+                    + '</div></div></a>';
+            });
+            box.innerHTML = html;
+            ovUpdateRangeLabel(r);
+        })
+        .catch(function(){ /* 静默失败，保留原榜单 */ });
+}
+// 在榜单标题旁显示当前筛选范围
+function ovUpdateRangeLabel(r){
+    var el = document.getElementById('ovRangeLabel');
+    if(!el) return;
+    el.textContent = r ? ('📅 ' + r[0] + ' ~ ' + r[1]) : '📅 全部时间';
+}
+// 切换榜单排序维度
+function ovToggleRankSort(){
+    ovRankSort = (ovRankSort === 'msg_num') ? 'text_length' : 'msg_num';
+    var btn = document.getElementById('ovRankSortBtn');
+    if(btn) btn.textContent = (ovRankSort === 'msg_num') ? '按字数' : '按消息数';
+    ovRefreshRank();
+}
+
+function quickOpen(kind){
+    var sel = document.getElementById('quickContact');
+    if(!sel || !sel.value){ alert('请先在上方下拉框选择联系人'); return; }
+    var map = {
+        report:   '/memotrace/christmas/',
+        wordcloud:'/memotrace/wordcloud_page/',
+        charts:   '/memotrace/charts/'
+    };
+    var base = map[kind];
+    if(!base) return;
+    // 注意：sel.value 是 wxid，作为 URL path 段直接拼入即可，
+    // 浏览器会对 path 做一次正确编码；切勿再用 encodeURIComponent，
+    // 否则 % 会被二次编码成 %25，导致路由拿到的 wxid 错误、词云/图表空白。
+    var url = base + sel.value + '?embed=1&title=' + encodeURIComponent(sel.options[sel.selectedIndex].text) + ovGetRange();
+    window.open(url, '_blank',
+        'noopener,toolbar=no,menubar=no,location=no,status=no,scrollbars=yes,resizable=yes,width=1100,height=860');
+}
+</script>
+
+<script>
+// ===================================================================
+//  [2] 账号信息卡
+// ===================================================================
+(function(){
+    function setDbBadge(el, d){
+        if(!el) return;
+        if(d.db_connected){ el.textContent='✦ 已连接'; el.className='ov-db-badge ov-ok'; }
+        else if(d.need_key){ el.textContent='✦ 已加密'; el.className='ov-db-badge ov-enc'; }
+        else if(d.has_source_data){ el.textContent='✦ 已发现'; el.className='ov-db-badge ov-found'; }
+        else { el.textContent='✦ 无数据'; el.className='ov-db-badge ov-none'; }
+    }
+    fetch('/memotrace/api/wx_info?t=' + Date.now())
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+            var name = document.getElementById('ovName');
+            var weId = document.getElementById('ovWeId');
+            var wxid = document.getElementById('ovWxid');
+            var db = document.getElementById('ovDb');
+            var av = document.getElementById('ovAvatar');
+            if(name) name.textContent = d.nickname || (d.accounts&&d.accounts[0]&&d.accounts[0].name) || d.wxid || '--';
+            if(weId) weId.textContent = d.wechat_id || '（未设置）';
+            var phoneEl = document.getElementById('ovPhone');
+            if(phoneEl) phoneEl.textContent = (d.phone && d.phone !== '（未绑定）') ? d.phone : '（未绑定）';
+            if(wxid){
+                var clean = (d.accounts && d.accounts.length && d.accounts[d.active_account_index||0].display_name) || d.wxid || '未检测到';
+                wxid.textContent = clean;
+            }
+            if(db){
+                var dir = d.db_dir || d.xwechat_dir || '未找到';
+                db.textContent = dir; db.title = dir;
+            }
+            setDbBadge(document.getElementById('ovDbBadge'), d);
+            if(av){
+                if(d.avatar_url){
+                    av.src = d.avatar_url;
+                } else {
+                    var nm = (d.nickname || d.wxid || '?').trim();
+                    var ch = nm ? nm.charAt(0) : '?';
+                    av.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+                        '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">' +
+                        '<rect width="64" height="64" rx="32" fill="#1677ff"/>' +
+                        '<text x="50%" y="50%" dy=".35em" fill="#fff" font-size="30" text-anchor="middle" font-family="sans-serif">' + ch + '</text></svg>'
+                    );
+                }
+            }
+        })
+})();
+</script>
+
+<script>
+// ===================================================================
+//  [3] 顶栏「立即解密」按钮
+// ===================================================================
+// 模态框 HTML 在本脚本之后，必须等 DOM 就绪再绑定，否则 getElementById 为 null
+// 导致 addEventListener 抛错、按钮点击失效。
+function initDecryptUI(){
+    var btn = document.getElementById('ovDecryptBtn');
+    if(!btn) return;
+    var pollTimer = null;
+    var mask = document.getElementById('decModalMask');
+    var elStage = document.getElementById('decStage');
+    var elDetail = document.getElementById('decDetail');
+    var elBar = document.getElementById('decBar');
+    var elPct = document.getElementById('decPct');
+    var elElapsed = document.getElementById('decElapsed');
+    var elEta = document.getElementById('decEta');
+    var elCount = document.getElementById('decCount');
+    var elClose = document.getElementById('decCloseBtn');
+    var elMin = document.getElementById('decMinBtn');
+    var elX = document.getElementById('decXBtn');
+    var floatEl = document.getElementById('decFloat');
+    var floatRing = document.getElementById('decFloatRing');
+    var floatStage = document.getElementById('decFloatStage');
+    var floatPct = document.getElementById('decFloatPct');
+    var lastEl = document.getElementById('ovLastDecrypt');
+    var minimized = false;
+
+    function fmtSec(s){
+        s = Math.max(0, Math.round(s || 0));
+        if(s < 60) return s + 's';
+        var m = Math.floor(s/60), ss = s%60;
+        return m + 'm' + (ss<10?'0':'') + ss + 's';
+    }
+    function applyAutoState(enabled){
+        if(enabled){
+            btn.disabled = true;
+            btn.textContent = '已开启自动解密';
+            btn.classList.add('ov-decrypt-btn--locked');
+        } else {
+            btn.disabled = false;
+            btn.textContent = '立即解密';
+            btn.classList.remove('ov-decrypt-btn--locked');
+        }
+    }
+    function fillLastDecrypt(d){
+        if(lastEl) lastEl.textContent = (d && d.last_decrypt_time) ? d.last_decrypt_time : '—';
+    }
+    function syncAutoState(){
+        fetch('/memotrace/api/auto_decrypt?t=' + Date.now())
+            .then(function(r){ return r.json(); })
+            .then(function(d){ applyAutoState(!!(d.config && d.config.enabled)); fillLastDecrypt(d); })
+            .catch(function(){});
+    }
+    function renderProgress(p){
+        if(!elStage || !elBar || !floatRing) return;
+        var pct = Math.min(100, Math.max(0, p.percent || 0));
+        elStage.textContent = p.stage_label || '';
+        elDetail.textContent = p.detail || '';
+        elBar.style.width = pct + '%';
+        elPct.textContent = Math.round(pct) + '%';
+        // 结束后停止扫光动画
+        elBar.classList.toggle('done', !p.running);
+        elElapsed.textContent = fmtSec(p.elapsed);
+        elEta.textContent = p.running ? (p.eta ? '约 ' + fmtSec(p.eta) : '计算中…') : '—';
+        elCount.textContent = (p.total) ? (p.current + '/' + p.total) : '—';
+        // 同步最小化浮标
+        floatPct.textContent = Math.round(pct) + '%';
+        floatStage.textContent = p.stage_label || '解密中';
+        floatRing.style.background = 'conic-gradient(#3fb950 ' + pct + '%, #21262d ' + pct + '%)';
+    }
+    function hideModal(){ mask.classList.remove('show'); }
+    var autoRefreshTimer = null;
+    /* 解密成功后自动刷新：总览统计/图表是服务端渲染的，
+       不 reload 就一直是解密前的旧数据。失败时不刷新（数据没变）。 */
+    function scheduleAutoRefresh(success){
+        if(!success) return;
+        if(autoRefreshTimer) return;
+        floatStage.textContent = '解密完成，正在刷新数据...';
+        elStage.textContent = '解密完成，正在刷新数据...';
+        autoRefreshTimer = setTimeout(function(){
+            autoRefreshTimer = null;
+            if(typeof hardRefresh === 'function') hardRefresh();
+            else location.reload(true);
+        }, 1500);
+    }
+    function minimize(){
+        minimized = true;
+        hideModal();
+        floatEl.classList.add('show');
+    }
+    function restore(){
+        minimized = false;
+        floatEl.classList.remove('show');
+        mask.classList.add('show');
+    }
+    function pollProgress(){
+        if(pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(function(){
+            fetch('/memotrace/api/auto_decrypt/progress?t=' + Date.now())
+                .then(function(r){ return r.json(); })
+                .then(function(p){
+                    renderProgress(p);
+                    if(!p.running){
+                        clearInterval(pollTimer); pollTimer = null;
+                        floatStage.textContent = (p.percent >= 100) ? '解密完成' : '解密结束';
+                        floatEl.classList.add('show');  // 完成后保留浮标，点开可看结果
+                        syncAutoState();
+                        // 成功则自动刷新页面，让服务端渲染的统计/图表用上新数据
+                        scheduleAutoRefresh(!!p.success);
+                    }
+                }).catch(function(){});
+        }, 1000);
+    }
+    function openModal(){
+        minimized = false;
+        floatEl.classList.remove('show');
+        mask.classList.add('show');
+        elBar.style.width = '0%';
+        renderProgress({stage:'running',stage_label:'正在启动…',percent:0,detail:'',elapsed:0,running:true});
+    }
+    if(elClose) elClose.addEventListener('click', hideModal);
+    if(elX) elX.addEventListener('click', hideModal);
+    if(elMin) elMin.addEventListener('click', minimize);
+    if(floatEl) floatEl.addEventListener('click', restore);
+    if(mask) mask.addEventListener('click', function(e){ if(e.target === mask) hideModal(); });
+    document.addEventListener('keydown', function(e){
+        if(e.key === 'Escape' && mask.classList.contains('show')) hideModal();
+    });
+    btn.addEventListener('click', function(){
+        if(btn.disabled) return;
+        openModal();
+        fetch('/memotrace/api/auto_decrypt/decrypt_now', {method:'POST'})
+            .then(function(r){ return r.json(); })
+            .then(function(d){
+                if(d.running) pollProgress();
+                else if(d.started) {
+                    // 已启动但状态接口尚未反映 running：继续轮询
+                    pollProgress();
+                }
+                else {
+                    renderProgress({stage:'done',stage_label:'解密未启动',percent:0,detail:d.last_message||'',elapsed:0,running:false});
+                    floatEl.classList.add('show');
+                }
+            })
+            .catch(function(){ elStage.textContent='启动失败，请重试'; });
+    });
+    // 页面加载时若后台正在解密（如自动解密触发），自动弹出进度框
+    fetch('/memotrace/api/auto_decrypt?t=' + Date.now())
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+            fillLastDecrypt(d);
+            applyAutoState(!!(d.config && d.config.enabled));
+            if(d.running){ openModal(); pollProgress(); }
+        }).catch(function(){});
+}
+if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', initDecryptUI);
+} else {
+    initDecryptUI();
+}
+</script>
+
+<script>
+// ===================================================================
+//  [4] 详情弹窗 — 类型定义 / 弹窗控制 / 数据查询
+//      * 服务模块：消息类型分布 / 收发对比 / 年度关键词 / 词云
+// ===================================================================
+var MSG_TYPES = {
+    1:'文本', 3:'图片', 34:'语音', 43:'视频', 47:'表情', 49:'链接/文件',
+    10000:'系统', 436207665:'红包', 419430449:'转账', 822083633:'视频号',
+    '-1879048186':'位置', 268435456:'名片', 285212721:'拍一拍',
+};
+function typeName(t) { return MSG_TYPES[t] || ('类型' + t); }
+
+function esc(s) {
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function showModal(title, content) {
+    document.getElementById('modTitle').textContent = title;
+    document.getElementById('modBody').innerHTML = content;
+    document.getElementById('modOverlay').classList.remove('hidden');
+}
+function closeModal() {
+    document.getElementById('modOverlay').classList.add('hidden');
+}
+document.getElementById('modOverlay').addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+});
+
+function fetchDetail(params, titlePrefix) {
+    showModal(titlePrefix + ' — 详情', '<div style="text-align:center;padding:40px;color:var(--mt-muted)">加载中…</div>');
+    var qs = Object.keys(params).map(function(k){ return k+'='+encodeURIComponent(params[k]); }).join('&');
+    fetch('/memotrace/api/overview_detail?' + qs)
+        .then(function(r){ return r.json(); })
+        .then(function(d) {
+            if (d.error) { showModal(titlePrefix + ' — 详情', '<div class="empty">错误: ' + d.error + '</div>'); return; }
+            var html = '<div class="sum">共 ' + d.total + ' 条消息';
+            if (d.truncated) html += '（仅显示最近 ' + d.messages.length + ' 条）';
+            html += '</div>';
+            if (!d.messages || !d.messages.length) {
+                html += '<div class="empty">暂无匹配消息</div>';
+            } else {
+                d.messages.forEach(function(m) {
+                    var tag = '<span class="mtag" style="background:var(--mt-green-soft);color:var(--mt-green-d)">' + typeName(m.type) + '</span>';
+                    var cls = m.is_sender ? 'send' : 'recv';
+                    var who = m.is_sender ? '我' : 'Ta';
+                    // 全局关键词搜索时附带联系人名称，明确 [Ta] 是谁
+                    var contact = m.contact ? '（' + esc(m.contact) + '）' : '';
+                    var txt = m.content || '(空)';
+                    var t = m.time ? String(m.time).replace('T',' ').substring(0,19) : '';
+                    html += '<div class="mod-msg ' + cls + '">' +
+                        tag + '<span class="mtxt">[' + who + ']' + contact + ' ' + esc(txt) + '</span>' +
+                        '<span class="mtime">' + t + '</span></div>';
+                });
+            }
+            var title = titlePrefix + ' — 共 ' + d.total + ' 条';
+            showModal(title, html);
+        })
+        .catch(function(e) {
+            showModal(titlePrefix + ' — 详情', '<div class="empty">加载失败: ' + e + '</div>');
+        });
+}
+
+// 关键词点击（由 keyword.html 的 onclick 调用）
+function showKeywordDetail(kw) {
+    if (!kw || kw === 'None' || kw === '' || kw === '没有聊天你想分析啥') return;
+    var params = {keyword: kw};
+    var r = ovGetRange();   // 继承总览全局时间范围
+    if (r) {
+        var m = r.match(/&start=([^&]+)&end=([^&]+)/);
+        if (m) { params.start = m[1]; params.end = m[2]; }
+    }
+    fetchDetail(params, '年度关键词「' + kw + '」');
+}
+</script>
+
+<script>
+// ===================================================================
+//  [5] 图表交互 — 消息类型分布 / 收发对比 / 词云 的点击事件
+// ===================================================================
+setTimeout(function() {
+    // 消息类型分布 饼图 → 点击查看该类型消息
+    var tc = mtCharts['types-chart'];
+    if (tc) tc.off('click').on('click', function(p) {
+        if (!p.name) return;
+        for (var k in MSG_TYPES) {
+            if (MSG_TYPES[k] === p.name) { fetchDetail({type: k}, p.name + '消息'); return; }
+        }
+    });
+
+    // 收发对比 饼图 → 点击查看发送/接收消息
+    var sc = mtCharts['sender-chart'];
+    if (sc) sc.off('click').on('click', function(p) {
+        if (p.name === '发送消息' || p.name === '我发送的') fetchDetail({type: 'send'}, '我发送的消息');
+        else if (p.name === '接收消息' || p.name === 'Ta发送的') fetchDetail({type: 'receive'}, 'Ta发送的消息');
+    });
+}, 300);
+</script>
+
+<div class="dec-modal-mask" id="decModalMask">
+    <div class="dec-modal">
+        <div class="dec-modal-head">
+            <h3>正在解密微信数据</h3>
+            <div class="dec-actions">
+                <button class="dec-mini" id="decMinBtn" title="最小化">−</button>
+                <button class="dec-x" id="decXBtn" title="关闭">×</button>
+            </div>
+        </div>
+        <div class="dec-body">
+            <div class="dec-sub">关闭或最小化不会中断解密，后台继续运行；完成后数据自动更新</div>
+            <div class="dec-stage" id="decStage">准备中…</div>
+            <div class="dec-detail" id="decDetail"></div>
+            <div class="dec-bar-wrap"><div class="dec-bar" id="decBar"><i class="dec-shine"></i></div></div>
+            <div class="dec-pct" id="decPct">0%</div>
+            <div class="dec-stats">
+                <div class="dec-stat"><div class="v" id="decElapsed">0s</div><div class="l">已用时间</div></div>
+                <div class="dec-stat"><div class="v" id="decEta">—</div><div class="l">预计剩余</div></div>
+                <div class="dec-stat"><div class="v" id="decCount">—</div><div class="l">数据库进度</div></div>
+            </div>
+            <button class="dec-close" id="decCloseBtn">关闭（后台继续）</button>
+        </div>
+    </div>
+</div>
+<div class="dec-float" id="decFloat" title="点击展开解密进度">
+    <div class="ring" id="decFloatRing"></div>
+    <span id="decFloatStage">解密中</span>
+    <span class="pct" id="decFloatPct">0%</span>
+</div>
+
+<script src="/memotrace/static/js/mt_nav.js?v=2"></script>
+</body>
+</html>

@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>留痕 - 年度报告</title>
+    <link rel="stylesheet" href="/memotrace/static/css/theme.css">
+    <script type="text/javascript" src="/memotrace/static/js/echarts.min.js"></script>
+    <script type="text/javascript" src="/memotrace/static/js/echarts-wordcloud.min.js"></script>
+    <script type="text/javascript" src="/memotrace/static/js/jquery-3.6.4.min.js"></script>
+    <script type="text/javascript" src="/memotrace/static/js/fullpage.min.js"></script>
+    <style>
+        .report-export{position:fixed;top:10px;right:12px;z-index:9999;display:flex;gap:6px}
+        .report-export button{background:rgba(255,255,255,.92);color:#1677ff;border:1px solid #d9d9d9;border-radius:6px;padding:6px 12px;font-size:.82rem;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+        .report-export button:hover{background:#e6f4ff}
+        @media print{
+            .report-export,.deco,#mtNav{display:none!important}
+            body{background:#fff!important;color:#222!important}
+            .section{page-break-after:always;min-height:auto!important}
+        }
+        body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+            background:linear-gradient(160deg,#0b1d3a 0%,#16335f 45%,#2a5a8f 100%);color:#eaf2ff;overflow-x:hidden}
+        .deco{position:fixed;pointer-events:none;opacity:.5;z-index:1;font-size:22px}
+        .section{position:relative;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;
+            padding:40px 20px;box-sizing:border-box;text-align:center}
+        .card{background:rgba(255,255,255,.08);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.15);
+            border-radius:18px;padding:28px 32px;max-width:760px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+        h1{font-size:1.8rem;margin:.2em 0;letter-spacing:1px}
+        .sub{color:#a9c6ef;font-size:.95rem;margin:.3em 0}
+        .pair{display:flex;align-items:center;justify-content:center;gap:18px;margin:18px 0;flex-wrap:wrap}
+        .avatar-wrap{position:relative;width:64px;height:64px;border-radius:50%;overflow:hidden;flex:0 0 auto;
+            border:2px solid rgba(255,255,255,.5);background:#1b3a66}
+        .avatar-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:1.4rem;font-weight:700;color:#cfe2ff}
+        .avatar-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+        .nick{font-size:1.05rem;font-weight:600}
+        .bell{color:#ffd866;font-size:1.3rem;margin:0 6px}
+        .first-time{font-size:1.5rem;font-weight:800;color:#7fd0ff;margin:.2em 0}
+        .countdown{font-size:1.1rem;color:#ffd866;margin-top:6px}
+        .countdown span{margin:0 2px}
+        .wordcloud-box{width:100%;height:420px}
+        .keyword{font-size:1.4rem;font-weight:800;color:#ffd866;margin:.4em 0}
+        .keyword .num{font-size:1rem;color:#9fe6b0;margin-left:6px}
+        .dialogs{margin-top:14px;text-align:left;max-width:560px;margin-left:auto;margin-right:auto}
+        .bubble-row{display:flex;align-items:flex-start;gap:8px;margin:8px 0}
+        .bubble-row.me{flex-direction:row-reverse}
+        .bubble{max-width:78%;padding:8px 12px;border-radius:12px;font-size:.9rem;line-height:1.5;word-break:break-word}
+        .bubble.left{background:rgba(255,255,255,.92);color:#1a1a2e}
+        .bubble.right{background:#1677ff;color:#fff}
+        .bubble-time{font-size:.72rem;color:#9fb6d8;margin-top:3px}
+        .stat{display:inline-block;margin:6px 14px;font-size:1.05rem}
+        .stat b{font-size:1.5rem;color:#7fd0ff;display:block}
+        .emoji{width:72px;height:72px;border-radius:12px;object-fit:cover;background:#fff;margin-top:8px}
+        .calendar-box{width:100%;height:260px;margin-top:10px}
+        .end-title{font-size:2rem;font-weight:800;color:#ffd866}
+        @media (max-width:600px){ .wordcloud-box{height:320px} h1{font-size:1.4rem} }
+    </style>
+<style>.fp-watermark{display:none!important;visibility:hidden!important}</style>
+</head>
+<body>
+    <div id="mtNav"></div>
+    <script>
+    // embed 模式（快捷分析弹窗）：去掉雪花/装饰、关闭 fullpage 分屏，改为流式阅读
+    (function(){
+        var p = new URLSearchParams(location.search);
+        if(p.get('embed') === '1' || p.get('hideNav') === '1'){
+            var s = document.createElement('style');
+            s.textContent = '#snow,.deco{display:none!important}' +
+                '.section{position:static!important;min-height:auto!important;padding:22px 16px!important}' +
+                '.fp-tableCell{height:auto!important}';
+            document.head.appendChild(s);
+            // 取消 fullpage 初始化（在下面的脚本执行前标记，待 DOMContentLoaded 时拦截）
+            window.__mtNoFullpage = true;
+        }
+    })();
+    </script>
+    <div id="snow"></div>
+    <script>
+    // 时间范围筛选（后端渲染，选择后带参数重载本页）
+    function trPad(n){ return n < 10 ? '0' + n : '' + n; }
+    function trFmt(d){ return d.getFullYear() + '-' + trPad(d.getMonth() + 1) + '-' + trPad(d.getDate()); }
+    function trCompute(preset){
+        var now = new Date();
+        if(preset === 'all') return null;
+        if(preset === 'thisyear') return [now.getFullYear() + '-01-01', trFmt(now)];
+        if(preset === 'lastyear'){ var y = now.getFullYear() - 1; return [y + '-01-01', y + '-12-31']; }
+        if(preset === 'oneyear'){ var d = new Date(now); d.setFullYear(d.getFullYear() - 1); return [trFmt(d), trFmt(now)]; }
+        if(preset === 'threemonth'){ var d2 = new Date(now); d2.setMonth(d2.getMonth() - 3); return [trFmt(d2), trFmt(now)]; }
+        if(preset === 'thismonth') return [now.getFullYear() + '-' + trPad(now.getMonth() + 1) + '-01', trFmt(now)];
+        if(preset === 'thisquarter'){
+            var q = Math.floor(now.getMonth() / 3) * 3;
+            return [trFmt(new Date(now.getFullYear(), q, 1)), trFmt(new Date(now.getFullYear(), q + 3, 0))];
+        }
+        if(preset === 'custom'){
+            var s = document.getElementById('trStart').value, e = document.getElementById('trEnd').value;
+            if(s && e) return [s, e];
+            return null;
+        }
+        return null;
+    }
+    function trReload(){
+        var preset = document.getElementById('trPreset').value;
+        var r = trCompute(preset);
+        var url = new URL(location.href);
+        if(r){
+            url.searchParams.set('start', r[0]);
+            url.searchParams.set('end', r[1]);
+        } else {
+            url.searchParams.delete('start');
+            url.searchParams.delete('end');
+        }
+        var title = new URLSearchParams(location.search).get('title') || '';
+        location.href = url.pathname + '?embed=1&title=' + encodeURIComponent(title) +
+            (url.searchParams.toString() ? '&' + url.searchParams.toString().replace(/^&/, '') : '');
+    }
+    // 是否处于时间范围筛选状态（与图表分析空状态提示一致）
+    function trInRange(){ var p = new URLSearchParams(location.search); return !!(p.get('start') && p.get('end')); }
+    function trRangeHint(txt){ return (trInRange() ? '该时间范围内' : '') + txt; }
+    </script>
+    <div class="mt-timerange" id="mtTimeRange" style="display:none;gap:8px;align-items:center;justify-content:center;padding:14px 12px 0;flex-wrap:wrap;position:relative;z-index:50">
+        <span style="color:#eafff4;opacity:.7;font-size:.85rem">时间范围</span>
+        <select id="trPreset" onchange="trReload()" style="padding:8px 10px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:rgba(0,0,0,.25);color:#eafff4;font-size:.85rem">
+            <option value="all">全部</option>
+            <option value="thisyear">今年</option>
+            <option value="lastyear">去年</option>
+            <option value="oneyear">近一年</option>
+            <option value="threemonth">近三月</option>
+            <option value="thismonth">本月</option>
+            <option value="thisquarter">本季度</option>
+            <option value="custom">自定义…</option>
+        </select>
+        <input id="trStart" type="date" style="padding:8px 10px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:rgba(0,0,0,.25);color:#eafff4;font-size:.85rem" disabled>
+        <span style="opacity:.6">至</span>
+        <input id="trEnd" type="date" style="padding:8px 10px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:rgba(0,0,0,.25);color:#eafff4;font-size:.85rem" disabled>
+        <script>
+        (function(){
+            var p = new URLSearchParams(location.search);
+            var embed = p.get('embed') === '1' || p.get('hideNav') === '1';
+            var s = p.get('start'), e = p.get('end');
+            var bar = document.getElementById('mtTimeRange');
+            if(embed || (s && e)) bar.style.display = 'flex';
+            if(s && e){
+                document.getElementById('trPreset').value = 'custom';
+                document.getElementById('trStart').value = s;
+                document.getElementById('trEnd').value = e;
+                document.getElementById('trStart').disabled = false;
+                document.getElementById('trEnd').disabled = false;
+            }
+        })();
+        </script>
+    </div>
+    <div class="report-export">
+        <button onclick="window.print()">导出 PDF</button>
+        <button onclick="alert('请用浏览器截图工具（Ctrl+Shift+X / F12）或系统截图保存为图片')">保存为图片</button>
+    </div>
+    <!-- 装饰雪花 -->
+    <span class="deco" style="top:8%;left:6%">❄️</span>
+    <span class="deco" style="top:14%;right:8%">❄️</span>
+    <span class="deco" style="top:40%;left:10%">🌟</span>
+    <span class="deco" style="top:62%;right:12%">❄️</span>
+    <span class="deco" style="top:78%;left:8%">🎄</span>
+    <span class="deco" style="top:30%;right:6%">✨</span>
+
+<div id="fullpage">
+
+    <!-- 第一屏：初识 -->
+    <div class="section">
+        <div class="card">
+            <div class="pair">
+                <div class="avatar-wrap">
+                    <div class="avatar-fallback">{{ my_nickname[:1] if my_nickname else '我' }}</div>
+                    <img class="avatar-img" src="{{my_avatar_path}}" onerror="this.style.display='none'">
+                </div>
+                <span class="bell">🔔</span>
+                <div class="avatar-wrap">
+                    <div class="avatar-fallback">{{ ta_nickname[:1] if ta_nickname else '友' }}</div>
+                    <img class="avatar-img" src="{{ta_avatar_path}}" onerror="this.style.display='none'">
+                </div>
+            </div>
+            <div class="nick">{{ my_nickname }}　&　{{ ta_nickname }}</div>
+            <p class="sub">我们第一次聊天在</p>
+            {% if start and end %}
+            <p class="sub" style="color:#ffd866">📅 统计范围：{{start}} ~ {{end}}</p>
+            {% endif %}
+            <p class="first-time" id="first_time">{{first_time}}</p>
+            <p class="sub">距今已有</p>
+            <div class="countdown">
+                <span id="t_d"></span><span id="t_h"></span><span id="t_m"></span><span id="t_s"></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 第二屏：词云 -->
+    <div class="section">
+        <div class="card">
+            <h1>🗯️ 你们说的最多的是</h1>
+            <div class="keyword">“{{keyword}}”<span class="num">{{keyword_max_num}} 次</span></div>
+            <div id="word_cloud" class="wordcloud-box"></div>
+            {% if dialogs %}
+            <div class="dialogs">
+                {% for dialog in dialogs %}
+                    {% if dialog[0][0]==0 %}
+                        <div class="bubble-row">
+                            <img class="avatar-img" style="position:static;width:34px;height:34px;border-radius:50%" src="{{ta_avatar_path}}" onerror="this.style.display='none'">
+                            <div>
+                                <div class="bubble left">{% for p in dialog[0][2][:-1] %}{{p}}<span style="color:#5c3a00;background:#ffe58f;padding:0 3px;border-radius:4px;font-weight:700">{{keyword}}</span>{% endfor %}{{dialog[0][2][-1]}}</div>
+                                <div class="bubble-time">{{dialog[0][3]}}</div>
+                            </div>
+                        </div>
+                        <div class="bubble-row me">
+                            <div>
+                                <div class="bubble right">{{dialog[1][2]}}</div>
+                                <div class="bubble-time">{{dialog[1][3]}}</div>
+                            </div>
+                        </div>
+                    {% endif %}
+                    {% if dialog[0][0]==1 %}
+                        <div class="bubble-row me">
+                            <div>
+                                <div class="bubble right">{% for p in dialog[0][2][:-1] %}{{p}}<span style="color:#5c3a00;background:#ffe58f;padding:0 3px;border-radius:4px;font-weight:700">{{keyword}}</span>{% endfor %}{{dialog[0][2][-1]}}</div>
+                                <div class="bubble-time">{{dialog[0][3]}}</div>
+                            </div>
+                        </div>
+                        <div class="bubble-row">
+                            <img class="avatar-img" style="position:static;width:34px;height:34px;border-radius:50%" src="{{ta_avatar_path}}" onerror="this.style.display='none'">
+                            <div>
+                                <div class="bubble left">{{dialog[1][2]}}</div>
+                                <div class="bubble-time">{{dialog[1][3]}}</div>
+                            </div>
+                        </div>
+                    {% endif %}
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- 第三屏：深夜聊天 -->
+    <div class="section">
+        <div class="card">
+            <h1>🌙 那些晚睡的夜</h1>
+            <p class="sub">最晚的一次聊天在 <b style="color:#7fd0ff">{{latest_time}}</b></p>
+            <p class="sub">这么晚了你们还在聊天，那天一定有难忘的回忆吧</p>
+            <p class="sub">你们都是 <b style="color:#ffd866">{{chat_time_label}}</b></p>
+            <p class="first-time">{{chat_time}}</p>
+            <p class="sub">你们一共发送了 <b style="color:#7fd0ff">{{chat_time_num}}</b> 条消息</p>
+            {% if latest_time_dialog %}
+            <div class="dialogs">
+                {% for dialog in latest_time_dialog %}
+                    {% if dialog[0]==0 %}
+                        <div class="bubble-row">
+                            <div><div class="bubble left">{{dialog[1]}}</div></div>
+                        </div>
+                    {% endif %}
+                    {% if dialog[0]==1 %}
+                        <div class="bubble-row me">
+                            <div><div class="bubble right">{{dialog[1]}}</div></div>
+                        </div>
+                    {% endif %}
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- 第四屏：全年数据 -->
+    <div class="section">
+        <div class="card">
+            <h1>📊 这一年</h1>
+            <div>
+                <span class="stat">总消息<b>{{total_msg_num}}</b></span>
+                <span class="stat">总字数<b>{{total_num}}</b></span>
+            </div>
+            <p class="sub" style="margin-top:18px">
+                <b style="color:#7fd0ff">{{max_month}}</b> 最活跃，发了 <b style="color:#7fd0ff">{{max_month_num}}</b> 条
+            </p>
+            <p class="sub">
+                <b style="color:#9fe6b0">{{min_month}}</b> 最安静，只有 <b style="color:#9fe6b0">{{min_month_num}}</b> 条
+            </p>
+        </div>
+    </div>
+
+    <!-- 第五屏：日历 + 表情 -->
+    <div class="section">
+        <div class="card">
+            <h1>🎄 {{year}} 年</h1>
+            <p class="sub">我们有 <b style="color:#7fd0ff">{{chat_days}}</b> 天在聊天</p>
+            <p class="sub">有你在的日子都很有意义！</p>
+            <p class="sub">这一年一共发了 <b style="color:#ffd866">{{emoji_total_num}}</b> 个表情包</p>
+            {% if emoji_url %}
+                <img class="emoji" src="{{emoji_url}}" onerror="this.style.display='none'">
+                <p class="sub">Ta 最常用的表情包，共 <b style="color:#ffd866">{{emoji_num}}</b> 次</p>
+            {% endif %}
+            <div id="calendar-chart" class="calendar-box"></div>
+        </div>
+    </div>
+
+    <!-- 第六屏：结束 -->
+    <div class="section">
+        <div class="card">
+            <div class="end-title">报告结束</div>
+            <p class="sub">感谢使用留痕分析工具 💙</p>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    // 雪花动画
+    document.addEventListener('DOMContentLoaded', function () {
+        var snow = document.getElementById('snow');
+        for (var i = 0; i < 40; i++) {
+            var s = document.createElement('div');
+            s.textContent = '❄';
+            s.style.cssText = 'position:fixed;top:-10vh;color:#cfe2ff;opacity:.7;font-size:' +
+                (Math.random() * 14 + 10) + 'px;left:' + (Math.random() * 100) + 'vw;' +
+                'animation:snowfall ' + (Math.random() * 12 + 8) + 's linear infinite;z-index:0;pointer-events:none';
+            snow.appendChild(s);
+        }
+    });
+    var stylesheet = document.createElement('style');
+    stylesheet.textContent = '@keyframes snowfall{to{transform:translateY(110vh)}}';
+    document.head.appendChild(stylesheet);
+</script>
+<script>
+    $(document).ready(function () {
+        if(window.__mtNoFullpage) return;   // embed 模式不启用全屏分屏滚动
+        $('#fullpage').fullpage();
+    });
+</script>
+<script>
+    var chart = echarts.init(document.getElementById('word_cloud'), 'dark', {renderer: 'canvas'});
+    var wordRaw = {{wordcloud_chart_data|safe}};
+    if (wordRaw) {
+        chart.setOption(wordRaw);
+    } else {
+        document.getElementById('word_cloud').innerHTML = '<div style="color:#9fb6d8;text-align:center;padding-top:160px">' + trRangeHint('暂无词云数据') + '</div>';
+    }
+</script>
+<script>
+    var calRaw = {{calendar_chart_data|safe}};
+    if (calRaw) {
+        var calChart = echarts.init(document.getElementById('calendar-chart'), 'dark', {renderer: 'canvas'});
+        calChart.setOption(calRaw);
+    } else {
+        document.getElementById('calendar-chart').innerHTML = '<div style="color:#9fb6d8;text-align:center;padding-top:100px">' + trRangeHint('暂无日历数据') + '</div>';
+    }
+</script>
+<script>
+    function getRTime() {
+        var tt = document.getElementById("first_time").innerText;
+        var EndTime = new Date(tt.replace(/-/g, '/'));
+        var NowTime = new Date();
+        var t = NowTime.getTime() - EndTime.getTime();
+        if (isNaN(t) || t < 0) t = 0;
+        var d = Math.floor(t / 1000 / 60 / 60 / 24);
+        var h = Math.floor(t / 1000 / 60 / 60 % 24);
+        var m = Math.floor(t / 1000 / 60 % 60);
+        var s = Math.floor(t / 1000 % 60);
+        document.getElementById("t_d").innerHTML = d + " 天";
+        document.getElementById("t_h").innerHTML = h + " 时";
+        document.getElementById("t_m").innerHTML = m + " 分";
+        document.getElementById("t_s").innerHTML = s + " 秒";
+    }
+    setInterval(getRTime, 1000);
+</script>
+<script>window.__mtWxid='{{wxid}}';</script>
+<script src="/memotrace/static/js/mt_nav.js?v=2"></script>
+</body>
+</html>

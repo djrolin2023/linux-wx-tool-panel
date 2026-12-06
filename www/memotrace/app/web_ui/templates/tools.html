@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>留痕 - 工具箱</title>
+    <style>
+        *{box-sizing:border-box}
+        body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;margin:0;background:#f5f7fa;color:#333;font-size:14px}
+        .container{max-width:900px;margin:0 auto;padding:20px}
+        .header{margin-bottom:20px}
+        h1{margin:0;font-size:1.4rem;color:#1a1a2e}
+        .subtitle{font-size:.85rem;color:#666;margin-top:4px}
+        .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+        .card{background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:16px}
+        .card h3{margin:0 0 10px;font-size:1rem;color:#1677ff}
+        .card p{font-size:.82rem;color:#666;margin:0 0 12px;line-height:1.5}
+        .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+        input[type=text],select{padding:6px 10px;border:1px solid #d9d9d9;border-radius:4px;font-size:.85rem;min-width:180px}
+        button{padding:6px 14px;border:none;border-radius:4px;cursor:pointer;font-size:.82rem;transition:opacity .2s}
+        button:hover{opacity:.85}
+        .btn-primary{background:#1677ff;color:#fff}
+        .btn-default{background:#f0f0f0;color:#333;border:1px solid #d9d9d9}
+        .btn-success{background:#52c41a;color:#fff}
+        .btn-warning{background:#faad14;color:#fff}
+        .result{background:#f6ffed;border:1px solid #b7eb8f;border-radius:6px;padding:12px;margin-top:10px;max-height:300px;overflow-y:auto;white-space:pre-wrap;font-size:.8rem;color:#333;display:none}
+        .result.error{background:#fff2f0;border-color:#ffccc7}
+        .loading{color:#1677ff;font-size:.8rem;margin-top:6px}
+        .contacts-select{max-width:260px}
+        .tip{font-size:.75rem;color:#999;margin-top:6px}
+        #toolModalBox.fullscreen{top:0!important;left:0!important;right:0!important;bottom:0!important;border-radius:0!important}
+        #toolFullscreenBtn{display:none}
+        /* 模态框统一跟随主题 */
+        #toolModal{background:rgba(0,0,0,.55)}
+        #toolModalBox{background:var(--mt-card);border:1px solid var(--mt-line);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+        #toolModalHeader{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--mt-card2);border-bottom:1px solid var(--mt-line);color:var(--mt-text);flex:0 0 auto}
+        #toolModalTitle{font-weight:600;color:var(--mt-text)}
+        .tool-modal-btn{background:var(--mt-green-soft);border:none;color:var(--mt-text);padding:5px 12px;border-radius:6px;cursor:pointer;font-size:.85rem;margin-right:8px}
+        .tool-modal-btn:hover{background:var(--mt-green);color:#fff}
+        .tool-modal-close{background:var(--mt-green-soft);border:none;color:var(--mt-text);padding:5px 14px;border-radius:6px;cursor:pointer;font-size:.85rem}
+        .tool-modal-close:hover{background:var(--mt-danger);color:#fff}
+        #toolText{background:var(--mt-card)!important;color:var(--mt-text)!important}
+        /* 自动解密卡片 */
+        #decCard .dec-card-title{display:flex!important;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;visibility:visible!important}
+        #decCard .dec-card-title h3{margin:0!important;display:block!important;visibility:visible!important}
+        #decCard .dec-head{display:flex!important;align-items:center;gap:10px;visibility:visible!important}
+        #decCard .dec-combo{display:flex!important;align-items:flex-start;gap:18px;flex-wrap:wrap;margin-bottom:8px;visibility:visible!important}
+        #decCard .dec-settings{display:flex!important;flex-direction:column;gap:6px;margin-bottom:0}
+        .dec-switch{position:relative;display:inline-block!important;width:42px;height:22px;margin:0;visibility:visible!important}
+        .dec-slider{position:absolute;cursor:pointer;inset:0;background:#c8c8c8;border-radius:22px;transition:.2s;visibility:visible!important}
+        .dec-slider:before{position:absolute;content:"";height:16px;width:16px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s;visibility:visible!important}
+        .dec-status-text{font-size:.82rem;color:var(--mt-muted,#888)}
+        .dec-switch input{opacity:0;width:0;height:0;margin:0;position:absolute}
+        .dec-switch input:checked+.dec-slider{background:#52c41a!important}
+        .dec-switch input:checked+.dec-slider:before{transform:translateX(20px)}
+        .dec-settings-label{font-size:.85rem;color:var(--mt-text,#1a1a2e)}
+        .dec-settings-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+        .dec-number{width:80px;padding:5px 8px;border:1px solid var(--mt-line,#d9d9d9);border-radius:4px;font-size:.85rem;text-align:center;background:var(--mt-card2,#fff);color:var(--mt-text,#1a1a2e)}
+        .dec-unit-select{min-width:90px;padding:5px 28px 5px 10px;border:1px solid var(--mt-line,#d9d9d9);border-radius:4px;font-size:.85rem;background:var(--mt-card2,#fff) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b949e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center;color:var(--mt-text,#1a1a2e);cursor:pointer;appearance:auto;-webkit-appearance:menulist;-moz-appearance:menulist}
+        .dec-number:disabled,.dec-unit-select:disabled{opacity:.5;background:var(--mt-card2,#f0f0f0);color:var(--mt-muted,#999);cursor:not-allowed;border-color:var(--mt-line,#e0e0e0)}
+        /* 开关 + 间隔 + 时间 同一行 */
+        .dec-status-row-inline{display:flex;gap:24px;flex-wrap:wrap;align-items:center}
+        .dec-status-row-inline>div{display:flex;flex-direction:row;align-items:center;gap:6px}
+        .dec-status-label{font-size:.78rem;color:var(--mt-muted,#8b949e);white-space:nowrap}
+        .dec-status-value{font-size:.9rem;color:var(--mt-text,#e6edf3);font-weight:600;letter-spacing:.2px;white-space:nowrap}
+    </style>
+    <link rel="stylesheet" href="/memotrace/static/css/theme.css">
+</head>
+<body>
+<div id="mtNav"></div>
+<div class="container">
+    <div class="header">
+        <h1>&#x1F527; 工具箱</h1>
+        <div class="subtitle">全局搜索、年度报告、词云等常用工具</div>
+    </div>
+
+    <div class="grid">
+        <!-- 全局搜索 -->
+        <div class="card">
+            <h3>&#x1F50D; 全局消息搜索</h3>
+            <p>跨所有联系人搜索关键词，快速定位聊天记录。</p>
+            <div class="toolbar">
+                <input type="text" id="searchKeyword" placeholder="输入关键词..." onkeydown="if(event.key==='Enter')doSearch()">
+                <button class="btn-primary" onclick="doSearch()">搜索</button>
+            </div>
+            <div class="tip">默认最多返回 50 条结果</div>
+        </div>
+
+        <!-- 年度报告 -->
+        <div class="card">
+            <h3>&#x1F384; 年度报告</h3>
+            <p>为指定好友生成年度聊天报告（ christmas 风格）。</p>
+            <div class="toolbar">
+                <select id="reportContact" class="contacts-select"></select>
+                <button class="btn-success" onclick="openReport()">生成报告</button>
+            </div>
+            <div class="tip">请选择有聊天记录的联系人</div>
+        </div>
+
+        <!-- 词云分析 -->
+        <div class="card">
+            <h3>&#x2601; 词云分析</h3>
+            <p>为指定联系人生成聊天词云。</p>
+            <div class="toolbar">
+                <select id="wordcloudContact" class="contacts-select"></select>
+                <button class="btn-warning" onclick="openWordcloud()">生成词云</button>
+            </div>
+            <div class="tip">词云会统计出现频率最高的关键词</div>
+        </div>
+
+        <!-- 导出 -->
+        <div class="card">
+            <h3>&#x1F4E4; 导出聊天记录</h3>
+            <p>将聊天记录导出为 HTML / CSV / 数据库文件，可离线查看或备份。</p>
+            <div class="toolbar" style="flex-wrap:wrap">
+                <select id="exportContact" class="tool-sel" style="min-width:170px"></select>
+                <button class="btn-primary" onclick="exportContactChat()">导出该联系人</button>
+            </div>
+            <div class="tip">选择联系人后导出；批量导出请到 <a href="javascript:void(0)" onclick="openToolModal('导出聊天记录', '/memotrace/export?embed=1', {large:true})" style="color:#1677ff;text-decoration:underline">导出页</a></div>
+        </div>
+
+        <!-- 数据库状态 -->
+        <div class="card">
+            <h3>&#x1F4BE; 数据库状态</h3>
+            <p>查看当前连接的数据库和账号信息。</p>
+            <div class="toolbar">
+                <button class="btn-default" onclick="loadDbStatus()">刷新状态</button>
+            </div>
+            <div class="tip">点击查看当前数据库与账号信息</div>
+        </div>
+
+        <!-- 自动解密 -->
+        <div class="card" id="decCard" style="display:block!important;visibility:visible!important">
+            <div class="dec-card-title" style="display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;flex-wrap:wrap!important;margin-bottom:10px!important;visibility:visible!important;min-height:24px!important">
+                <h3 style="display:block!important;visibility:visible!important;margin:0!important">&#x1F510; 自动解密</h3>
+                <div class="dec-head" style="display:flex!important;align-items:center!important;gap:10px!important;visibility:visible!important">
+                    <label class="dec-switch" style="display:inline-block!important;width:42px!important;height:22px!important;margin:0!important;visibility:visible!important;position:relative!important">
+                        <input type="checkbox" id="decEnabled" style="position:absolute!important;opacity:0!important;width:100%!important;height:100%!important;margin:0!important;cursor:pointer!important">
+                        <span class="dec-slider" style="display:block!important;position:absolute!important;inset:0!important;background:#c8c8c8!important;border-radius:22px!important;visibility:visible!important"></span>
+                    </label>
+                    <span id="decStatusText" class="dec-status-text" style="visibility:visible!important">--</span>
+                </div>
+            </div>
+            <div class="dec-combo" style="display:flex!important;align-items:flex-start!important;gap:18px!important;flex-wrap:wrap!important;margin-bottom:8px!important;visibility:visible!important">
+                <div class="dec-settings" id="decSettings">
+                    <div class="dec-settings-label">解密间隔</div>
+                    <div class="dec-settings-controls">
+                        <input type="number" class="dec-number" id="decValue" min="1" value="30" placeholder="30">
+                        <select class="dec-unit-select" id="decUnit">
+                            <option value="minute" selected>分钟</option>
+                            <option value="hour">小时</option>
+                            <option value="day">天</option>
+                            <option value="month">月</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="dec-status-row-inline">
+                    <div><span class="dec-status-label">上次解密</span><span class="dec-status-value" id="decLast">—</span></div>
+                    <div><span class="dec-status-label">下次解密</span><span class="dec-status-value" id="decNext">—</span></div>
+                </div>
+            </div>
+            <div class="tip">开启后按间隔自动解密；手动触发请使用顶栏按钮</div>
+        </div>
+    </div>
+</div>
+
+<!-- 页内模态框：可承载 iframe(报告/词云) 或 文本(搜索/状态) -->
+<div id="toolModal" style="display:none;position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.55)" onclick="if(event.target===this)closeToolModal()">
+    <div id="toolModalBox" style="position:absolute;top:5%;left:5%;right:5%;bottom:5%;display:flex;flex-direction:column;background:var(--mt-card);border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.25)">
+        <div id="toolModalHeader">
+            <span id="toolModalTitle">工具</span>
+            <span>
+                <button id="toolFullscreenBtn" class="tool-modal-btn" onclick="exitFullscreen()">取消全屏 ⤡</button>
+                <button onclick="closeToolModal()" class="tool-modal-close">关闭 ✕</button>
+            </span>
+        </div>
+        <iframe id="toolFrame" style="flex:1;border:none;width:100%;height:100%;display:none;background:var(--mt-card)"></iframe>
+        <pre id="toolText" style="flex:1;margin:0;padding:16px;overflow:auto;white-space:pre-wrap;font-size:.82rem;line-height:1.7;display:none;background:var(--mt-card);color:var(--mt-text)"></pre>
+        <div id="toolHtml" style="flex:1;margin:0;padding:0;overflow:auto;display:none"></div>
+    </div>
+</div>
+
+<script>
+function openToolModal(title, url, opts){
+    opts = opts || {};
+    var m = document.getElementById('toolModal');
+    var box = document.getElementById('toolModalBox');
+    document.getElementById('toolModalTitle').textContent = title;
+    var frame = document.getElementById('toolFrame');
+    var txt = document.getElementById('toolText');
+    txt.style.display = 'none';
+    txt.textContent = '';
+    frame.style.display = 'block';
+    // 工具箱弹出层内嵌 iframe：附加 embed=1 让被加载页面(报告/词云)不渲染 TAB 导航栏
+    frame.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'embed=1';
+    if(opts.fullscreen){
+        box.classList.add('fullscreen');
+        document.getElementById('toolFullscreenBtn').style.display = 'inline-block';
+    } else {
+        box.classList.remove('fullscreen');
+        document.getElementById('toolFullscreenBtn').style.display = 'none';
+    }
+    m.style.display = 'block';
+}
+function openTextModal(title, text, isError){
+    var m = document.getElementById('toolModal');
+    document.getElementById('toolModalTitle').textContent = title;
+    var frame = document.getElementById('toolFrame');
+    var txt = document.getElementById('toolText');
+    frame.style.display = 'none';
+    frame.src = 'about:blank';
+    txt.style.display = 'block';
+    txt.textContent = text || '';
+    txt.style.background = 'var(--mt-card)';
+    txt.style.borderTop = isError ? '3px solid var(--mt-danger)' : '3px solid var(--mt-ok)';
+    m.style.display = 'block';
+}
+function openHtmlModal(title, html){
+    var m = document.getElementById('toolModal');
+    document.getElementById('toolModalTitle').textContent = title;
+    var frame = document.getElementById('toolFrame');
+    var txt = document.getElementById('toolText');
+    var htm = document.getElementById('toolHtml');
+    frame.style.display = 'none';
+    frame.src = 'about:blank';
+    txt.style.display = 'none';
+    htm.style.display = 'block';
+    htm.innerHTML = html || '';
+    m.style.display = 'block';
+}
+function closeToolModal(){
+    var m = document.getElementById('toolModal');
+    m.style.display = 'none';
+    document.getElementById('toolFrame').src = 'about:blank';
+    var txt = document.getElementById('toolText');
+    txt.style.display = 'none';
+    txt.textContent = '';
+    var htm = document.getElementById('toolHtml');
+    if(htm){ htm.style.display = 'none'; htm.innerHTML = ''; }
+    exitFullscreen();
+}
+function exitFullscreen(){
+    var box = document.getElementById('toolModalBox');
+    if(box) box.classList.remove('fullscreen');
+    var fb = document.getElementById('toolFullscreenBtn');
+    if(fb) fb.style.display = 'none';
+}
+function showToast(m){
+    var t = document.getElementById('toast');
+    if(!t){
+        t = document.createElement('div');
+        t.id = 'toast';
+        t.style.cssText = 'position:fixed;left:50%;top:20px;transform:translateX(-50%);background:rgba(0,0,0,.82);color:#fff;padding:8px 16px;border-radius:6px;z-index:9999;opacity:0;transition:opacity .25s;font-size:.85rem;pointer-events:none';
+        document.body.appendChild(t);
+    }
+    t.textContent = m;
+    t.style.opacity = 1;
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function(){ t.style.opacity = 0; }, 2200);
+}
+document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape'){
+        var m = document.getElementById('toolModal');
+        if(m && m.style.display === 'block'){
+            var box = document.getElementById('toolModalBox');
+            if(box && box.classList.contains('fullscreen')){
+                exitFullscreen();   // ESC: 退出全屏但保留弹窗
+            } else {
+                closeToolModal();   // 再次 ESC: 关闭弹窗
+            }
+        }
+    }
+});
+
+function loadContacts(){
+    fetch('/memotrace/api/wx_info?t=' + Date.now())
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+            if(!d.db_connected){
+                fillSelect('reportContact', []);
+                fillSelect('wordcloudContact', []);
+                // 禁用具选择器
+                var rc = document.getElementById('reportContact');
+                var wc = document.getElementById('wordcloudContact');
+                if(rc){
+                    rc.innerHTML = '<option value="">' + (d.need_key ? '⚠ 请先输入解密密钥' : '⚠ 数据库未连接') + '</option>';
+                    rc.disabled = true;
+                }
+                if(wc){
+                    wc.innerHTML = '<option value="">' + (d.need_key ? '⚠ 请先输入解密密钥' : '⚠ 数据库未连接') + '</option>';
+                    wc.disabled = true;
+                }
+                return;
+            }
+            return fetch('/memotrace/api/contact_list?t=' + Date.now());
+        })
+        .then(function(r){
+            if(!r) return;
+            return r.json();
+        })
+        .then(function(d){
+            if(!d) return;
+            var contacts = d.contacts || [];
+            fillSelect('reportContact', contacts);
+            fillSelect('wordcloudContact', contacts);
+            fillSelect('exportContact', contacts);
+        });
+}
+
+function fillSelect(id, contacts){
+    var sel = document.getElementById(id);
+    if(!sel) return;
+    sel.innerHTML = '';
+    var opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '请选择联系人';
+    sel.appendChild(opt);
+    for(var i=0;i<contacts.length;i++){
+        var c = contacts[i];
+        var o = document.createElement('option');
+        o.value = c.wxid;
+        o.textContent = (c.name || c.wxid) + ' (' + (c.msg_count || 0) + ')';
+        sel.appendChild(o);
+    }
+}
+
+function doSearch(){
+    var kw = document.getElementById('searchKeyword').value.trim();
+    if(!kw){ showToast('请输入搜索关键词'); return; }
+    var url = '/memotrace/search?keyword=' + encodeURIComponent(kw);
+    window.open(url, '_blank', 'width=1000,height=760,toolbar=no,menubar=no,location=no,status=no,resizable=yes,scrollbars=yes');
+}
+
+function exportContactChat(){
+    var sel = document.getElementById('exportContact');
+    if(!sel){ return; }
+    if(!sel.value){
+        if(sel.disabled){
+            alert('数据库未连接，请在配置面板输入解密密钥后重试');
+        } else {
+            alert('请选择联系人');
+        }
+        return;
+    }
+    var wxid = sel.value;
+    // 直接打开该联系人的聊天记录窗口（网页版，含文字与媒体），不再跳转到批量导出页
+    var url = '/memotrace/preview/' + encodeURIComponent(wxid) + '/';
+    window.open(url, '_blank', 'width=1100,height=820,toolbar=no,menubar=no,location=no,status=no,resizable=yes,scrollbars=yes');
+}
+
+function openReport(){
+    var sel = document.getElementById('reportContact');
+    var wxid = sel.value;
+    if(!wxid){
+        if(sel.disabled){
+            alert('数据库未连接，请在配置面板输入解密密钥后重试');
+        } else {
+            alert('请选择联系人');
+        }
+        return;
+    }
+    var name = sel.options[sel.selectedIndex].textContent || wxid;
+    window.open('/memotrace/christmas/' + encodeURIComponent(wxid) + '?embed=1', '_blank', 'width=1100,height=820,toolbar=no,menubar=no,location=no,status=no,resizable=yes,scrollbars=yes');
+}
+
+function openWordcloud(){
+    var sel = document.getElementById('wordcloudContact');
+    var wxid = sel.value;
+    if(!wxid){
+        if(sel.disabled){
+            alert('数据库未连接，请在配置面板输入解密密钥后重试');
+        } else {
+            alert('请选择联系人');
+        }
+        return;
+    }
+    var name = sel.options[sel.selectedIndex].textContent || wxid;
+    window.open('/memotrace/wordcloud_page/' + encodeURIComponent(wxid) + '?embed=1', '_blank', 'width=1100,height=820,toolbar=no,menubar=no,location=no,status=no,resizable=yes,scrollbars=yes');
+}
+
+function loadDbStatus(){
+    openHtmlModal('数据库状态', '<div style="padding:24px;color:#888">加载中...</div>');
+    fetch('/memotrace/api/wx_info?t=' + Date.now())
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+            var conn = d.db_connected
+                ? '<span style="color:var(--mt-ok);font-weight:600">● 已连接</span>'
+                : '<span style="color:var(--mt-danger);font-weight:600">● 未连接</span>';
+            var html = '';
+            html += '<div style="padding:20px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;color:var(--mt-text);max-width:900px;margin:0 auto">';
+            html += '<div style="display:flex;align-items:center;gap:14px;margin-bottom:18px">';
+            if(d.avatar) html += '<img src="'+d.avatar+'" style="width:56px;height:56px;border-radius:50%;object-fit:cover;border:1px solid var(--mt-line)">';
+            html += '<div><div style="font-size:1.2rem;font-weight:700">'+(d.nickname||d.wxid||'未知')+'</div>';
+            html += '<div style="color:var(--mt-muted);font-size:.85rem;margin-top:2px">微信号: '+(d.wechat_id||'(未获取)')+'</div></div></div>';
+            html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:18px">';
+            html += statCard('微信ID', d.wxid||'未检测');
+            html += statCard('数据库目录', d.db_dir||'未找到');
+            html += statCard('已发现账号数', (d.total_accounts||0));
+            html += statCard('连接状态', conn);
+            html += '</div>';
+            if(d.db_files){
+                html += '<h3 style="margin:4px 0 10px;font-size:.95rem;color:var(--mt-text)">数据库文件</h3>';
+                html += '<table style="width:100%;border-collapse:collapse;font-size:.82rem;background:var(--mt-card);border:1px solid var(--mt-line);border-radius:8px;overflow:hidden">';
+                html += '<thead><tr style="background:var(--mt-card2);text-align:left;color:var(--mt-muted)"><th style="padding:8px 10px">类型</th><th style="padding:8px 10px">文件名</th><th style="padding:8px 10px">大小</th><th style="padding:8px 10px">状态</th></tr></thead><tbody>';
+                for(var k in d.db_files){
+                    var f=d.db_files[k];
+                    html += '<tr style="border-top:1px solid var(--mt-line)"><td style="padding:8px 10px;font-weight:600;color:var(--mt-text)">'+k+'</td><td style="padding:8px 10px;color:var(--mt-text)">'+f.name+'</td><td style="padding:8px 10px;color:var(--mt-text)">'+f.size_mb+' MB</td><td style="padding:8px 10px;color:var(--mt-ok)">正常</td></tr>';
+                }
+                html += '</tbody></table>';
+            }
+            html += '</div>';
+            openHtmlModal('数据库状态', html);
+        }).catch(function(e){
+            openHtmlModal('数据库状态', '<div style="padding:24px;color:var(--mt-danger)">请求失败: '+(e&&e.message?e.message:e)+'</div>');
+        });
+    }
+function statCard(label, val){
+    return '<div style="background:var(--mt-card2);border:1px solid var(--mt-line);border-radius:8px;padding:12px 14px"><div style="color:var(--mt-muted);font-size:.72rem;margin-bottom:6px">'+label+'</div><div style="font-size:.95rem;font-weight:600;word-break:break-all;color:var(--mt-text)">'+val+'</div></div>';
+}
+
+// ===================================================================
+//  自动解密卡片逻辑（总览页已移除，迁移到此卡片）
+// ===================================================================
+(function(){
+    var $ = function(id){ return document.getElementById(id); };
+    var enabled = $('decEnabled'), value = $('decValue'),
+        unitBox = $('decUnit'), last = $('decLast'), next = $('decNext'),
+        statusText = $('decStatusText'), settings = $('decSettings');
+    var bounds = {minute:[5,59], hour:[1,23], day:[1,30], month:[1,12]};
+    var pollTimer = null;
+
+    function getUnit(){ return unitBox.value || 'minute'; }
+    function setUnit(u){ unitBox.value = u || 'minute'; }
+    function setStatusText(t){
+        statusText.textContent = t || '--';
+        statusText.style.color = enabled.checked ? '#52c41a' : '#888';
+    }
+    function applyBounds(){
+        var b = bounds[getUnit()] || [1,9999];
+        value.min = b[0]; value.max = b[1];
+        if(+value.value < b[0]) value.value = b[0];
+        if(+value.value > b[1]) value.value = b[1];
+    }
+    function refresh(data){
+        var cfg = data.config || {};
+        enabled.checked = !!cfg.enabled;
+        setUnit(cfg.unit || 'minute');
+        value.value = (cfg.value != null) ? cfg.value : 30;
+        applyBounds();
+        var on = enabled.checked;
+        value.disabled = !on;
+        unitBox.disabled = !on;
+        settings.style.opacity = on ? '1' : '.55';
+        last.textContent = data.last_decrypt_time || '—';
+        next.textContent = (cfg.enabled && data.next_decrypt_time) ? data.next_decrypt_time : '—';
+        setStatusText(cfg.enabled ? '已开启' : '已关闭');
+        if(data.running){
+            setStatusText('解密中…');
+            poll();
+        }
+    }
+    function poll(){
+        if(pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(function(){
+            fetch('/memotrace/api/auto_decrypt?t=' + Date.now())
+                .then(function(r){ return r.json(); })
+                .then(function(d){
+                    if(!d.running){ clearInterval(pollTimer); pollTimer = null; refresh(d); }
+                }).catch(function(){ clearInterval(pollTimer); pollTimer = null; });
+        }, 2000);
+    }
+    function load(){
+        fetch('/memotrace/api/auto_decrypt?t=' + Date.now())
+            .then(function(r){ return r.json(); })
+            .then(refresh)
+            .catch(function(){ setStatusText('加载失败'); });
+    }
+    function saveConfig(){
+        var b = bounds[getUnit()] || [1,9999];
+        var v = Math.max(b[0], Math.min(b[1], parseInt(value.value,10) || b[0]));
+        value.value = v;
+        fetch('/memotrace/api/auto_decrypt', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({enabled: enabled.checked, value: v, unit: getUnit()})
+        }).then(function(r){ return r.json(); })
+          .then(function(d){ refresh(d); if(d.running) poll(); })
+          .catch(function(){ setStatusText('保存失败'); });
+    }
+    unitBox.addEventListener('change', function(){ applyBounds(); saveConfig(); });
+    enabled.addEventListener('change', saveConfig);
+    value.addEventListener('change', function(){ applyBounds(); saveConfig(); });
+    load();
+})();
+
+loadContacts();
+</script>
+    <script src="/memotrace/static/js/mt_nav.js?v=2"></script>
+</body>
+</html>

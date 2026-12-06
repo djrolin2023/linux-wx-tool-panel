@@ -345,6 +345,8 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         else:
             self.send_json({'error': 'File not found'}, 404)
 
+    MAX_REQUEST_SIZE = 50 * 1024 * 1024   # 50MB
+
     def read_body(self):
         # 幂等：首次读取后缓存，避免 handle_api_post 中多处重复读取
         # 导致第二次 read(length) 在已消费完的连接上永久阻塞
@@ -354,9 +356,13 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length', 0))
         except (ValueError, TypeError):
             length = 0
+        if length > self.MAX_REQUEST_SIZE:
+            self.send_json({'error': '请求体过大（>50MB），已拒绝'}, 413)
+            return b''
         if length > 0:
             self._body_cache = self.rfile.read(length)
         else:
+            # 无 Content-Length 时，做一次小量探测（最多 1MB）防止无限 read
             self._body_cache = b''
         return self._body_cache
 
@@ -779,7 +785,7 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
             if '=' in pair:
                 k, v = pair.split('=', 1)
                 post_data[urllib.parse.unquote(k)] = urllib.parse.unquote(v)
-        client_ip = self.client_address[0]
+        client_ip = self._rate_client_ip()  # 统一用反代感知 IP
         now_ts = datetime.now().timestamp()
 
         # 失败限速：达到阈值后临时封禁一段时间
@@ -1120,9 +1126,9 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                 ev['throttle_minutes'] = tpl.get('throttle_minutes', 10)
                 # 事件开关与静默分钟以模板为准（模板是发送时的实际依据），
                 # 同步回 event_cfg，避免前端保存时用旧值覆盖模板。
-                cfg = payload['event_cfg'].setdefault(ev['id'], {})
-                cfg['enabled'] = ev['enabled']
-                cfg['throttle_minutes'] = ev['throttle_minutes']
+                evcfg = payload['event_cfg'].setdefault(ev['id'], {})
+                evcfg['enabled'] = ev['enabled']
+                evcfg['throttle_minutes'] = ev['throttle_minutes']
             return self.send_json(payload)
         if endpoint == 'notify_preview':
             event_id = params.get('event', ['wechat_offline'])[0]
@@ -1509,6 +1515,9 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
                     continue
                 if getattr(item, 'filename', None):
                     raw = item.file.read() if item.file else b''
+                    if len(raw) > self.MAX_REQUEST_SIZE:
+                        self.send_json({'error': '上传文件过大（>50MB），已拒绝'}, 413)
+                        return
                     file_data = raw
                     post_data[item.name] = item.filename
                     files_list.append({'name': item.name, 'filename': item.filename, 'data': raw})

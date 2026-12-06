@@ -1,0 +1,23 @@
+<!-- 聊天榜单 -->
+<section class="ov-rank">
+    <div class="ov-rank-head">
+        <h3>聊天榜单</h3>
+        <button id="ovRankSortBtn" class="ov-rank-sort" onclick="ovToggleRankSort()" title="切换排序维度">按字数</button>
+    </div>
+    <div id="ovRangeLabel" class="ov-range-label">📅 全部时间</div>
+    {% if contact_topN %}
+    <div class="rank-list" id="contactTopNList">
+        {% for contact,msg_num,text_length in contact_topN %}
+        <a class="rank-item" href="/memotrace/preview/{{contact.wxid}}/?hideNav=1" target="_blank" rel="noopener" style="text-decoration:none" onclick="openPreview(event,this)">
+            <img src="{{contact.smallHeadImgUrl}}" onerror="this.style.visibility='hidden'">
+            <div style="min-width:0">
+                <div class="rn">{{contact.remark}}</div>
+                <div class="rc"><span class="num">{{msg_num}}</span> 条消息 · {{text_length}} 字</div>
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty">暂无聊天记录</div>
+    {% endif %}
+</section>

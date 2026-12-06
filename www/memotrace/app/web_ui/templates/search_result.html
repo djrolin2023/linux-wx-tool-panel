@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>全局搜索结果</title>
+  <link rel="stylesheet" href="/memotrace/static/css/style.css?v=2">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin:0; background:#f5f5f5; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif; color:#222; }
+    .wrap { max-width:820px; margin:0 auto; padding:16px; }
+    .head { display:flex; align-items:center; gap:10px; padding:10px 4px 14px; border-bottom:1px solid #e8e8e8; margin-bottom:14px; }
+    .head h2 { margin:0; font-size:1.1rem; }
+    .head .kw { color:#1677ff; font-weight:700; }
+    .head .cnt { color:#999; font-size:.85rem; margin-left:auto; }
+    .loading, .empty { text-align:center; color:#999; padding:60px 0; }
+    .item { margin-bottom:18px; }
+    .item .meta { font-size:.78rem; color:#999; margin-bottom:6px; display:flex; align-items:center; gap:8px; }
+    .item .meta .name { color:#1677ff; font-weight:600; }
+    .row { display:flex; margin:4px 0; }
+    .row.me { justify-content:flex-end; }
+    .bubble { max-width:80%; padding:9px 13px; border-radius:10px; line-height:1.6; font-size:.92rem; word-break:break-word; white-space:pre-wrap; }
+    .row.ta .bubble { background:#fff; border:1px solid #eee; }
+    .row.me .bubble { background:#95ec69; }
+    .err { color:#ff4d4f; text-align:center; padding:40px 0; }
+    .ctx-btn { border:1px solid #d9d9d9; background:#fff; color:#1677ff; font-size:.72rem; border-radius:4px; padding:2px 8px; cursor:pointer; }
+    .ctx-btn:hover { background:#e6f4ff; }
+    .more { display:block; width:100%; padding:10px; margin-top:8px; border:1px solid #d9d9d9; border-radius:6px; background:#fff; color:#1677ff; cursor:pointer; }
+    .overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:99; }
+    .panel { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(720px,92vw); max-height:80vh; overflow:auto; background:#fff; border-radius:10px; padding:16px; }
+    .panel h3 { margin:0 0 12px; font-size:1rem; }
+    .panel .close { float:right; border:none; background:none; font-size:1.2rem; cursor:pointer; color:#999; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <h2>全局搜索：<span class="kw" id="kw"></span></h2>
+      <span class="cnt" id="cnt"></span>
+    </div>
+    <div id="body"><div class="loading">搜索中...</div></div>
+    <button class="more" id="more" style="display:none" onclick="loadMore()">加载更多</button>
+  </div>
+  <div class="overlay" id="overlay" onclick="if(event.target===this) closeCtx()">
+    <div class="panel">
+      <button class="close" onclick="closeCtx()">×</button>
+      <h3>上下文对话</h3>
+      <div id="ctxBody"><div class="loading">加载中...</div></div>
+    </div>
+  </div>
+  <script>
+    var kw = new URLSearchParams(location.search).get('keyword') || '';
+    var wxidFilter = new URLSearchParams(location.search).get('wxid') || '';
+    var PAGE = 30, offset = 0, total = 0;
+    document.getElementById('kw').textContent = kw;
+    function esc(s){ return (s==null?'':String(s)).replace(/[&<>]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); }
+
+    function search(reset){
+      if(reset){ offset = 0; document.getElementById('body').innerHTML = '<div class="loading">搜索中...</div>'; }
+      fetch('/memotrace/api/search_messages', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({wxid:wxidFilter, keyword:kw, limit:PAGE, offset:offset, max_len:200})
+      }).then(function(r){ return r.json(); }).then(function(d){
+        var body = document.getElementById('body');
+        if(d.error){
+          body.innerHTML = '<div class="err">⚠ ' + esc(d.error) + '</div>';
+          return;
+        }
+        var list = d.dialogs || [];
+        total = d.total || list.length;
+        document.getElementById('cnt').textContent = '共 ' + total + ' 条' + (d.engine === 'fts5' ? '（索引）' : '');
+        if(!list.length && reset){
+          body.innerHTML = '<div class="empty">未找到匹配消息</div>';
+          return;
+        }
+        var html = reset ? '' : body.innerHTML;
+        list.forEach(function(it){
+          var isMe = it.is_send === 1 || it.is_send === true;
+          var name = it.contact || it.wxid || '未知';
+          var text = it.text || '';
+          var time = it.time || '';
+          html += '<div class="item">';
+          html += '<div class="meta"><span class="name">'+esc(name)+'</span><span>'+esc(time)+'</span>';
+          if(it.local_id){
+            html += '<button class="ctx-btn" onclick="showCtx(\''+esc(it.wxid)+'\','+it.local_id+')">上下文</button>';
+          }
+          html += '</div>';
+          html += '<div class="row '+(isMe?'me':'ta')+'"><div class="bubble">'+esc(text)+'</div></div>';
+          html += '</div>';
+        });
+        body.innerHTML = html;
+        offset += list.length;
+        document.getElementById('more').style.display = (offset < total && list.length) ? 'block' : 'none';
+      }).catch(function(e){
+        document.getElementById('body').innerHTML = '<div class="err">请求失败: ' + esc(e && e.message ? e.message : e) + '</div>';
+      });
+    }
+    function loadMore(){ search(false); }
+    function closeCtx(){ document.getElementById('overlay').style.display = 'none'; }
+    function showCtx(wxid, localId){
+      document.getElementById('overlay').style.display = 'block';
+      document.getElementById('ctxBody').innerHTML = '<div class="loading">加载中...</div>';
+      fetch('/memotrace/api/search/context', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({wxid:wxid, local_id:localId, before:12, after:12})
+      }).then(function(r){ return r.json(); }).then(function(d){
+        var out = d.messages || [];
+        if(!out.length){ document.getElementById('ctxBody').innerHTML = '<div class="empty">暂无上下文</div>'; return; }
+        document.getElementById('ctxBody').innerHTML = out.map(function(m){
+          var isMe = m.is_send === 1 || m.is_send === true;
+          return '<div class="row '+(isMe?'me':'ta')+'"><div class="bubble" style="max-width:86%">'
+            + '<div style="font-size:.7rem;color:#999">'+esc(m.time)+'</div>'+esc(m.text)+'</div></div>';
+        }).join('');
+      }).catch(function(e){ document.getElementById('ctxBody').innerHTML = '<div class="err">'+esc(e)+'</div>'; });
+    }
+    search(true);
+  </script>
+</body>
+</html>

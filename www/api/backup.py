@@ -26,18 +26,37 @@ IMAGE_KEY_FILE = "/wechat/image_aes_key.txt"
 CADDY_FILE = "/etc/caddy/Caddyfile"
 
 
-def _safe_extract(zf, root, prefix=None):
-    """安全解压：逐条校验目标路径，可选只解压指定前缀下的成员。"""
+def _safe_extract(zf, root, prefix=None, max_ratio=50, max_total=2*1024*1024*1024):
+    """安全解压：逐条校验目标路径，可选只解压指定前缀下的成员。
+
+    同时防御 Zip Bomb：
+    - max_ratio：解压后体积 / 原包体积，超过即拒绝（默认 50x）
+    - max_total：总解压体积硬上限（默认 2GB）
+    """
     root_abs = os.path.abspath(root)
-    for member in zf.namelist():
-        if prefix and not (member.startswith(prefix) or member == 'image_aes_key.txt'):
+    # 先预扫一遍：计算总压缩比 + 路径校验
+    total_uncompressed = 0
+    total_compressed = 0
+    for info in zf.infolist():
+        if prefix and not (info.filename.startswith(prefix) or info.filename == 'image_aes_key.txt'):
+            continue
+        total_uncompressed += info.file_size
+        total_compressed += info.compress_size or info.file_size
+        dest = os.path.abspath(os.path.join(root, info.filename))
+        if not (dest == root_abs or dest.startswith(root_abs + os.sep)):
+            raise ValueError('备份包含非法路径: %s' % info.filename)
+    if total_uncompressed > max_total:
+        raise ValueError('备份解压后体积 %.1fGB 超过上限 2GB' % (total_uncompressed / (1024**3)))
+    if total_compressed > 0 and total_uncompressed / total_compressed > max_ratio:
+        raise ValueError('备份压缩比 %.1fx 超过上限 %dx（疑似 Zip Bomb）' % (total_uncompressed / total_compressed, max_ratio))
+    for info in zf.infolist():
+        if prefix and not (info.filename.startswith(prefix) or info.filename == 'image_aes_key.txt'):
+            continue
+        member = info.filename
+        if member.endswith('/'):
+            os.makedirs(os.path.abspath(os.path.join(root, member)), exist_ok=True)
             continue
         dest = os.path.abspath(os.path.join(root, member))
-        if not (dest == root_abs or dest.startswith(root_abs + os.sep)):
-            raise ValueError('备份包含非法路径: %s' % member)
-        if member.endswith('/'):
-            os.makedirs(dest, exist_ok=True)
-            continue
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with zf.open(member) as src, open(dest, 'wb') as out:
             out.write(src.read())

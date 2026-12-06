@@ -117,7 +117,20 @@ function clearPanelCache(){
 document.addEventListener('DOMContentLoaded',function(){
   initTheme();
   updateTime();
-  setInterval(updateTime,1000);
+  var _clockTimer = null;
+  function _startClock(){
+    if(_clockTimer) clearInterval(_clockTimer);
+    _clockTimer = setInterval(updateTime, 1000);
+  }
+  _startClock();
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden){ if(_clockTimer){ clearInterval(_clockTimer); _clockTimer = null; } }
+    else{ _startClock(); if(_statusTimer){ clearInterval(_statusTimer); _statusTimer=null; _statusTimer=setInterval(function(){ loadStatus(false); }, 30000); } }
+  });
+  document.addEventListener('pagehide', function(){
+    if(_clockTimer){ clearInterval(_clockTimer); _clockTimer = null; }
+    if(_statusTimer){ clearInterval(_statusTimer); _statusTimer = null; }
+  });
   initSidebar();
 
   // 根据地址栏 pathname 立即显示对应 section（不依赖数据加载，避免先闪仪表盘/停留在错误页）
@@ -164,7 +177,10 @@ document.addEventListener('DOMContentLoaded',function(){
       showSectionByPath();
     });
 
-  setInterval(function(){ loadStatus(false); }, 30000);
+  var _statusTimer = null;
+  _statusTimer = setInterval(function(){ loadStatus(false); }, 30000);
+  // 初始加载一次（首屏渲染后立即拉状态）
+  loadStatus(false);
 });
 
 // ── 侧边栏导航 ──
