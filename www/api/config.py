@@ -82,7 +82,7 @@ def save_env_batch(data):
         f.write('#!/bin/bash\n')
         f.write('# ============================================\n')
         f.write('# 环境变量配置 - 乾明Linux微信运维管理面板\n')
-        f.write('# 作者：乾明工作室 | https://wanglin.gd.cn\n')
+        f.write('# 作者：乾明工作室 \n')
         f.write('# ============================================\n\n')
         f.write('# ---- 端口配置 ----\n')
         f.write(f'VNC_PORT="{existing.get("VNC_PORT", "5901")}"\n')

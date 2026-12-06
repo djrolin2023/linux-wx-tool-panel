@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================
 # UI界面模块 - 乾明Linux微信运维管理面板
-# 作者：乾明工作室 | https://wanglin.gd.cn
+# 作者：乾明工作室 
 # ============================================
 
 source "${WECHAT_ROOT}/lib/constants.sh"
@@ -12,7 +12,7 @@ show_banner() {
     echo -e "${CYAN}"
     echo "╔══════════════════════════════════════════════════╗"
     echo "║            乾明Linux微信运维管理面板               ║"
-    echo "║            作者：乾明工作室 | https://wanglin.gd.cn        ║"
+    echo "║            作者：乾明工作室         ║"
     echo "║                  版本: ${VERSION}                     ║"
     echo "╚══════════════════════════════════════════════════╝"
     echo -e "${NC}"
@@ -22,7 +22,7 @@ show_banner() {
 show_main_menu() {
     echo -e "${GREEN}========================================${NC}"
     echo -e "${YELLOW}   乾明Linux微信运维管理面板${NC}"
-    echo -e "${GREEN}  作者：乾明工作室 | https://wanglin.gd.cn${NC}"
+    echo -e "${GREEN}  作者：乾明工作室 ${NC}"
     echo -e "${GREEN}========================================${NC}"
     echo -e "  ${WHITE}1${NC}  重启服务        ${WHITE}7${NC}  修改VNC密码"
     echo -e "  ${WHITE}2${NC}  停止服务        ${WHITE}8${NC}  推送通知配置"

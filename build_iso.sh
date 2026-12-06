@@ -3,7 +3,7 @@ set -e
 # ============================================================
 # linux微信 ISO 构建脚本
 # 启动后 VNC/WeChat/noVNC/管理面板 全部自动运行
-# 作者：乾明 | QQ：139606886 | 乾明工作室 | https://wanglin.gd.cn
+# 作者：乾明 | QQ：139606886 | 乾明工作室 
 # ============================================================
 
 ISO_OUTPUT="/wechat/wechat-system.iso"
@@ -18,7 +18,7 @@ echo ""
 echo "========================================"
 echo "  linux微信 ISO 构建"
 echo "  作者：乾明 | QQ：139606886 | 乾明工作室"
-echo "  https://wanglin.gd.cn"
+echo "  "
 echo "  内核: ${KERNEL_VER}"
 echo "========================================"
 echo ""
@@ -39,7 +39,7 @@ cat > /usr/local/bin/wechat-firstboot << 'FIRSTBOOT'
 # ============================================================
 # 微信系统 - 首次启动安全配置向导
 # 作者：乾明 | QQ：139606886
-# 乾明工作室 | https://wanglin.gd.cn
+# 乾明工作室 
 # 在 VNC 启动前，引导用户设置 root/VNC/管理面板密码
 # ============================================================
 set -e
@@ -73,7 +73,7 @@ echo "[$(date)] ========== 首次启动配置向导开始 =========="
 
 # 欢迎界面
 whiptail --title "Linux 微信运维管理面板 — 乾明工作室" \
-    --msgbox "欢迎使用乾明Linux微信运维管理面板！\n\n检测到这是首次启动，接下来将引导您设置系统安全密码。\n\n作者：乾明 | 乾明工作室\n域名：https://wanglin.gd.cn" \
+    --msgbox "欢迎使用乾明Linux微信运维管理面板！\n\n检测到这是首次启动，接下来将引导您设置系统安全密码。\n\n作者：乾明 | 乾明工作室\n域名：" \
     12 55
 
 # 设置 root 密码
@@ -165,7 +165,7 @@ touch "$MARKER"
 
 # 完成界面
 whiptail --title "配置完成 — 乾明工作室" \
-    --msgbox "初始安全配置已完成！\n\n系统即将启动以下服务：\n\n  • VNC 远程桌面 : 端口 ${VNC_PORT:-5901}\n  • noVNC Web   : http://(此机IP):${NOVNC_PORT:-6080}/vnc.html\n  • 管理面板    : http://(此机IP):${API_PORT:-8090}\n\n作者：乾明 | 乾明工作室\n Web : https://wanglin.gd.cn" \
+    --msgbox "初始安全配置已完成！\n\n系统即将启动以下服务：\n\n  • VNC 远程桌面 : 端口 ${VNC_PORT:-5901}\n  • noVNC Web   : http://(此机IP):${NOVNC_PORT:-6080}/vnc.html\n  • 管理面板    : http://(此机IP):${API_PORT:-8090}\n\n作者：乾明 | 乾明工作室\n Web : " \
     15 60
 
 echo "[$(date)] ========== 首次启动配置向导完成 =========="
@@ -177,7 +177,7 @@ chmod +x /usr/local/bin/wechat-firstboot
 cat > /etc/systemd/system/wechat-firstboot.service << 'FBSVC'
 [Unit]
 Description=微信系统 首次启动安全配置向导
-Documentation=https://wanglin.gd.cn
+Documentation=
 Before=wechat-vnc.service
 After=multi-user.target
 ConditionPathExists=!/wechat/config/.firstboot-done
@@ -571,5 +571,5 @@ echo "  运行环境要求:"
 echo "    最低: CPU 2核 | 内存 2GB | 磁盘 10GB"
 echo "    推荐: CPU 4核 | 内存 4GB+ | 磁盘 20GB+"
 echo ""
-echo "  作者：乾明 | QQ：139606886 | 乾明工作室 | https://wanglin.gd.cn"
+echo "  作者：乾明 | QQ：139606886 | 乾明工作室 "
 echo "========================================"

@@ -333,7 +333,7 @@ systemctl restart wechat-memotrace.service
 
 MIT License
 
-乾明工作室 — https://wanglin.gd.cn
+乾明工作室 — 
 
 GitHub：https://github.com/djrolin2023/linux-wx-tool-panel
 

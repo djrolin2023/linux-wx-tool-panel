@@ -1,6 +1,6 @@
 #!/bin/bash
 # 微信心跳监控 - 增强版(含资源监控+小龙虾通知)
-# 作者：乾明工作室 | https://wanglin.gd.cn
+# 作者：乾明工作室 
 # 通知渠道：小龙虾(OpenClaw) → 微信消息
 
 LOG_FILE="/wechat/logs/heartbeat.log"
