@@ -99,6 +99,8 @@
     </div>
     <div class="mfa-actions">
       <button type="button" class="btn btn-default btn-sm" onclick="document.getElementById('smsConfig').classList.toggle('open')">⚙️ 配置服务商</button>
+      <button type="button" class="btn btn-primary btn-sm" id="smsBindPhoneBtn" onclick="smsBindPhone()" style="display:none">📱 绑定手机号</button>
+      <button type="button" class="btn btn-default btn-sm" id="smsUnbindBtn" onclick="smsUnbindPhone()" style="display:none">❌ 解绑手机号</button>
     </div>
     <!-- SMS 配置表单 -->
     <div id="smsConfig" class="sms-config">

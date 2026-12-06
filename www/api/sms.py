@@ -27,10 +27,12 @@
 ⚠️ 本文件是接口骨架 + 三种 Provider 完整实现 + 限流。
    provider 对应的 HTTP 调用是真实可跑的，但需要对应的服务商账号和密钥。
 """
+import base64
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 import urllib.parse
@@ -325,6 +327,11 @@ def verify_code(phone, code):
 
 def status():
     cfg = _load_config()
+    binding = _get_binding()
+    phone_masked = ''
+    if binding and binding.get('phone'):
+        p = binding['phone']
+        phone_masked = p[:3] + '****' + p[-4:]
     return {
         'configured': bool(cfg and cfg.get('provider')),
         'provider': cfg.get('provider') if cfg else None,
@@ -333,4 +340,65 @@ def status():
         'rate_ip_max': SMS_IP_RATE_MAX,
         'rate_ip_window': SMS_IP_RATE_WINDOW,
         'code_ttl': SMS_CODE_TTL,
+        'phone_bound': bool(binding and binding.get('phone')),
+        'phone_masked': phone_masked,
     }
+
+
+# ═══════════════════════════════════════════════════════════════
+# ║                   手机号绑定（用于登录阶段）                    ║
+# ═══════════════════════════════════════════════════════════════
+
+_BIND_FILE = '/wechat/www/config/.sms_binding.json'
+
+
+def _get_binding():
+    if not os.path.exists(_BIND_FILE):
+        return None
+    try:
+        with open(_BIND_FILE, 'r') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _save_binding(data):
+    os.makedirs(os.path.dirname(_BIND_FILE), exist_ok=True)
+    with open(_BIND_FILE, 'w') as f:
+        json.dump(data, f, indent=2)
+    try:
+        os.chmod(_BIND_FILE, 0o600)
+    except Exception:
+        pass
+
+
+def bind_phone_start(phone, ip=None):
+    """向手机号发送 6 位码用于绑定。"""
+    if not re.match(r'^1[3-9]\d{9}$', phone):
+        return {'success': False, 'msg': '手机号格式不正确'}
+    if not _load_config() or not _make_provider():
+        return {'success': False, 'msg': '请先在安全中心配置短信服务商'}
+    return send_code(phone, ip)
+
+
+def bind_phone_confirm(phone, code):
+    """验证码通过后，正式绑定手机号。"""
+    r = verify_code(phone, code)
+    if not r.get('success'):
+        return r
+    _save_binding({'phone': phone, 'bound_at': int(time.time())})
+    return {'success': True, 'msg': '手机号已绑定'}
+
+
+def unbind_phone():
+    if os.path.exists(_BIND_FILE):
+        try:
+            os.remove(_BIND_FILE)
+        except Exception:
+            pass
+    return {'success': True}
+
+
+def is_phone_bound():
+    b = _get_binding()
+    return bool(b and b.get('phone'))

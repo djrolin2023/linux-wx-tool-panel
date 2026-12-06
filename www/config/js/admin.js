@@ -684,19 +684,47 @@ function _bufToB64(buf){
 function smsRefresh(){
   fetchAPI('/api/sms_status').then(function(r){return r.json()}).then(function(d){
     var badge=document.getElementById('smsBadge');
+    var bindBtn=document.getElementById('smsBindPhoneBtn');
+    var unbindBtn=document.getElementById('smsUnbindBtn');
     if(d.configured){
-      badge.className='mfa-badge ok';badge.textContent='已配置：'+d.provider;
-      // 回填表单
-      document.getElementById('smsProvider').value=d.provider||'aliyun';
-      smsProviderOnChange();
-      // AK/SK 不在 status() 里返回（安全考虑），所以用户自己再填
-      // 但我们可以提示已配置，让用户知道存了什么 provider
-      document.getElementById('smsMsg').textContent='已配置 '+d.provider+'，限流：手机 '+d.rate_phone_seconds+'s/条 · IP '+d.rate_ip_max+'条/'+Math.round(d.rate_ip_window/60)+'min';
+      if(d.phone_bound){
+        badge.className='mfa-badge ok';badge.textContent='✅ 已配置 + 已绑 '+d.phone_masked;
+        if(bindBtn)bindBtn.style.display='none';
+        if(unbindBtn)unbindBtn.style.display='';
+      }else{
+        badge.className='mfa-badge need';badge.textContent='已配置：'+d.provider+'（未绑手机）';
+        if(bindBtn)bindBtn.style.display='';
+        if(unbindBtn)unbindBtn.style.display='none';
+      }
+      document.getElementById('smsMsg').textContent='限流：手机 '+d.rate_phone_seconds+'s/条 · IP '+d.rate_ip_max+'条/'+Math.round(d.rate_ip_window/60)+'min';
     }else{
       badge.className='mfa-badge need';badge.textContent='待配置';
       document.getElementById('smsMsg').textContent='';
+      if(bindBtn)bindBtn.style.display='none';
+      if(unbindBtn)unbindBtn.style.display='none';
     }
   }).catch(function(){});
+}
+function smsBindPhone(){
+  var phone=prompt('请输入要绑定的 11 位手机号');
+  if(!phone)return;
+  if(!/^1[3-9]\d{9}$/.test(phone)){showAlert('手机号格式不正确','error');return;}
+  fetchAPI('/api/sms_bind_start',{method:'POST',body:'phone='+phone}).then(function(r){return r.json()}).then(function(d){
+    if(!d.success){showAlert(d.msg||'发送失败','error');return;}
+    var code=prompt('验证码已发送 ✓ 请输入 6 位验证码（10 分钟有效）');
+    if(!code)return;
+    fetchAPI('/api/sms_bind_confirm',{method:'POST',body:'phone='+phone+'&code='+code}).then(function(r){return r.json()}).then(function(d){
+      showAlert(d.success?'✅ 手机号已绑定 ✓':(d.msg||'绑定失败'), d.success?'success':'error');
+      if(d.success)smsRefresh();
+    });
+  });
+}
+function smsUnbindPhone(){
+  if(!confirm('确定解绑手机号？解绑后登录流程不再需要短信验证码'))return;
+  fetchAPI('/api/sms_unbind',{method:'POST',body:''}).then(function(r){return r.json()}).then(function(d){
+    showAlert(d.success?'已解绑':'失败',d.success?'success':'error');
+    if(d.success)smsRefresh();
+  });
 }
 function smsProviderOnChange(){
   var v=document.getElementById('smsProvider').value;

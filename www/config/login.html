@@ -171,9 +171,14 @@ echo '你的新密码' &gt; /wechat/www/config/.panel_passwd</pre>
 </div>
 <script>
 var _phase1Token='';
+var _factors=null;    // phase=1 返回的因子列表
+var _authChallenge='';// WebAuthn challenge（MFA 阶段用）
+var _smsSent=false;   // SMS 是否已发过
+
+// ── 入口：form onsubmit 统一走 login() ──
 function login(e){e.preventDefault();
 var err=document.getElementById('error');err.style.display='none';
-if(_phase1Token){_phase2Submit();return;}  // 已过密码阶段 → 走 TOTP
+if(_phase1Token){_phase2Or3Submit();return;}
 var p=document.getElementById('pwd').value;
 if(!p){err.textContent='请输入面板管理密码';err.style.display='block';document.getElementById('pwd').focus();return;}
 var rm=document.getElementById('remember').checked?1:0;
@@ -183,13 +188,15 @@ fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-ur
 .then(function(r){return r.json()}).then(function(d){
 b.classList.remove('loading');
 if(d.success){
-  if(d.need_totp){
-    _phase1Token=d.phase1_token;
-    _enterTotp();
-    return;
+  _factors=d.factors||{};
+  if(Object.keys(_factors).length===0){
+    // 没绑任何 2FA → 直接登录
+    b.textContent='登录成功 ✓';
+    setTimeout(function(){location.href='/'},350);return;
   }
-  b.textContent='登录成功 ✓';
-  setTimeout(function(){location.href='/'},350);
+  // 有 2FA
+  _phase1Token=d.phase1_token;
+  _enterFactorPicker();
 }else{
   b.textContent='登  录';
   err.textContent=d.error||'密码错误，请重试';err.style.display='block';
@@ -201,81 +208,252 @@ if(d.success){
   document.getElementById('pwd').focus();
 })
 }
-function _enterTotp(){
-  // 隐藏密码输入，显示 TOTP 输入
+
+// ── 因子选择器 ──
+function _enterFactorPicker(){
   var pwdGroup=document.querySelector('#pwd').closest('.form-group');
   pwdGroup.style.display='none';
   document.querySelector('.login-extra').style.display='none';
-  document.querySelector('.login-head h2').textContent='两步验证';
-  document.querySelector('.login-head p').textContent='请在 Authenticator / 微软 Authenticator / 1Password 等 App 里查看 6 位验证码';
+  document.getElementById('pwd').disabled=true;
   var err=document.getElementById('error');err.style.display='none';
-  // 插入 TOTP 输入框
-  var insertAfter=document.querySelector('.login-extra');
+
+  // 组装因子按钮
+  var btns=[];
+  if(_factors.totp){
+    btns.push('<button type="button" class="ftr-btn" onclick="_enterTotp()"><span class="ftr-ico">📱</span>TOTP 验证码<small>Google/Microsoft Authenticator</small></button>');
+  }
+  if(_factors.webauthn){
+    btns.push('<button type="button" class="ftr-btn" onclick="_enterWebAuthnMfa()"><span class="ftr-ico">🔑</span>Passkey / 指纹<small>FIDO2 / Touch ID / Face ID</small></button>');
+  }
+  if(_factors.sms){
+    btns.push('<button type="button" class="ftr-btn" onclick="_enterSms()"><span class="ftr-ico">📧</span>手机验证码<small>'+(_factors.sms.phone_masked||'')+'</small></button>');
+  }
+
+  // 只有一种因子 → 直接进入，不弹选择器
+  if(btns.length===1){
+    if(_factors.totp)_enterTotp();
+    else if(_factors.webauthn)_enterWebAuthnMfa();
+    else if(_factors.sms)_enterSms();
+    return;
+  }
+
+  document.querySelector('.login-head h2').textContent='选择验证方式';
+  document.querySelector('.login-head p').textContent='密码正确 ✓ — 请选择一个方式完成两步验证';
+  var htm='<div id="factorPicker" style="display:flex;flex-direction:column;gap:10px;margin-top:14px">'+
+    btns.join('')+
+    '<button type="button" onclick="_backToPassword(true)" style="margin-top:6px;font-size:.72rem;color:rgba(255,255,255,.5);background:none;border:none;cursor:pointer">← 返回密码阶段</button>'+
+  '</div>';
+  document.querySelector('.login-extra').insertAdjacentHTML('afterend',htm);
+  // 选了之后改变 loginBtn 的行为（form onsubmit 调 login，login 检测不到 _phase1Token 就会再走 phase=1，
+  // 所以我们在 picker 阶段禁用主按钮）
+  document.getElementById('loginBtn').disabled=true;
+  document.getElementById('loginBtn').style.opacity='.4';
+  document.getElementById('loginBtn').textContent='已选验证方式';
+  if(!document.getElementById('__factor_css')){
+    var css='<style id="__factor_css">.ftr-btn{display:flex;align-items:center;gap:10px;padding:12px 14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:10px;cursor:pointer;color:#fff;font-size:.88rem;transition:.15s}.ftr-btn:hover{background:rgba(7,193,96,.1);border-color:rgba(7,193,96,.4)}.ftr-ico{font-size:1.3rem}.ftr-btn small{display:block;color:rgba(255,255,255,.55);font-size:.68rem;margin-top:2px}</style>';
+    document.head.insertAdjacentHTML('beforeend',css);
+  }
+}
+function _leaveFactorPicker(){
+  var p=document.getElementById('factorPicker');if(p)p.remove();
+  document.getElementById('loginBtn').disabled=false;
+  document.getElementById('loginBtn').style.opacity='';
+}
+
+// ── TOTP ──
+function _enterTotp(){_leaveFactorPicker();_enterTotpStage();}
+function _enterTotpStage(){
+  document.querySelector('.login-head h2').textContent='两步验证';
+  document.querySelector('.login-head p').textContent='请在 Authenticator 里查看 6 位验证码';
+  document.getElementById('loginBtn').textContent='验 证 登 录';
   var htm='<div class="form-group" id="totpGroup" style="margin-top:14px">'+
-    '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>'+
-    '<input type="text" id="totpCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="请输入 6 位验证码" autocomplete="one-time-code" autofocus style="letter-spacing:8px;text-align:center;font-size:1.25rem;caret-color:#07C160">'+
-    '<button type="button" class="eye" style="right:12px" onclick="_backToPassword()" aria-label="返回密码阶段">← 返回</button>'+
-  '</div>'+
-  '<div style="text-align:center;font-size:.74rem;color:rgba(255,255,255,.62);margin-top:6px;line-height:1.5">验证码每 30 秒刷新一次 · 5 分钟内有效</div>';
-  insertAfter.insertAdjacentHTML('afterend',htm);
-  // form onsubmit 已经调 login()，login() 里检测 _phase1Token 就走 phase2
-  var totpEl=document.getElementById('totpCode');
-  totpEl.focus();
-  totpEl.addEventListener('input',function(){
-    if(this.value.length===6){_phase2Submit();}  // 自动提交
-  });
-  var btn=document.getElementById('loginBtn');
-  btn.textContent='验 证 登 录';
-  document.getElementById('pwd').disabled=true;  // 防止提交旧密码
+    '<input type="text" id="totpCode" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code" autofocus style="letter-spacing:8px;text-align:center;font-size:1.25rem;caret-color:#07C160">'+
+  '</div>';
+  document.querySelector('.login-extra').insertAdjacentHTML('afterend',htm);
+  var t=document.getElementById('totpCode');t.focus();
+  t.addEventListener('input',function(){if(this.value.length===6)_phase2Submit();});
 }
 function _phase2Submit(){
   var code=document.getElementById('totpCode').value.trim();
   var err=document.getElementById('error');
-  if(!/^\d{6}$/.test(code)){err.textContent='请输入 6 位数字验证码';err.style.display='block';return;}
+  if(!/^\d{6}$/.test(code)){err.textContent='请输入 6 位数字';err.style.display='block';return;}
   var b=document.getElementById('loginBtn');
   b.classList.add('loading');b.textContent='验证中...';err.style.display='none';
   var rm=document.getElementById('remember').checked?1:0;
   fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:'phase=2&phase1_token='+encodeURIComponent(_phase1Token)+'&totp_code='+code+'&remember='+rm})
+  .then(function(r){return r.json()}).then(function(d){b.classList.remove('loading');_afterFactorVerify(d,'totpCode','验 证 登 录');})
+  .catch(function(){b.classList.remove('loading');b.textContent='验 证 登 录';err.textContent='网络连接失败';err.style.display='block';});
+}
+
+// ── WebAuthn MFA（密码 + Passkey） ──
+function _enterWebAuthnMfa(){
+  _leaveFactorPicker();
+  document.querySelector('.login-head h2').textContent='Passkey / 指纹验证';
+  document.querySelector('.login-head p').textContent='请触摸指纹传感器或点击设备上的确认按钮';
+  document.getElementById('loginBtn').textContent='等待 Passkey 确认...';
+  document.getElementById('loginBtn').disabled=true;
+  document.getElementById('loginBtn').style.opacity='.6';
+  fetch('/api/webauthn_auth_options?rp_id='+encodeURIComponent(location.hostname)+'&_t='+Date.now())
   .then(function(r){return r.json()}).then(function(d){
-    b.classList.remove('loading');
-    if(d.success){
-      b.textContent='登录成功 ✓';
-      setTimeout(function(){location.href='/'},350);
-    }else{
-      if(d.error&&d.error.indexOf('已过期')>=0){
-        // phase1 过期 → 回到密码阶段
-        _backToPassword(true, d.error);return;
-      }
-      b.textContent='验 证 登 录';
-      err.textContent=d.error||'验证码错误';err.style.display='block';
-      var t=document.getElementById('totpCode');
-      t.focus();t.select();
-    }
-  }).catch(function(){
-    b.classList.remove('loading');b.textContent='验 证 登 录';
-    err.textContent='网络连接失败';err.style.display='block';
+    if(!d.success){_showFatalError(d.msg||'Passkey 不可用');return;}
+    _authChallenge=d.challenge;
+    // 用 credentials.get 让浏览器弹原生 Passkey 选择
+    var opts=d.options;
+    return navigator.credentials.get({publicKey:opts});
+  }).then(function(cred){
+    if(!cred)return Promise.reject({__cancel:true});
+    var credObj={type:cred.type,id:cred.id,rawId:_bufToB64(cred.rawId),response:{authenticatorData:_bufToB64(cred.response.authenticatorData),clientDataJSON:_bufToB64(cred.response.clientDataJSON),signature:_bufToB64(cred.response.signature),userHandle:_bufToB64(cred.response.userHandle)}};
+    var b=document.getElementById('loginBtn');b.classList.add('loading');b.textContent='验证中...';
+    var rm=document.getElementById('remember').checked?1:0;
+    return fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:'phase=webauthn_mfa&phase1_token='+encodeURIComponent(_phase1Token)+'&challenge='+encodeURIComponent(_authChallenge)+'&credential='+encodeURIComponent(JSON.stringify(credObj))+'&remember='+rm})
+    .then(function(r){return r.json()}).then(function(d){
+      b.classList.remove('loading');b.disabled=false;b.style.opacity='';
+      _afterFactorVerify(d,null,'用 Passkey 登录');
+    });
+  }).catch(function(e){
+    var b=document.getElementById('loginBtn');b.disabled=false;b.style.opacity='';b.textContent='验 证 登 录';
+    if(e&&e.__cancel){_backToPassword();return;}
+    if(e&&e.name==='NotAllowedError'){document.getElementById('error').textContent='用户取消或超时';document.getElementById('error').style.display='block';return;}
+    document.getElementById('error').textContent='Passkey 验证失败: '+(e.message||e);document.getElementById('error').style.display='block';
   });
 }
-function _backToPassword(force,msg){
-  if(!force&&_phase1Token){
-    if(!confirm('返回密码阶段？当前验证码将失效'))return;
+
+// ── SMS ──
+function _enterSms(){_leaveFactorPicker();_smsStageSend();}
+function _smsStageSend(){
+  document.querySelector('.login-head h2').textContent='手机验证码';
+  var phone=_factors.sms.phone_masked||(_factors.sms.phone||'').slice(0,3)+'****'+(_factors.sms.phone||'').slice(-4);
+  document.querySelector('.login-head p').textContent='验证码将发送到 '+phone;
+  document.getElementById('loginBtn').textContent='发送中...';
+  document.getElementById('loginBtn').disabled=true;
+  fetch('/api/sms_login_send',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''})
+  .then(function(r){return r.json()}).then(function(d){
+    var err=document.getElementById('error');
+    if(!d.success){
+      err.textContent=d.msg||'发送失败';err.style.display='block';
+      document.getElementById('loginBtn').disabled=false;document.getElementById('loginBtn').textContent='发送验证码';
+      document.getElementById('loginBtn').onclick=function(){_smsStageSend();};
+      return;
+    }
+    _smsSent=true;
+    // 插输入框
+    document.querySelector('.login-head p').textContent='已发送 ✓ '+phone+'，6 位验证码 10 分钟有效';
+    var htm='<div class="form-group" id="smsGroup" style="margin-top:14px">'+
+      '<input type="text" id="smsCode" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code" autofocus style="letter-spacing:8px;text-align:center;font-size:1.25rem;caret-color:#07C160">'+
+      '<button type="button" class="eye" style="right:12px" onclick="_backToPassword()" aria-label="返回">← 返回</button>'+
+    '</div>';
+    document.querySelector('.login-extra').insertAdjacentHTML('afterend',htm);
+    document.getElementById('loginBtn').onclick=null;
+    document.getElementById('loginBtn').textContent='验 证 登 录';
+    document.getElementById('loginBtn').disabled=false;
+    var el=document.getElementById('smsCode');el.focus();
+    el.addEventListener('input',function(){if(this.value.length===6)_phase3Submit();});
+  }).catch(function(){
+    document.getElementById('loginBtn').disabled=false;document.getElementById('loginBtn').textContent='发送验证码';
+    document.getElementById('loginBtn').onclick=function(){_smsStageSend();};
+  });
+}
+function _phase3Submit(){
+  var code=document.getElementById('smsCode').value.trim();
+  var err=document.getElementById('error');
+  if(!/^\d{6}$/.test(code)){err.textContent='请输入 6 位数字';err.style.display='block';return;}
+  var b=document.getElementById('loginBtn');
+  b.classList.add('loading');b.textContent='验证中...';err.style.display='none';
+  var rm=document.getElementById('remember').checked?1:0;
+  fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'phase=3&phase1_token='+encodeURIComponent(_phase1Token)+'&sms_code='+code+'&remember='+rm})
+  .then(function(r){return r.json()}).then(function(d){b.classList.remove('loading');_afterFactorVerify(d,'smsCode','验 证 登 录');})
+  .catch(function(){b.classList.remove('loading');b.textContent='验 证 登 录';err.textContent='网络连接失败';err.style.display='block';});
+}
+
+// ── 统一的「因子验证后处理」──
+function _afterFactorVerify(d,inputElId,btnText){
+  var err=document.getElementById('error');
+  if(d.success){
+    var b=document.getElementById('loginBtn');b.textContent='登录成功 ✓';
+    setTimeout(function(){location.href='/'},350);return;
   }
-  _phase1Token='';
-  document.getElementById('totpGroup').remove();
-  var pwdGroup=document.querySelector('#pwd').closest('.form-group');
-  pwdGroup.style.display='';
+  if(d.error&&d.error.indexOf('已过期')>=0){_backToPassword(true,d.error);return;}
+  err.textContent=d.error||d.msg||'验证失败';err.style.display='block';
+  var b=document.getElementById('loginBtn');b.textContent=btnText;
+  if(inputElId){var el=document.getElementById(inputElId);if(el){el.focus();el.select();}}
+}
+function _showFatalError(msg){
+  document.getElementById('error').textContent=msg;
+  document.getElementById('error').style.display='block';
+  document.getElementById('loginBtn').disabled=false;
+}
+
+// ── 返回密码阶段 ──
+function _backToPassword(force,msg){
+  if(!force&&_phase1Token){if(!confirm('返回密码阶段？当前验证进度将失效'))return;}
+  _phase1Token='';_factors=null;_smsSent=false;
+  ['totpGroup','smsGroup','factorPicker'].forEach(function(id){var x=document.getElementById(id);if(x)x.remove();});
+  var pwdGroup=document.querySelector('#pwd').closest('.form-group');pwdGroup.style.display='';
   document.querySelector('.login-extra').style.display='';
   document.querySelector('.login-head h2').textContent='管理面板登录';
   document.querySelector('.login-head p').textContent='欢迎使用 Linux 微信运维管理面板';
   document.getElementById('loginBtn').textContent='登  录';
-  document.getElementById('pwd').disabled=false;
-  document.getElementById('pwd').focus();
-  if(msg){var err=document.getElementById('error');err.textContent=msg;err.style.display='block';}
+  document.getElementById('loginBtn').disabled=false;document.getElementById('loginBtn').style.opacity='';
+  document.getElementById('loginBtn').onclick=null;
+  document.getElementById('pwd').disabled=false;document.getElementById('pwd').focus();
+  if(msg){var e=document.getElementById('error');e.textContent=msg;e.style.display='block';}
 }
+
+// ── Passkey 独立登录入口（无需密码） ──
+function webauthnStandaloneLogin(){
+  if(!navigator.credentials){
+    showAlert('当前浏览器不支持 Passkey / WebAuthn','error');return;
+  }
+  var btn=document.getElementById('waStandalone');btn.disabled=true;btn.textContent='⏳ 获取 Passkey...';
+  fetch('/api/webauthn_login_options?_t='+Date.now())
+  .then(function(r){return r.json()}).then(function(d){
+    if(!d.success){btn.disabled=false;btn.textContent='🔑 用 Passkey 直接登录';alert(d.msg||'Passkey 不可用');return;}
+    return navigator.credentials.get({publicKey:d.options}).then(function(cred){
+      if(!cred)return Promise.reject({__cancel:true});
+      var credObj={type:cred.type,id:cred.id,rawId:_bufToB64(cred.rawId),response:{authenticatorData:_bufToB64(cred.response.authenticatorData),clientDataJSON:_bufToB64(cred.response.clientDataJSON),signature:_bufToB64(cred.response.signature),userHandle:_bufToB64(cred.response.userHandle)}};
+      return fetch('/api/webauthn_login_verify',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+        body:'challenge='+encodeURIComponent(d.challenge)+'&credential='+encodeURIComponent(JSON.stringify(credObj))}).then(function(r){return r.json();});
+    }).then(function(d){
+      btn.disabled=false;
+      if(d.success){btn.textContent='✅ Passkey 登录成功';setTimeout(function(){location.href='/'},350);}
+      else alert(d.error||d.msg||'Passkey 登录失败');
+    });
+  }).catch(function(e){
+    btn.disabled=false;btn.textContent='🔑 用 Passkey 直接登录';
+    if(e&&e.__cancel)return;
+    if(e&&e.name==='NotAllowedError')return;  // 用户取消，静默
+    alert('Passkey 登录失败: '+(e.message||e));
+  });
+}
+
+function _bufToB64(buf){
+  var bytes=new Uint8Array(buf||new ArrayBuffer(0));
+  var bin='';for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+
 function togglePwd(){var i=document.getElementById('pwd'),e=document.getElementById('eyeIcon');if(i.type==='password'){i.type='text';e.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L14.12 5.636m-4.242 0a3 3 0 114.243 4.243M5.636 5.636a9.97 9.97 0 00-1.563 3.03A9.97 9.97 0 005.636 18.36m9.72-9.72A9.97 9.97 0 0018.36 5.636m-9.72 9.72L5.636 5.636"/>'}else{i.type='password';e.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>'}}
 function openForgot(){document.getElementById('forgotModal').hidden=false;document.body.style.overflow='hidden'}
 function closeForgot(){document.getElementById('forgotModal').hidden=true;document.body.style.overflow=''}
+
+// 页面加载：探测是否有已绑 WebAuthn（如果有就显示独立登录入口）
+(function(){
+  fetch('/api/webauthn_login_options').then(function(r){return r.json()}).then(function(d){
+    if(d.success){
+      // WebAuthn 已可用 → 在登录表单下方插一个独立 Passkey 登录按钮
+      var btn=document.createElement('button');
+      btn.type='button';
+      btn.id='waStandalone';
+      btn.onclick=webauthnStandaloneLogin;
+      btn.style.cssText='width:100%;padding:10px;background:rgba(7,193,96,.08);border:1px dashed rgba(7,193,96,.5);color:#07C160;border-radius:8px;font-size:.85rem;font-weight:600;cursor:pointer;margin-top:10px;transition:.15s';
+      btn.innerHTML='🔑 用 Passkey 直接登录';
+      document.querySelector('.login-box form').insertAdjacentElement('beforeend',btn);
+    }
+  }).catch(function(){});
+})();
 </script>
 <script>
 (function(){

@@ -477,13 +477,31 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        # API和页面需要登录验证
-        if not self.check_auth():
-            if path.startswith('/api/'):
-                return self.send_json({'error': '未登录', 'need_login': True}, 401)
-            # 未登录：显示「页面打开失败」并注明原因，10 秒后自动跳转登录页
-            return self.send_auth_required_page(
-                '您尚未登录或登录会话已过期，无权访问该页面。请先登录运维面板。')
+        # ── 登录专用公开 API（无需 cookie） ──
+        # 这些端点位于 /api/ 下但属于登录流程的一部分，不能被 check_auth 拦截
+        public_api_endpoints = {
+            'webauthn_login_options',    # Passkey 独立登录：先拿 challenge
+            'webauthn_login_verify',     # Passkey 独立登录：验签
+            'sms_login_send',             # 密码通过后给绑手机发码
+        }
+        endpoint = (params.get('action', [''])[0] or '').strip()
+
+        # 登录页面 /login 路径不走 check_auth，已在上面处理
+        # 公开 API 白名单：先跳过 check_auth
+        if path.startswith('/api/'):
+            if endpoint in public_api_endpoints:
+                pass  # 放行，继续往下跑 endpoint 分发
+            else:
+                # 非公开 API：必须已登录
+                if not self.check_auth():
+                    return self.send_json({'error': '未登录', 'need_login': True}, 401)
+        else:
+            # 非 API 路径正常走 check_auth（上面登录页面已经 return 了）
+            if not self.check_auth():
+                if path.startswith('/api/'):
+                    return self.send_json({'error': '未登录', 'need_login': True}, 401)
+                return self.send_auth_required_page(
+                    '您尚未登录或登录会话已过期，无权访问该页面。请先登录运维面板。')
 
         # 已认证通过：注入 CSRF double-submit cookie（每次请求刷新，避免过期不一致）
         import secrets as _secrets
@@ -624,7 +642,6 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         client_ip = self._rate_client_ip()
         now_ts = datetime.now().timestamp()
 
-        # 失败限速：达到阈值后临时封禁一段时间
         rec = APIHandler._login_fail.get(client_ip)
         if rec and rec[0] >= APIHandler._LOGIN_MAX_FAIL:
             if now_ts - rec[1] < APIHandler._LOGIN_BAN_SECONDS:
@@ -632,25 +649,55 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 return
             APIHandler._login_fail.pop(client_ip, None)
 
-        # ── Phase 1：密码阶段 ──
         phase = post_data.get('phase', '1')
+
+        # ── Phase 1：密码阶段 → 返回所有已绑定的因子 ──
         if phase == '1':
             password = post_data.get('password', '')
             if cfg.verify_panel_password(password):
                 APIHandler._login_fail.pop(client_ip, None)
-                # 检查是否绑定了 TOTP
+                # 探测所有已绑定因子
+                factors = {}
                 try:
                     from . import totp as _totp
                     if _totp.is_bound():
-                        token = self._make_phase1_token()
-                        self.send_json({'success': True, 'need_totp': True,
-                                        'phase1_token': token})
-                        return
+                        factors['totp'] = True
                 except Exception:
                     pass
-                return self._finish_login(
-                    post_data.get('remember', '') in ('1', 'on', 'true'))
-            # 密码错误
+                try:
+                    from . import webauthn as _wa
+                    if _wa._WA_OK and _wa.is_bound():
+                        factors['webauthn'] = True  # 也可做独立 Passkey 登录
+                except Exception:
+                    pass
+                try:
+                    from . import sms as _sms
+                    if _sms.is_phone_bound():
+                        # 返回脱敏手机号 + 让 login 发验证码
+                        binding = _sms._get_binding()
+                        factors['sms'] = {
+                            'phone': (binding or {}).get('phone', ''),
+                            'phone_masked': _sms.status().get('phone_masked', ''),
+                        }
+                except Exception:
+                    pass
+
+                # 没绑任何 2FA → 直接登录
+                if not factors:
+                    return self._finish_login(
+                        post_data.get('remember', '') in ('1', 'on', 'true'))
+
+                # 有 2FA：发一次性 phase1_token + 因子列表
+                token = self._make_phase1_token()
+                return self.send_json({
+                    'success': True,
+                    'phase1_token': token,
+                    'factors': factors,
+                    # 旧字段兼容：need_totp
+                    'need_totp': factors.get('totp', False),
+                    # 如果 SMS 已绑，同时先发一条验证码省一步交互
+                    'need_sms_send': bool(factors.get('sms')),
+                })
             rec = APIHandler._login_fail.get(client_ip, [0, 0])
             rec[0] += 1
             rec[1] = now_ts
@@ -658,33 +705,82 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             self.send_json({'success': False, 'error': '密码错误，请重试'}, 401)
             return
 
-        # ── Phase 2：TOTP 阶段 ──
+        # ── Phase 2：TOTP ──
         if phase == '2':
-            p1token = post_data.get('phase1_token', '')
-            code = post_data.get('totp_code', '').strip()
-            if not self._verify_phase1_token(p1token):
-                self.send_json({'success': False,
-                                'error': '登录会话已过期（超过 5 分钟），请重新输入密码'}, 401)
-                return
-            try:
-                from . import totp as _totp
-                r = _totp.verify_login(code)
-            except Exception as e:
-                self.send_json({'success': False, 'error': f'两步验证服务异常: {e}'}, 500)
-                return
-            if not r.get('success'):
-                # TOTP 错误也算登录失败计数
-                rec = APIHandler._login_fail.get(client_ip, [0, 0])
-                rec[0] += 1
-                rec[1] = now_ts
-                APIHandler._login_fail[client_ip] = rec
-                self.send_json({'success': False, 'error': r.get('msg', '验证码错误，请重试')}, 401)
-                return
-            APIHandler._login_fail.pop(client_ip, None)
-            return self._finish_login(
-                post_data.get('remember', '') in ('1', 'on', 'true'))
+            return self._phase2_totp(post_data, client_ip, now_ts)
+
+        # ── Phase 3：SMS 验证码 ──
+        if phase == '3':
+            return self._phase3_sms(post_data, client_ip, now_ts)
+
+        # ── Phase webauthn：Passkey 作为第二因子 ──
+        if phase == 'webauthn_mfa':
+            return self._phase_webauthn_mfa(post_data, client_ip, now_ts)
 
         self.send_json({'success': False, 'error': '非法的登录阶段'}, 400)
+
+    def _phase2_totp(self, post_data, client_ip, now_ts):
+        p1token = post_data.get('phase1_token', '')
+        code = post_data.get('totp_code', '').strip()
+        if not self._verify_phase1_token(p1token):
+            return self.send_json({'success': False,
+                                   'error': '登录会话已过期（超过 5 分钟），请重新输入密码'}, 401)
+        try:
+            from . import totp as _totp
+            r = _totp.verify_login(code)
+        except Exception as e:
+            return self.send_json({'success': False, 'error': f'两步验证服务异常: {e}'}, 500)
+        if not r.get('success'):
+            rec = APIHandler._login_fail.get(client_ip, [0, 0])
+            rec[0] += 1; rec[1] = now_ts
+            APIHandler._login_fail[client_ip] = rec
+            return self.send_json({'success': False, 'error': r.get('msg', '验证码错误，请重试')}, 401)
+        APIHandler._login_fail.pop(client_ip, None)
+        return self._finish_login(post_data.get('remember', '') in ('1', 'on', 'true'))
+
+    def _phase3_sms(self, post_data, client_ip, now_ts):
+        p1token = post_data.get('phase1_token', '')
+        code = post_data.get('sms_code', '').strip()
+        if not self._verify_phase1_token(p1token):
+            return self.send_json({'success': False,
+                                   'error': '登录会话已过期（超过 5 分钟），请重新输入密码'}, 401)
+        try:
+            from . import sms as _sms
+            binding = _sms._get_binding()
+            if not binding or not binding.get('phone'):
+                return self.send_json({'success': False, 'error': '未绑定手机号'}, 400)
+            r = _sms.verify_code(binding['phone'], code)
+        except Exception as e:
+            return self.send_json({'success': False, 'error': f'短信验证服务异常: {e}'}, 500)
+        if not r.get('success'):
+            rec = APIHandler._login_fail.get(client_ip, [0, 0])
+            rec[0] += 1; rec[1] = now_ts
+            APIHandler._login_fail[client_ip] = rec
+            return self.send_json({'success': False, 'error': r.get('msg', '验证码错误，请重试')}, 401)
+        APIHandler._login_fail.pop(client_ip, None)
+        return self._finish_login(post_data.get('remember', '') in ('1', 'on', 'true'))
+
+    def _phase_webauthn_mfa(self, post_data, client_ip, now_ts):
+        """Passkey 作为第二因子：phase1_token 已过密码阶段，再用 WebAuthn 认证。"""
+        p1token = post_data.get('phase1_token', '')
+        challenge = post_data.get('challenge', '')
+        if not self._verify_phase1_token(p1token):
+            return self.send_json({'success': False,
+                                   'error': '登录会话已过期（超过 5 分钟），请重新输入密码'}, 401)
+        try:
+            from . import webauthn as _wa
+            _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+            cred = json.loads(post_data.get('credential', 'null') or 'null')
+            r = _wa.verify_authentication(cred, challenge, rp_id=_host)
+        except Exception as e:
+            return self.send_json({'success': False, 'error': f'Passkey 验证异常: {e}'}, 500)
+        if not r.get('success'):
+            rec = APIHandler._login_fail.get(client_ip, [0, 0])
+            rec[0] += 1; rec[1] = now_ts
+            APIHandler._login_fail[client_ip] = rec
+            return self.send_json({'success': False, 'error': r.get('msg', 'Passkey 验证失败')}, 401)
+        APIHandler._login_fail.pop(client_ip, None)
+        return self._finish_login(post_data.get('remember', '') in ('1', 'on', 'true'))
 
     # ========== 配置页面 ==========
     def handle_config_page(self):
@@ -1945,6 +2041,69 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             return self.send_json(netdisk_admin.set_backup_remote(post_data.get('remote', '')))
 
         # ── 两步验证 TOTP 管理（均需已登录） ──
+        # ── 登录专用 WebAuthn / SMS 端点（无需登录态） ──
+        if endpoint == 'webauthn_login_options' and method == 'GET':
+            """登录页「🔑 Passkey 直接登录」按钮 → 先拿 challenge。"""
+            try:
+                from . import webauthn as _wa
+                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+                return self.send_json(_wa.authentication_options(rp_id=_host))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'webauthn_login_verify' and method == 'POST':
+            """Passkey 独立登录（no password → 验签 → 发 cookie）。"""
+            try:
+                from . import webauthn as _wa
+                challenge = post_data.get('challenge', '')
+                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+                cred = json.loads(post_data.get('credential', 'null') or 'null')
+                r = _wa.verify_authentication(cred, challenge, rp_id=_host)
+                if not r.get('success'):
+                    return self.send_json(r, 401)
+                return self._finish_login(
+                    post_data.get('remember', '') in ('1', 'on', 'true'))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'sms_login_send' and method == 'POST':
+            """密码阶段通过后 → 自动给绑定手机发一条验证码（省一步手动点）。"""
+            try:
+                from . import sms as _sms
+                # 发码前必须有已绑手机号（任何人不能随便发）
+                binding = _sms._get_binding()
+                if not binding or not binding.get('phone'):
+                    return self.send_json({'success': False, 'msg': '未绑定手机号'}, 400)
+                client_ip = self._rate_client_ip()
+                return self.send_json(_sms.send_code(binding['phone'], client_ip))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        # ── 已登录：手机号绑定管理 ──
+        if endpoint == 'sms_bind_start' and method == 'POST':
+            try:
+                from . import sms as _sms
+                phone = post_data.get('phone', '').strip()
+                return self.send_json(_sms.bind_phone_start(phone, self._rate_client_ip()))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'sms_bind_confirm' and method == 'POST':
+            try:
+                from . import sms as _sms
+                phone = post_data.get('phone', '').strip()
+                code = post_data.get('code', '').strip()
+                return self.send_json(_sms.bind_phone_confirm(phone, code))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'sms_unbind' and method == 'POST':
+            try:
+                from . import sms as _sms
+                return self.send_json(_sms.unbind_phone())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
         if endpoint == 'totp_status' and method == 'GET':
             try:
                 from . import totp as _totp
