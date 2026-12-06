@@ -1,40 +1,40 @@
 <!-- ====== 安全中心（MFA 聚合） ====== -->
 <style>
   .mfa-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:4px}
-  .mfa-card{background:var(--card-bg,#fff);border:1px solid var(--border,#e5e5e5);
+  .mfa-card{background:var(--card-bg,#0d1117);border:1px solid var(--border,#30363d);
     border-radius:var(--radius,12px);padding:18px;transition:.2s}
-  .mfa-card:hover{box-shadow:0 6px 20px rgba(0,0,0,.05)}
+  .mfa-card:hover{box-shadow:0 6px 20px rgba(0,0,0,.18)}
   .mfa-card.disabled{opacity:.55}
   .mfa-card-header{display:flex;align-items:center;gap:10px;margin-bottom:10px}
   .mfa-ico{font-size:1.5rem;line-height:1}
-  .mfa-title{font-size:1rem;font-weight:700;color:var(--text,#191919)}
+  .mfa-title{font-size:1rem;font-weight:700;color:var(--text,#e6edf3)}
   .mfa-badge{font-size:.7rem;padding:2px 10px;border-radius:20px;font-weight:600;margin-left:auto}
-  .mfa-badge.ok{background:rgba(34,197,94,.15);color:#16a34a}
-  .mfa-badge.off{background:rgba(148,163,184,.18);color:var(--text-muted)}
-  .mfa-badge.need{background:rgba(251,146,60,.15);color:#ea580c}
-  .mfa-desc{font-size:.78rem;color:var(--text-muted);line-height:1.7;margin-bottom:14px}
+  .mfa-badge.ok{background:rgba(63,185,80,.18);color:#7ee08a}
+  .mfa-badge.off{background:rgba(110,118,129,.2);color:var(--text-muted,#6e7681)}
+  .mfa-badge.need{background:rgba(210,153,34,.18);color:#e6c34a}
+  .mfa-desc{font-size:.78rem;color:var(--text-muted,#6e7681);line-height:1.7;margin-bottom:14px}
   .mfa-actions{display:flex;gap:8px;flex-wrap:wrap}
-  .mfa-sub{margin-top:14px;padding-top:14px;border-top:1px dashed var(--border,#e5e5e5);font-size:.72rem;color:var(--text-muted)}
+  .mfa-sub{margin-top:14px;padding-top:14px;border-top:1px dashed var(--border,#30363d);font-size:.72rem;color:var(--text-muted,#6e7681)}
   .mfa-list{margin-top:10px}
   .mfa-list-item{display:flex;justify-content:space-between;align-items:center;
-    padding:8px 10px;background:var(--bg-soft,#f8fafc);border-radius:6px;margin-bottom:5px;font-size:.78rem}
+    padding:8px 10px;background:var(--bg-light,#161b22);border-radius:6px;margin-bottom:5px;font-size:.78rem;color:var(--text,#e6edf3)}
   .mfa-list-item button{font-size:.7rem;padding:2px 8px}
   /* SMS 配置表单 */
-  .sms-config{margin-top:12px;padding:12px;background:var(--bg-soft,#f8fafc);
-    border:1px dashed var(--border,#e5e5e5);border-radius:8px;display:none}
+  .sms-config{margin-top:12px;padding:12px;background:var(--bg-light,#161b22);
+    border:1px dashed var(--border,#30363d);border-radius:8px;display:none}
   .sms-config.open{display:block;animation:svcFade .22s ease}
   .sms-config .form-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .sms-config .form-row>div{display:flex;flex-direction:column;gap:3px}
-  .sms-config label{font-size:.72rem;color:var(--text-muted)}
-  .sms-config input,.sms-config select{padding:6px 8px;border:1px solid var(--border,#e5e5e5);
-    border-radius:5px;font-size:.78rem;background:#fff;color:var(--text,#191919)}
+  .sms-config label{font-size:.72rem;color:var(--text-muted,#6e7681)}
+  .sms-config input,.sms-config select{padding:6px 8px;border:1px solid var(--input-border,#30363d);
+    border-radius:5px;font-size:.78rem;background:var(--input-bg,#0d1117);color:var(--text,#e6edf3)}
   /* WebAuthn 专用（Passkey） */
   .wabtn-big{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;
-    padding:14px;border-radius:10px;border:2px dashed var(--primary,#07C160);
-    background:rgba(7,193,96,.06);cursor:pointer;font-weight:700;color:var(--primary,#07C160)}
-  .wabtn-big:hover{background:rgba(7,193,96,.12)}
+    padding:14px;border-radius:10px;border:2px dashed var(--primary,#3fb950);
+    background:rgba(63,185,80,.08);cursor:pointer;font-weight:700;color:var(--primary,#3fb950)}
+  .wabtn-big:hover{background:rgba(63,185,80,.16)}
   .wabtn-big .ico{font-size:1.4rem}
-  .wabtn-big.disabled{border-color:var(--border,#e5e5e5);color:var(--text-muted);
+  .wabtn-big.disabled{border-color:var(--border,#30363d);color:var(--text-muted,#6e7681);
     background:transparent;cursor:not-allowed}
 </style>
 
@@ -48,15 +48,15 @@
       <span id="totpStatusBadge" class="mfa-badge off">未启用</span>
     </div>
     <div class="mfa-desc">
-      手机打开 Google Authenticator / 微软 Authenticator / 1Password 扫一次码，之后每次登录输 6 位数字验证码。零 pip 依赖。
+      手机打开 Google Authenticator / 微软 Authenticator / 1Password 扫一次码，之后每次登录输 6 位数字验证码。
     </div>
     <div class="mfa-actions">
       <button type="button" class="btn btn-primary btn-sm" id="totpBindBtn" onclick="totpStartBind()" style="display:none">🔗 启用两步验证</button>
       <button type="button" class="btn btn-default btn-sm" id="totpUnbindBtn" onclick="totpUnbind()" style="display:none">❌ 禁用两步验证</button>
     </div>
     <!-- TOTP 绑定区域 -->
-    <div id="totpBindArea" style="display:none;margin-top:14px;padding:16px;background:#fff;
-      border:1px solid var(--border,#e5e5e5);border-radius:10px;animation:svcFade .22s">
+    <div id="totpBindArea" style="display:none;margin-top:14px;padding:16px;background:var(--bg-light,#161b22);
+      border:1px solid var(--border,#30363d);border-radius:10px;animation:svcFade .22s">
       <div id="totpQr" style="display:flex;justify-content:center;margin-bottom:10px"></div>
       <div style="text-align:center;font-size:.78rem;color:var(--text-muted);margin-bottom:10px;line-height:1.7">
         📱 打开手机 Authenticator App → 扫上面的二维码<br>
