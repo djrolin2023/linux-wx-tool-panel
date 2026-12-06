@@ -117,9 +117,13 @@ case "$_transport" in
         ;;
     webdav)
         if [ -n "${BACKUP_WEBDAV_URL:-}" ] && command -v curl &>/dev/null; then
+            # PUT 前先确保远程父目录存在（目录已存在时 MKCOL 返回 405，忽略即可）
+            _parent="${BACKUP_WEBDAV_URL%/}"
+            curl -s -o /dev/null -X MKCOL "$_parent" \
+                -u "${BACKUP_WEBDAV_USER:-}:${BACKUP_WEBDAV_PASS:-}" 2>/dev/null || true
             code=$(curl -s -o /dev/null -w '%{http_code}' -T "$ARCHIVE" \
                 -u "${BACKUP_WEBDAV_USER:-}:${BACKUP_WEBDAV_PASS:-}" \
-                "$BACKUP_WEBDAV_URL/$(basename "$ARCHIVE")" 2>>"$LOG")
+                "$_parent/$(basename "$ARCHIVE")" 2>>"$LOG")
             case "$code" in 200|201|204) _upload_ok=1 ;; *) log "WARN WebDAV 上传返回 HTTP $code" ;; esac
         else
             log "WARN BACKUP_WEBDAV_URL 未配置"

@@ -21,13 +21,9 @@ def create(kind, password='', upload=False):
     filepath = ''
     if kind == 'config':
         # notify=False：通知统一在下面发（含网盘上传结果），避免重复两条消息
-        ok, msg = bk.backup_create(password, notify=False)
-        if ok:
-            filepath = os.path.join(bk.BACKUP_DIR, msg.split(': ', 1)[1].split(' (')[0])
+        ok, filepath, msg = bk.backup_create(password, notify=False)
     elif kind == 'chat':
-        ok, msg = bk.chat_backup_create()
-        if ok:
-            filepath = os.path.join(bk.CHAT_BACKUP_DIR, msg.split(': ', 1)[1].split(' (')[0])
+        ok, filepath, msg = bk.chat_backup_create()
     else:
         ok, filepath, msg = bk.full_backup_create(password)
 

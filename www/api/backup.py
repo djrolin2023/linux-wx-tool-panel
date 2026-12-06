@@ -161,7 +161,7 @@ def backup_create(password, notify=True):
     避免同一次备份收到两条消息）。
     """
     if not password or len(password.strip()) < 4:
-        return False, '密码至少4位'
+        return False, '', '密码至少4位'
     os.makedirs(BACKUP_DIR, exist_ok=True)
     ts = datetime.now().strftime('%Y%m%d_%H%M%S')
     fname = f'wechat_backup_{ts}.bin'
@@ -217,7 +217,7 @@ def backup_create(password, notify=True):
         file_count += 1
 
     if file_count == 0:
-        return False, '没有可备份的配置文件'
+        return False, '', '没有可备份的配置文件'
 
     backup = {'version': 3, 'created_at': datetime.now().isoformat(), 'file_count': file_count, 'configs': configs}
     plaintext = json.dumps(backup, ensure_ascii=False)
@@ -247,7 +247,7 @@ def backup_create(password, notify=True):
         except Exception:
             import traceback; traceback.print_exc()
             pass
-    return True, f'备份成功: {fname} ({size_str}, {file_count} 个文件)'
+    return True, fpath, f'备份成功: {fname} ({size_str}, {file_count} 个文件)'
 
 
 def backup_delete(name):
@@ -349,7 +349,7 @@ def chat_backup_create():
     fpath = os.path.join(CHAT_BACKUP_DIR, fname)
 
     if not os.path.isdir(CHAT_FILES_DIR):
-        return False, '聊天记录目录不存在'
+        return False, '', '聊天记录目录不存在'
 
     file_count = 0
     for item in os.listdir(CHAT_FILES_DIR):
@@ -357,7 +357,7 @@ def chat_backup_create():
             file_count += 1
 
     if file_count == 0:
-        return False, '没有可备份的聊天记录文件'
+        return False, '', '没有可备份的聊天记录文件'
 
     try:
         import zipfile
@@ -368,38 +368,47 @@ def chat_backup_create():
                     arcname = os.path.relpath(full_path, WECHAT_ROOT)
                     zf.write(full_path, arcname)
         size = os.path.getsize(fpath)
-        return True, f'备份成功: {fname} ({size / 1024:.1f} KB, {file_count} 个文件)'
+        return True, fpath, f'备份成功: {fname} ({size / 1024:.1f} KB, {file_count} 个文件)'
     except Exception as e:
-        return False, f'备份失败: {str(e)}'
+        return False, '', f'备份失败: {str(e)}'
 
 
 def full_backup_create(password):
-    """全盘备份 = 系统配置(A) + 微信原始数据(B)，流式 tar+AES256 生成 .bin。
+    """全盘备份 = 系统配置(A) + 微信原始数据(B)，tar → GPG AES256 加密生成 .bin。
 
-    大文件不能像配置备份那样整体读入内存用 Fernet 加密，
-    因此这里用 tar 管道给 gpg --symmetric，输出 .bin（实为加密 tar）。
+    注意：不能用 tar 管道 gpg --passphrase-fd 0 —— 管道里 gpg 的 stdin 被 tar 输出吃掉，
+    Python subprocess.input 进的是 bash 自己的 stdin，gpg 收到的是加密数据本身当密码，
+    导致加密成功但解密 Bad session key。必须先 tar 到临时文件，再单独加密。
     """
     if not password or len(password.strip()) < 4:
         return False, '', '密码至少4位'
+    import tempfile
     os.makedirs(CHAT_BACKUP_DIR, exist_ok=True)
     ts = datetime.now().strftime('%Y%m%d_%H%M%S')
     fname = f'wechat_full_{ts}.bin'
     fpath = os.path.join(CHAT_BACKUP_DIR, fname)
-    cmd = (
-        "tar -cf - -C /wechat config/env.sh www/config program/openclaw "
-        "www/memotrace/db_key.txt www/memotrace/all_keys.json image_aes_key.txt files "
-        "2>/dev/null | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 "
-        "--symmetric --cipher-algo AES256 -o '%s'"
-    ) % fpath
+    tmp = os.path.join(tempfile.gettempdir(), f'wechat_full_{ts}.tar')
+    tar_cmd = "tar -cf '%s' -C /wechat config/env.sh www/config program/openclaw " \
+              "www/memotrace/db_key.txt www/memotrace/all_keys.json image_aes_key.txt files 2>/dev/null" % tmp
+    gpg_cmd = ("printf %%s '%s' | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 "
+               "--symmetric --cipher-algo AES256 -o '%s' '%s' && rm -f '%s'") % (
+        password.strip().replace("'", "'\\''"), fpath, tmp, tmp)
     try:
-        p = subprocess.run(['/bin/bash', '-c', cmd], input=(password.strip() + '\n').encode(),
-                           capture_output=True, timeout=7200)
-        if p.returncode != 0 or not os.path.exists(fpath) or os.path.getsize(fpath) == 0:
-            return False, '', '全盘备份失败: ' + ((p.stderr or p.stdout or b'').decode(errors='ignore')[-200:] or '未知错误')
+        p1 = subprocess.run(['/bin/bash', '-c', tar_cmd], capture_output=True, timeout=3600)
+        if p1.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) == 0:
+            return False, '', '全盘备份失败(tar): ' + ((p1.stderr or p1.stdout or b'').decode(errors='ignore')[-200:] or '未知错误')
+        p2 = subprocess.run(['/bin/bash', '-c', gpg_cmd], capture_output=True, timeout=7200)
+        # 清理临时文件（无论成败）
+        if os.path.exists(tmp): os.remove(tmp)
+        if p2.returncode != 0 or not os.path.exists(fpath) or os.path.getsize(fpath) == 0:
+            return False, '', '全盘备份失败(gpg): ' + ((p2.stderr or p2.stdout or b'').decode(errors='ignore')[-200:] or '未知错误')
         os.chmod(fpath, 0o600)
         size = os.path.getsize(fpath)
         return True, fpath, f'全盘备份成功: {fname} ({size / 1024 / 1024 / 1024:.2f} GB)'
     except Exception as e:
+        if os.path.exists(tmp):
+            try: os.remove(tmp)
+            except: pass
         return False, '', f'全盘备份失败: {e}'
 
 
@@ -412,7 +421,7 @@ def memotrace_backup_create():
     """备份 MemoTrace 分析结果、密钥与导出数据（不含原始微信数据库）。"""
     os.makedirs(CHAT_BACKUP_DIR, exist_ok=True)
     if not os.path.isdir(MEMOTRACE_DATA):
-        return False, 'MemoTrace 数据目录不存在'
+        return False, '', 'MemoTrace 数据目录不存在'
     ts = datetime.now().strftime('%Y%m%d_%H%M%S')
     fname = f'memotrace_backup_{ts}.zip'
     fpath = os.path.join(CHAT_BACKUP_DIR, fname)
@@ -437,12 +446,12 @@ def memotrace_backup_create():
                 zf.write(IMAGE_KEY_FILE, os.path.relpath(IMAGE_KEY_FILE, WECHAT_ROOT))
                 count += 1
         size = os.path.getsize(fpath)
-        return True, f'备份成功: {fname} ({size / 1024 / 1024:.1f} MB, {count} 个文件)'
+        return True, fpath, f'备份成功: {fname} ({size / 1024 / 1024:.1f} MB, {count} 个文件)'
     except Exception as e:
         if os.path.exists(fpath):
             try: os.remove(fpath)
             except Exception: pass
-        return False, f'备份失败: {str(e)}'
+        return False, '', f'备份失败: {str(e)}'
 
 
 def chat_backup_delete(name):

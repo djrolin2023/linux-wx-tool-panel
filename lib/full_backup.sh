@@ -122,10 +122,14 @@ upload_one() {
       ;;
     webdav)
       [ -n "${BACKUP_WEBDAV_URL:-}" ] || return 1
+      local _parent="${BACKUP_WEBDAV_URL%/}"
+      # PUT 前确保远程父目录存在（已存在时 MKCOL 返回 405，忽略）
+      curl -s -o /dev/null -X MKCOL "$_parent" \
+        -u "${BACKUP_WEBDAV_USER:-}:${BACKUP_WEBDAV_PASS:-}" 2>/dev/null || true
       local code
       code=$(curl -s -o /dev/null -w '%{http_code}' -T "$file" \
         -u "${BACKUP_WEBDAV_USER:-}:${BACKUP_WEBDAV_PASS:-}" \
-        "$BACKUP_WEBDAV_URL/$name" 2>>"$LOG")
+        "$_parent/$name" 2>>"$LOG")
       case "$code" in 200|201|204) ;; *) return 1 ;; esac
       ;;
     aliyunpan)

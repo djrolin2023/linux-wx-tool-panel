@@ -1104,7 +1104,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             return self.send_json({'success': True, 'backups': backup.backup_list()})
         if endpoint == 'backup_create':
             pwd = params.get('pwd', [''])[0]
-            ok, msg = backup.backup_create(pwd)
+            ok, _fpath, msg = backup.backup_create(pwd)
             return self.send_json({'success': ok, 'msg': msg, 'backups': backup.backup_list() if ok else []})
         if endpoint == 'backup_delete':
             name = params.get('name', [''])[0]
@@ -1156,10 +1156,10 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         if endpoint == 'chat_backup_list':
             return self.send_json({'success': True, 'backups': backup.chat_backup_list()})
         if endpoint == 'chat_backup_create':
-            ok, msg = backup.chat_backup_create()
+            ok, _fpath, msg = backup.chat_backup_create()
             return self.send_json({'success': ok, 'msg': msg, 'backups': backup.chat_backup_list() if ok else []})
         if endpoint == 'memotrace_backup_create':
-            ok, msg = backup.memotrace_backup_create()
+            ok, _fpath, msg = backup.memotrace_backup_create()
             return self.send_json({'success': ok, 'msg': msg, 'backups': backup.chat_backup_list() if ok else []})
         if endpoint == 'chat_backup_delete':
             name = params.get('name', [''])[0]

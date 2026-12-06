@@ -85,9 +85,14 @@ def list_dirs(path='', overrides=None):
     elif t == 'webdav':
         if not full:
             return {'success': False, 'output': '未配置 WebDAV 地址'}
-        ok, out = curl_auth.run(['--max-time', '20', '-X', 'PROPFIND', '-H', 'Depth: 1', full],
+        # 先尝试 Depth: infinity 递归；部分 WebDAV 服务端不支持，fallback 到 1
+        ok, out = curl_auth.run(['--max-time', '20', '-X', 'PROPFIND', '-H', 'Depth: infinity', full],
                                 env.get('BACKUP_WEBDAV_USER', ''),
                                 env.get('BACKUP_WEBDAV_PASS', ''), timeout=25)
+        if not ok and ('400' in out or '403' in out or 'not support' in out.lower()):
+            ok, out = curl_auth.run(['--max-time', '20', '-X', 'PROPFIND', '-H', 'Depth: 1', full],
+                                    env.get('BACKUP_WEBDAV_USER', ''),
+                                    env.get('BACKUP_WEBDAV_PASS', ''), timeout=25)
         dirs = []
         responses = re.findall(r'<[dD]:response\b.*?</[dD]:response>', out, re.S)
         for resp in responses or [out]:

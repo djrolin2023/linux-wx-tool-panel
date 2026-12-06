@@ -40,8 +40,41 @@ def _run(cmd, timeout=120):
     return p.returncode == 0, ((p.stdout or '') + (p.stderr or '')).strip()
 
 
+def _check_transport_cls(transport):
+    """检查网盘 CLI 是否安装 + 已登录。返回 (ok, detail_msg)。"""
+    try:
+        if transport == 'aliyunpan':
+            p = subprocess.run(['aliyunpan', 'who'], capture_output=True, text=True, timeout=15)
+            if p.returncode != 0:
+                return False, f'aliyunpan 未登录（请先在终端运行: aliyunpan login）'
+            return True, 'ok'
+        if transport == 'bypy':
+            # bypy info 无账号时 rc=0 但输出不含 user_name
+            p = subprocess.run(['bypy', 'info'], capture_output=True, text=True, timeout=15)
+            if 'user_name' not in (p.stdout or '').lower() and p.returncode != 0:
+                return False, f'百度网盘 bypy 未登录（请先运行: bypy info）'
+            return True, 'ok'
+        if transport == 'rclone':
+            p = subprocess.run(['rclone', 'listremotes'], capture_output=True, text=True, timeout=15)
+            if p.returncode != 0:
+                return False, 'rclone 未安装或配置损坏'
+            return True, 'ok'
+        if transport == 'scp':
+            # 只检查 ssh 命令存在，真正连通性由调用方测试
+            if not os.path.exists('/usr/bin/scp') and not os.path.exists('/usr/local/bin/scp'):
+                return False, 'ssh/scp 未安装'
+            return True, 'ok'
+        if transport == 'webdav':
+            return True, 'ok'  # WebDAV 走 HTTP，连通性单独测
+    except FileNotFoundError:
+        return False, f'{transport} 命令未安装'
+    except subprocess.TimeoutExpired:
+        return False, f'{transport} 超时'
+    return True, 'ok'
+
+
 def enabled():
-    """返回已启用且已配置好的网盘列表。"""
+    """返回已启用 + 已配置好 + CLI 已登录的网盘列表。"""
     env = cfg.load_env()
     out = []
     for t, key in ENABLE_KEYS.items():
@@ -49,7 +82,27 @@ def enabled():
             continue
         if not (env.get(REQUIRED_KEYS[t]) or '').strip():
             continue
-        out.append(t)
+        ok, _ = _check_transport_cls(t)
+        if ok:
+            out.append(t)
+    return out
+
+
+def diagnose_all():
+    """返回所有网盘的启用+配置+CLI登录三态详情（给面板诊断用）。"""
+    env = cfg.load_env()
+    out = {}
+    for t, key in ENABLE_KEYS.items():
+        enabled_flag = str(env.get(key, '')).lower() in ('1', 'true', 'yes', 'on')
+        cfg_ok = bool((env.get(REQUIRED_KEYS[t]) or '').strip())
+        cls_ok, cls_msg = _check_transport_cls(t) if cfg_ok else (False, '未配置，跳过 CLI 检查')
+        out[t] = {
+            'name': NAMES[t],
+            'enabled': enabled_flag,
+            'cfg_ok': cfg_ok,
+            'cls_ok': cls_ok,
+            'detail': cls_msg,
+        }
     return out
 
 

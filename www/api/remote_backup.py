@@ -90,9 +90,14 @@ def list_remote():
         url = env.get('BACKUP_WEBDAV_URL', '')
         if not url:
             return {'success': False, 'output': '未配置 WebDAV 地址'}
-        ok, out = curl_auth.run(['--max-time', '20', '-X', 'PROPFIND', '-H', 'Depth: 1', url],
+        # 先尝试 Depth: infinity 递归（完整列目录）；部分 WebDAV 服务端不支持，fallback 到 1 手动
+        ok, out = curl_auth.run(['--max-time', '20', '-X', 'PROPFIND', '-H', 'Depth: infinity', url],
                                 env.get('BACKUP_WEBDAV_USER', ''),
                                 env.get('BACKUP_WEBDAV_PASS', ''), timeout=25)
+        if not ok and ('400' in out or '403' in out or 'not support' in out.lower()):
+            ok, out = curl_auth.run(['--max-time', '20', '-X', 'PROPFIND', '-H', 'Depth: 1', url],
+                                    env.get('BACKUP_WEBDAV_USER', ''),
+                                    env.get('BACKUP_WEBDAV_PASS', ''), timeout=25)
         if not ok:
             return {'success': False, 'output': out or '列出远程备份失败'}
         names = sorted(set(FIND_RE.findall(out)), reverse=True)

@@ -37,6 +37,17 @@ def save(data):
             continue  # 打码值代表"保持原样"
         if k == 'BACKUP_TRANSPORT' and value and value not in TRANSPORTS:
             return {'success': False, 'msg': '传输方式不合法'}
+        # 网盘路径格式校验（域名/IP 不是路径）
+        if k == 'BACKUP_ALIYUNPAN_PATH' and value:
+            if not value.startswith('/') or '.' in value and not value.startswith('/'):
+                # 阿里云盘路径必须以 / 开头，不能是域名
+                return {'success': False, 'msg': '阿里云盘路径必须以 / 开头（如 /wechat-backup），不能填域名'}
+        if k == 'BACKUP_BAIDU_PATH' and value:
+            if not value.startswith('/'):
+                return {'success': False, 'msg': '百度网盘路径必须以 / 开头'}
+        if k == 'BACKUP_WEBDAV_URL' and value:
+            if not value.startswith(('http://', 'https://')):
+                return {'success': False, 'msg': 'WebDAV 地址必须以 http:// 或 https:// 开头'}
         if k in ('BACKUP_HOUR', 'BACKUP_MINUTE') and value:
             try:
                 n = int(value)
