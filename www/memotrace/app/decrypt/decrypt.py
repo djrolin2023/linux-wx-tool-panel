@@ -98,13 +98,11 @@ def decrypt(key, src, dst_path):
 
     key_bytes = bytes.fromhex(key) if _is_hex(key) else key.encode('utf-8', 'ignore')
 
-    # 优先尝试 WeChat 4.x (raw key + SHA512 + reserve80)
+    # 优先尝试 WeChat 4.x (raw key + SHA512 + reserve80)，再试 3.x (PBKDF2 + SHA1 + reserve48)
     if _verify_v4(key_bytes, blist):
         out = _decrypt_pages(key_bytes, blist, 80)
     elif _verify_v3(key_bytes, blist):
         out = _decrypt_pages(key_bytes, blist, 48)
-    elif len(key_bytes) == KEY_SIZE and _verify_v4(key_bytes, blist):
-        out = _decrypt_pages(key_bytes, blist, 80)
     else:
         raise Exception("Key Error: 无法用该密钥解密数据库 (已尝试 4.x/3.x)")
 
