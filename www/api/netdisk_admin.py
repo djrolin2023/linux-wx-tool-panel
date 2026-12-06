@@ -258,8 +258,13 @@ def create_remote(name, rclone_type, fields):
 _authorize_state = {}
 
 
-def authorize_start(rclone_type, token_key='refresh_token'):
-    """启动 rclone authorize，异步跑（不阻塞）。返回 {poll_id, auth_url}。"""
+def authorize_start(rclone_type, token_key='refresh_token', **extra):
+    """启动 rclone authorize，异步跑（不阻塞）。返回 {poll_id, auth_url}。
+
+    extra 会被追加到 authorize 命令后面，常见字段：
+      client_id / client_secret — AliyunDrive / OneDrive / Dropbox
+      app_id / app_secret       — BaiduNetdisk
+    """
     import re as _re
     import threading
     import time as _time
@@ -289,11 +294,19 @@ def authorize_start(rclone_type, token_key='refresh_token'):
             return {
                 'success': False,
                 'msg': f'「{TYPE_SCHEMA[rclone_type]["label"]}」不需要 OAuth 授权，'
-                       f'请直接填写 App ID / Secret / Refresh Token 字段即可。',
+                       f'请直接填写字段即可。',
             }
     except Exception:
         pass
 
+    # 构造 rclone authorize 命令：rclone authorize <type> [client_id] [client_secret] ...
+    _auth_cmd = ['rclone', 'authorize', rclone_type]
+    # 不同 backend 字段名不一样——我们全追加，有值就加进去
+    # rclone authorize 的 backend 特定参数顺序通常是：client_id, client_secret
+    for _k in ('client_id', 'client_secret', 'app_id', 'app_secret', 'client'):
+        _v = (extra.get(_k) or '').strip()
+        if _v:
+            _auth_cmd.append(_v)
     import uuid
     poll_id = uuid.uuid4().hex[:16]
     _authorize_state[poll_id] = {'status': 'waiting', 'auth_url': None,
@@ -303,7 +316,7 @@ def authorize_start(rclone_type, token_key='refresh_token'):
         state = _authorize_state[poll_id]
         try:
             proc = subprocess.Popen(
-                ['rclone', 'authorize', rclone_type],
+                _auth_cmd,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, bufsize=1)
             collected = []

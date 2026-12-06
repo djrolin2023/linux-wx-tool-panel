@@ -1059,7 +1059,13 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             return self.send_json(netdisk_admin.test_remote(params.get('name', [''])[0]))
         if endpoint == 'rclone_authorize':
             from . import netdisk_admin
-            return self.send_json(netdisk_admin.authorize_start(params.get('type', [''])[0]))
+            _extra = {}
+            for _k in ('client_id', 'client_secret', 'app_id', 'app_secret'):
+                _v = params.get(_k, [''])[0].strip()
+                if _v:
+                    _extra[_k] = _v
+            return self.send_json(netdisk_admin.authorize_start(
+                params.get('type', [''])[0], **_extra))
         if endpoint == 'rclone_authorize_result':
             from . import netdisk_admin
             return self.send_json(netdisk_admin.authorize_get(params.get('poll_id', [''])[0]))

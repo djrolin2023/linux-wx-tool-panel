@@ -494,30 +494,36 @@ function rcloneRenderFields(){
   var type=document.getElementById('rcloneAddType');if(!type)return;
   var t=type.value;var s=_rcloneSchema[t];if(!s)return;
   var container=document.getElementById('rcloneAddFields');if(!container)return;
+  var _IN='width:100%;font-size:.85rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);caret-color:var(--text);outline:none;transition:border-color .15s';
   // Remote 名称（固定在顶部）
   var html='<div style="margin-bottom:12px"><label style="font-size:.72rem;color:var(--text-muted)">网盘名称（英文数字短横线，如 my_cloud）</label>'+
-    '<input id="rcloneAddName" style="width:100%;font-size:.85rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)" placeholder="my_cloud"></div>';
+    '<input id="rcloneAddName" style="'+_IN+'" placeholder="my_cloud" onfocus="this.style.borderColor=\'var(--primary)\'" onblur="this.style.borderColor=\'var(--border)\'"></div>';
   // 一键授权（只有需要 refresh_token 的类型才显示）
   var needsOAuth=(s.fields||[]).some(function(f){return f.key==='refresh_token'});
   if(needsOAuth){
     html+='<div style="margin-bottom:12px;padding:10px 12px;border:1px dashed var(--primary);border-radius:8px;background:rgba(var(--primary-rgb,66,133,244),0.06)">'+
-      '<div style="display:flex;align-items:center;gap:10px">'+
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'+
       '<button id="oauthBtn" class="btn btn-primary btn-sm" onclick="rcloneOAuthStart()">🔗 一键授权</button>'+
-      '<span id="oauthHint" style="font-size:.72rem;color:var(--text-muted);line-height:1.5">点按钮 → 浏览器自动授权 → Refresh Token 自动填入</span>'+
+      '<span id="oauthHint" style="font-size:.72rem;color:var(--text-muted);line-height:1.5">先填 App ID / Secret → 点按钮 → 自动授权 → Refresh Token 自动填入</span>'+
       '</div></div>';
   }
   // 表单字段
   s.fields.forEach(function(f){
     var ph=f.placeholder||'';
     var hint=f.hint?'<div style="font-size:.68rem;color:var(--text-muted);margin-top:3px">'+f.hint+'</div>':'';
+    var isOAuthKey=(f.key==='refresh_token');
+    var _labelExtra='';
+    if(isOAuthKey)_labelExtra=' <span style="font-size:.66rem;color:var(--primary);font-weight:normal">（一键授权后自动填入）</span>';
     if(f.type==='select'){
-      html+='<div style="margin-bottom:10px"><label style="font-size:.72rem;color:var(--text-muted)">'+(f.required?'* ':'')+f.label+'</label>'+
-        '<select id="rcloneAdd_'+f.key+'" style="width:100%;font-size:.85rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)">';
+      html+='<div style="margin-bottom:10px"><label style="font-size:.72rem;color:var(--text-muted)">'+(f.required?'* ':'')+f.label+_labelExtra+'</label>'+
+        '<select id="rcloneAdd_'+f.key+'" style="'+_IN+'">';
       (f.options||[]).forEach(function(o){html+='<option value="'+o+'">'+o+'</option>';});
       html+='</select>'+hint+'</div>';
     }else{
-      html+='<div style="margin-bottom:10px"><label style="font-size:.72rem;color:var(--text-muted)">'+(f.required?'* ':'')+f.label+'</label>'+
-        '<input id="rcloneAdd_'+f.key+'" type="'+(f.type==='password'?'password':'text')+'" style="width:100%;font-size:.85rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)" placeholder="'+ph+'">'+hint+'</div>';
+      var fieldStyle=_IN;
+      if(isOAuthKey)fieldStyle+=';background:rgba(var(--primary-rgb,66,133,244),0.08);border-style:dashed';
+      html+='<div style="margin-bottom:10px"><label style="font-size:.72rem;color:var(--text-muted)">'+(f.required?'* ':'')+f.label+_labelExtra+'</label>'+
+        '<input id="rcloneAdd_'+f.key+'" type="'+(f.type==='password'?'password':'text')+'" style="'+fieldStyle+'" placeholder="'+ph+'" onfocus="this.style.borderColor=\'var(--primary)\'" onblur="this.style.borderColor=\'var(--border)\'">'+hint+'</div>';
     }
   });
   // 图文教程折叠（默认收起，不占空间）
@@ -536,8 +542,28 @@ function rcloneOAuthStart(){
   var btn=document.getElementById('oauthBtn');
   var hint=document.getElementById('oauthHint');
   var rcloneType=document.getElementById('rcloneAddType').value;
+  // 把已填的 App 凭证带上（后端 rclone authorize 需要自定义 App 凭证才能跑 OAuth）
+  var authKeys=['client_id','client_secret','app_id','app_secret'];
+  var authParam='';
+  var _sch=_rcloneSchema[rcloneType];
+  if(_sch){
+    (_sch.fields||[]).forEach(function(f){
+      if(authKeys.indexOf(f.key)>=0){
+        var el=document.getElementById('rcloneAdd_'+f.key);
+        if(el&&el.value.trim())authParam+='&'+encodeURIComponent(f.key)+'='+encodeURIComponent(el.value.trim());
+      }
+    });
+  }
+  // 至少要一对凭证（如阿里云盘、OneDrive、百度网盘），否则会用 rclone 内置 App
+  if(_sch){
+    var hasClientID=document.getElementById('rcloneAdd_client_id');
+    var hasAppID=document.getElementById('rcloneAdd_app_id');
+    if((hasClientID||hasAppID)&&!(hasClientID&&hasClientID.value.trim()||hasAppID&&hasAppID.value.trim())){
+      showAlert('请先填 App ID / App Secret 再一键授权（否则会用 rclone 内置的默认 App）','warning');
+    }
+  }
   if(btn){btn.disabled=true;btn.textContent='⏳ 启动中...';}
-  fetchAPI('/api/rclone_authorize?type='+encodeURIComponent(rcloneType)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  fetchAPI('/api/rclone_authorize?type='+encodeURIComponent(rcloneType)+authParam+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     if(!d.success){
       if(btn){btn.disabled=false;btn.textContent='🔗 一键授权';}
       showAlert(d.msg||'启动失败','error');return;
