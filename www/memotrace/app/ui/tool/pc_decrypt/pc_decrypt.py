@@ -200,7 +200,8 @@ class DecryptControl(QWidget, decryptUi.Ui_Dialog, QCursorGif):
         try:
             with open(INFO_FILE_PATH, "w", encoding="utf-8") as f:
                 json.dump(dic, f, ensure_ascii=False, indent=4)
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             with open('./info.json', 'w', encoding='utf-8') as f:
                 f.write(json.dumps(dic))
         self.progressBar_view(self.max_val)
@@ -246,7 +247,8 @@ class DecryptThread(QThread):
                                 # print(inpath)
                                 output_path = os.path.join(output_dir, name + '.db')
                                 tasks.append([self.key, inpath, output_path])
-                        except:
+                        except Exception:
+                            import traceback; traceback.print_exc()
                             continue
         self.maxNumSignal.emit(len(tasks))
         for i, task in enumerate(tasks):
@@ -303,7 +305,8 @@ class MyThread(QThread):
                 return update_info
             else:
                 return {}
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             return {}
 
     def run(self):

@@ -196,7 +196,8 @@ def decodeExtraBuf(extra_buf_content: bytes):
             trunk_head = trunkName[key]
             try:
                 off = extra_buf_content.index(key) + 4
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 pass
             char = extra_buf_content[off: off + 1]
             off += 1

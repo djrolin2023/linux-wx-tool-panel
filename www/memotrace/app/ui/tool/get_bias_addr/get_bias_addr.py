@@ -104,7 +104,8 @@ class GetBiasAddrControl(QWidget, Ui_Form, QCursorGif):
         try:
             requests.post(url, json={'bias_dict': version_data})
             print('版本信息上传成功')
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
 
     def get_bias_addr(self):

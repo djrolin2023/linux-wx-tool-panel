@@ -197,7 +197,8 @@ class MyThread(QThread):
                     'code': 503,
                     'errmsg': '服务器错误'
                 }
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             return {
                 'code': 404,
                 'errmsg': '客户端错误'

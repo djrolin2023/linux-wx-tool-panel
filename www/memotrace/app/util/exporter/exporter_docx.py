@@ -323,7 +323,8 @@ class DocxExporter(ExporterBase):
                 try:
                     chatroom_avatar_path =os.path.join(origin_path, 'avatar', f'{message[13].wxid}.png')
                     message[13].save_avatar(chatroom_avatar_path)
-                except:
+                except Exception:
+                    import traceback; traceback.print_exc()
                     print(message)
                     pass
         else:

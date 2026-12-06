@@ -231,7 +231,8 @@ def run(port=21314):
         try:
             app.run(debug=True, host='0.0.0.0', port=port, use_reloader=False)
             run_flag = True
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
     else:
         pass
@@ -248,7 +249,8 @@ def get_image(filename):
     try:
         # 返回动态生成的图片
         return send_file(os.path.join("../../data/avatar/", filename), mimetype='image/png')
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         return send_file(os.path.join(f"{os.getcwd()}/data/avatar/", filename), mimetype='image/png')
 
 

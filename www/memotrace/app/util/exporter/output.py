@@ -401,7 +401,8 @@ class OutputImage(QThread):
                 image_path = get_image(image_path, base_path=base_path)
                 try:
                     os.utime(origin_path + image_path[1:], (timestamp, timestamp))
-                except:
+                except Exception:
+                    import traceback; traceback.print_exc()
                     pass
             except:
                 logger.error(traceback.format_exc())
@@ -436,7 +437,8 @@ class OutputImageChild(QThread):
                 image_path = get_image(image_path, base_path=f'/data/聊天记录/{self.contact.remark}/image')
                 try:
                     os.utime(origin_path + image_path[1:], (timestamp, timestamp))
-                except:
+                except Exception:
+                    import traceback; traceback.print_exc()
                     pass
             except:
                 logger.error(traceback.format_exc())

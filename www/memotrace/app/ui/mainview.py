@@ -352,7 +352,8 @@ class MainWinController(QMainWindow, mainwindow.Ui_MainWindow, QCursorGif):
     def setWindow(self, window):
         try:
             window.load_finish_signal.connect(self.loading)
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
         self.stackedWidget.addWidget(window)
 
@@ -372,7 +373,8 @@ class MainWinController(QMainWindow, mainwindow.Ui_MainWindow, QCursorGif):
             import shutil
             try:
                 shutil.rmtree(DB_DIR)
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 pass
             QMessageBox.critical(self, "数据库错误", "数据库错误，请删除app文件夹后重启电脑再运行软件")
             return
@@ -501,7 +503,8 @@ class UpdateThread(QThread):
             if update_time:
                 if now_time - update_time < 14400 and self.check_time:
                     return
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             os.makedirs(os.path.dirname(INFO_FILE_PATH), exist_ok=True)
             data = {
                 'update_time': now_time
@@ -519,6 +522,7 @@ class UpdateThread(QThread):
                 self.updateSignal.emit(update_info)
             else:
                 print("检查更新失败")
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             update_info = {'update_available': False}
             self.updateSignal.emit(update_info)

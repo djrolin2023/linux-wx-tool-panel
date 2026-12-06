@@ -385,7 +385,8 @@ class HtmlExporter(ExporterBase):
                 doc.write(
                     f'''{{ type:43, text: '{image_path}',is_send:{is_send},avatar_path:'{avatar}',timestamp:{timestamp},is_chatroom:{is_chatroom},displayname:'{display_name}',not_downloaded:true,thumb_path:'{image_path}'}},'''
                 )
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 doc.write(
                     f'''{{ type:1, text: '视频丢失',is_send:{is_send},avatar_path:'{avatar}',timestamp:{timestamp},is_chatroom:{is_chatroom},displayname:'{display_name}'}},'''
                 )
@@ -674,7 +675,8 @@ class OutputImage(QThread):
                 )
                 try:
                     os.utime(origin_path + image_path[1:], (timestamp, timestamp))
-                except:
+                except Exception:
+                    import traceback; traceback.print_exc()
                     pass
             except:
                 logger.error(traceback.format_exc())
@@ -714,7 +716,8 @@ class OutputImageChild(QThread):
                 )
                 try:
                     os.utime(origin_path + image_path[1:], (timestamp, timestamp))
-                except:
+                except Exception:
+                    import traceback; traceback.print_exc()
                     pass
             except:
                 logger.error(traceback.format_exc())

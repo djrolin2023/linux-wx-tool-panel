@@ -165,7 +165,8 @@ class BiasAddr:
                         keyaddrs.append(addr - keyWindllOffset)
 
             return keyaddrs[-1] - module.lpBaseOfDll if len(keyaddrs) > 0 else 0
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             return 0
 
     def search_key(self, key: bytes):

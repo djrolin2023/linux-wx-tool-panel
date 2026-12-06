@@ -81,7 +81,8 @@ class Wechat:
                 if self.CheckKey(key):
                     print(f"key is {key}")
                     return key
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 pass
 
         print("Find the end of the key")

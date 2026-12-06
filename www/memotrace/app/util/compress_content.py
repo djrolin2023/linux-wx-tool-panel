@@ -68,7 +68,8 @@ def decompress_CompressContent(data):
     try:
         dst = lz4.block.decompress(data, uncompressed_size=min(len(data) << 10, _MAX_DECOMPRESSED))
         decoded_string = dst.decode().replace("\x00", "")  # Remove any null characters
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         print(
             "Decompression failed: potentially corrupt input or insufficient buffer size."
         )
@@ -128,7 +129,8 @@ def parser_reply(data: bytes):
             },
             "is_error": False,
         }
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         return {
             "type": 57,
             "title": "发生错误",
@@ -179,7 +181,8 @@ def share_card(bytesExtra, compress_content_):
         title = appmsg.find("title").text
         try:
             des = appmsg.find("des").text
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             des = ""
         url = appmsg.find("url").text
         appinfo = root.find("appinfo")

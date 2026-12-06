@@ -52,7 +52,8 @@ def parser_xml(xml_string):
     # Parse the XML string
     try:
         root = ET.fromstring(xml_string)
-    except:
+    except Exception:
+        import traceback; traceback.print_exc()
         res = re.search('<msg>.*</msg>', xml_string)
         if res:
             xml_string = res.group()
@@ -130,7 +131,8 @@ class Emotion:
             lock.acquire(True)
             self.cursor.execute(sql, [md5])
             return self.cursor.fetchone()[0]
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             md5 = md5.upper()
             sql = f"""
                 select {"Thumb" if thumb else "Data"}
@@ -165,7 +167,8 @@ class Emotion:
             lock.acquire(True)
             self.cursor.execute(sql, [md5])
             return self.cursor.fetchone()[0]
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             return ""
         finally:
             lock.release()
@@ -212,7 +215,8 @@ def get_most_emoji(messages):
             continue
         try:
             dic[md5][0] += 1
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             dic[md5] = [1, emoji_info]
     md5_nums = [(num[0], key, num[1]) for key, num in dic.items()]
     md5_nums.sort(key=lambda x: x[0], reverse=True)

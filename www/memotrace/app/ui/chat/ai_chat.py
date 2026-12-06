@@ -192,7 +192,8 @@ class AIChatThread(QThread):
                             if isinstance(answer, str):
                                 resp_message['content'] += answer
                                 self.msgSignal.emit(answer)
-                        except:
+                        except Exception:
+                            import traceback; traceback.print_exc()
                             print(trunk)
                             resp_message['content'] += trunk
                             self.msgSignal.emit(trunk)

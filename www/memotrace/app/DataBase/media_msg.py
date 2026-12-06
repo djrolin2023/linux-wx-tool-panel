@@ -153,7 +153,8 @@ class MediaMsg:
             root = ET.fromstring(content)
             transtext = root.find(".//voicetrans").get("transtext")
             return transtext
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             return ""
 
     def close(self):

@@ -159,7 +159,8 @@ class ShowContactThread(QThread):
             import shutil
             try:
                 shutil.rmtree('./app/Database/Msg')
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 pass
             return
         for contact_info_list in contact_info_lists:
