@@ -501,13 +501,37 @@ function rcloneRenderFields(){
   var needsOAuth=(s.fields||[]).some(function(f){return f.key==='refresh_token'});
   var oauthHtml='';
   if(needsOAuth){
-    oauthHtml='<div id="rcloneOAuthBox" style="margin-bottom:14px;padding:12px;border:1px dashed var(--primary);border-radius:8px;background:rgba(var(--primary-rgb,66,133,244),0.06)">'+
-      '<div style="font-size:.78rem;font-weight:600;color:var(--primary);margin-bottom:6px">🔐 一键授权（浏览器自动拿 Refresh Token）</div>'+
-      '<div id="rcloneOAuthBody" style="font-size:.73rem;color:var(--text-muted);line-height:1.7">'+
-      '如果手动填 Refresh Token 太麻烦，点下面按钮让 rclone 帮你自动授权。</div>'+
-      '<div style="margin-top:10px;display:flex;gap:8px">'+
-      '<button class="btn btn-primary btn-sm" onclick="rcloneOAuthStart()">🔗 一键授权</button>'+
-      '<button class="btn btn-default btn-sm" onclick="rcloneOAuthManual()">📘 手动填</button>'+
+    oauthHtml='<div id="rcloneOAuthBox" style="margin-bottom:14px;padding:14px;border:1px dashed var(--primary);border-radius:10px;background:rgba(var(--primary-rgb,66,133,244),0.06)">'+
+      // 步骤指示
+      '<div id="oauthSteps" style="display:flex;gap:0;font-size:.7rem;color:var(--text-muted);margin-bottom:12px">'+
+      '<div id="step1" style="flex:1;text-align:center;padding:6px 0;border-radius:4px;background:var(--primary);color:#fff">① 启动</div>'+
+      '<div style="flex:0 0 6px;align-self:center;height:1px;background:var(--primary)"></div>'+
+      '<div id="step2" style="flex:1;text-align:center;padding:6px 0;border-radius:4px;border:1px dashed var(--border)">② 浏览器授权</div>'+
+      '<div style="flex:0 0 6px;align-self:center;height:1px;background:var(--border)"></div>'+
+      '<div id="step3" style="flex:1;text-align:center;padding:6px 0;border-radius:4px;border:1px dashed var(--border)">③ 完成</div>'+
+      '</div>'+
+      // 状态文字
+      '<div id="rcloneOAuthBody" style="font-size:.74rem;color:var(--text-muted);line-height:1.8">'+
+      '💡 如果手动填 Refresh Token 太麻烦，点下面按钮让 rclone 帮你自动走完整流程。</div>'+
+      // 授权 URL + 复制按钮（默认隐藏，启动后显示）
+      '<div id="oauthUrlRow" style="display:none;margin-top:10px;background:var(--bg-soft);border-radius:6px;padding:8px 10px">'+
+      '<div style="font-size:.7rem;color:var(--text-muted);margin-bottom:4px">🔗 授权链接（浏览器未自动打开请复制）：</div>'+
+      '<div style="display:flex;gap:6px">'+
+      '<code id="oauthUrlText" style="flex:1;font-size:.7rem;padding:4px 8px;background:var(--bg);border-radius:4px;word-break:break-all"></code>'+
+      '<button class="btn btn-default btn-xs" onclick="rcloneCopyOAuthUrl()">📋 复制</button>'+
+      '</div></div>'+
+      // 进度条（默认隐藏）
+      '<div id="oauthProgressRow" style="display:none;margin-top:10px">'+
+      '<div style="display:flex;justify-content:space-between;font-size:.68rem;color:var(--text-muted);margin-bottom:4px">'+
+      '<span id="oauthProgressText">等待授权中...</span><span id="oauthCountdown">180s</span></div>'+
+      '<div style="height:4px;background:var(--bg-soft);border-radius:2px;overflow:hidden">'+
+      '<div id="oauthProgressBar" style="height:100%;width:0;background:var(--primary);transition:width .4s"></div></div>'+
+      '</div>'+
+      // 操作按钮
+      '<div style="margin-top:12px;display:flex;gap:8px">'+
+      '<button id="oauthBtnStart" class="btn btn-primary btn-sm" onclick="rcloneOAuthStart()">🔗 一键授权</button>'+
+      '<button id="oauthBtnCancel" class="btn btn-warning btn-sm" onclick="rcloneOAuthCancel()" style="display:none">⛔ 取消</button>'+
+      '<button id="oauthBtnManual" class="btn btn-default btn-sm" onclick="rcloneOAuthManual()">📘 手动填</button>'+
       '</div></div>';
   }
   // 表单
@@ -529,71 +553,181 @@ function rcloneRenderFields(){
   container.innerHTML=guideHtml+oauthHtml+html;
 }
 
-// ── 一键 OAuth 授权流程 ──
+// ── 一键 OAuth 授权流程（完整版：步骤/进度/按钮状态/复制/自动填） ──
 var _rclonePolling=false;
+var _rclonePollTimer=null;
+var _rcloneMaxPolls=90;  // 每 2 秒 × 90 = 3 分钟
+
+function _oauthStep(n){
+  for(var i=1;i<=3;i++){
+    var el=document.getElementById('step'+i);if(!el)continue;
+    if(i<n){el.style.background='var(--primary)';el.style.color='#fff';el.style.border='none';}
+    else if(i===n){el.style.background='var(--primary)';el.style.color='#fff';el.style.border='none';}
+    else{el.style.background='transparent';el.style.color='var(--text-muted)';el.style.border='1px dashed var(--border)';}
+  }
+}
+function _oauthUI(state){
+  // state: 'idle' | 'starting' | 'authorizing' | 'done' | 'failed' | 'timeout'
+  var start=document.getElementById('oauthBtnStart');
+  var cancel=document.getElementById('oauthBtnCancel');
+  var manual=document.getElementById('oauthBtnManual');
+  var body=document.getElementById('rcloneOAuthBody');
+  var urlRow=document.getElementById('oauthUrlRow');
+  var progRow=document.getElementById('oauthProgressRow');
+  if(state==='idle'){
+    if(start){start.disabled=false;start.textContent='🔗 一键授权';start.style.display='';}
+    if(cancel){cancel.style.display='none';}
+    if(progRow)progRow.style.display='none';
+    if(urlRow)urlRow.style.display='none';
+    if(body)body.innerHTML='💡 如果手动填 Refresh Token 太麻烦，点上面按钮让 rclone 帮你自动走完整流程。';
+    _oauthStep(0);
+  }else if(state==='starting'){
+    if(start){start.disabled=true;start.textContent='⏳ 启动中...';}
+    if(cancel){cancel.style.display='none';}
+    if(body)body.innerHTML='⏳ 正在启动 rclone authorize 子进程，请稍候（约 2 秒）...';
+    _oauthStep(1);
+  }else if(state==='authorizing'){
+    if(start){start.disabled=true;start.textContent='🔄 授权中...';}
+    if(cancel){cancel.style.display='';}
+    if(progRow)progRow.style.display='';
+    _oauthStep(2);
+  }else if(state==='done'){
+    if(start){start.disabled=true;start.textContent='✅ 已授权';}
+    if(cancel){cancel.style.display='none';}
+    if(progRow)progRow.style.display='none';
+    if(body)body.innerHTML='🎉 <b style="color:var(--ok)">授权成功！</b> Refresh Token 已自动填入下方表单。';
+    _oauthStep(3);
+  }else if(state==='failed'){
+    if(start){start.disabled=false;start.textContent='🔗 重新授权';}
+    if(cancel){cancel.style.display='none';}
+    if(progRow)progRow.style.display='none';
+    _oauthStep(0);
+  }else if(state==='timeout'){
+    if(start){start.disabled=false;start.textContent='🔗 重试';}
+    if(cancel){cancel.style.display='none';}
+    if(progRow)progRow.style.display='none';
+    _oauthStep(0);
+  }
+}
 function rcloneOAuthStart(){
   var typeEl=document.getElementById('rcloneAddType');if(!typeEl)return;
   var t=typeEl.value;
-  var body=document.getElementById('rcloneOAuthBody');
-  if(body)body.innerHTML='⏳ 启动 rclone authorize... 请稍等';
+  _oauthUI('starting');
   fetchAPI('/api/rclone_authorize?type='+encodeURIComponent(t)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     if(!d.success){
+      _oauthUI('failed');
+      var body=document.getElementById('rcloneOAuthBody');
       if(body)body.innerHTML='❌ 启动失败: '+(d.msg||'rclone 未安装或不支持此类型');
       showAlert(d.msg||'启动失败','error');return;
     }
-    // 打开授权 URL 新窗口
+    // 授权 URL
     if(d.auth_url){
-      window.open(d.auth_url,'_blank','noopener,noreferrer,width=600,height=700');
-      if(body)body.innerHTML='✅ 授权窗口已打开，请在浏览器里完成授权<br>授权完成后，<b>不要关闭</b>服务器终端，等它自动拿到 Refresh Token';
-    }else{
-      if(body)body.innerHTML='⚠️ rclone 没返回授权 URL（可能类型不支持自动 OAuth），请手动填 Refresh Token 字段';
+      var urlRow=document.getElementById('oauthUrlRow');
+      var urlText=document.getElementById('oauthUrlText');
+      if(urlRow)urlRow.style.display='';
+      if(urlText)urlText.textContent=d.auth_url;
+      // 尝试浏览器自动打开（可能被拦截）
+      var w=window.open(d.auth_url,'_blank','noopener,noreferrer,width=600,height=700');
+      var body=document.getElementById('rcloneOAuthBody');
+      if(w===null){
+        if(body)body.innerHTML='⚠️ <b>浏览器拦截了弹窗</b>，请点上面「📋 复制」按钮复制链接，手动粘贴到浏览器打开。';
+      }else{
+        if(body)body.innerHTML='✅ 授权窗口已打开，请在浏览器里完成授权；如果没自动打开，点上面「📋 复制」手动粘贴。';
+      }
     }
-    // 开始轮询（最多 3 分钟，每 2 秒一次）
+    // 进入授权中状态
+    _oauthUI('authorizing');
     _rclonePolling=true;
     _rcloneOAuthPoll(d.poll_id, 0);
   }).catch(function(e){
+    _oauthUI('failed');
+    var body=document.getElementById('rcloneOAuthBody');
     if(body)body.innerHTML='❌ 网络错误: '+e.message;
     showAlert('网络错误: '+e.message,'error');
   });
 }
 function _rcloneOAuthPoll(poll_id, n){
   if(!_rclonePolling)return;
-  if(n>90){  // 3 分钟超时
-    var body=document.getElementById('rcloneOAuthBody');
-    if(body)body.innerHTML='⏰ 授权超时，请在服务器终端手动运行 rclone authorize 完成授权';
-    return;
-  }
+  var bar=document.getElementById('oauthProgressBar');
+  var countdown=document.getElementById('oauthCountdown');
+  var text=document.getElementById('oauthProgressText');
+  var pct=Math.min(100, Math.round((n/_rcloneMaxPolls)*100));
+  if(bar)bar.style.width=pct+'%';
+  var remain=Math.max(0, Math.round((_rcloneMaxPolls-n)*2));
+  if(countdown)countdown.textContent=remain+'s';
+  if(text)text.textContent='等待云端授权完成...';
   setTimeout(function(){
     fetchAPI('/api/rclone_authorize_result?poll_id='+poll_id+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
       if(!d.success){return _rcloneOAuthPoll(poll_id,n+1);}
       if(d.status==='done'){
         _rclonePolling=false;
         var tokens=d.tokens||{};
-        // 自动填 refresh_token（最关键）和 expiry
+        // 自动填 refresh_token（最关键）
         var rtEl=document.getElementById('rcloneAdd_refresh_token');
-        if(rtEl&&tokens.refresh_token){rtEl.value=tokens.refresh_token;}
+        var hasRT=false;
+        if(rtEl&&tokens.refresh_token){
+          rtEl.value=tokens.refresh_token;
+          // 高亮闪烁效果
+          rtEl.style.boxShadow='0 0 0 2px var(--ok)';
+          rtEl.style.transition='boxShadow 1.2s ease';
+          setTimeout(function(){rtEl.style.boxShadow='none';},1200);
+          hasRT=true;
+        }
         // 某些类型还有 access_token
         var atEl=document.getElementById('rcloneAdd_access_token');
         if(atEl&&tokens.access_token){atEl.value=tokens.access_token;}
-        var body=document.getElementById('rcloneOAuthBody');
-        if(body)body.innerHTML='🎉 授权成功！Refresh Token 已自动填入表单，现在只需要填上面的 Client ID/Secret 就能「创建」了';
-        showAlert('✅ 授权成功，Refresh Token 已自动填入','success');
+        // 如果 client_id 还是空的，自动 focus 过去（引导下一步）
+        var nextField=null;
+        var s=_rcloneSchema[document.getElementById('rcloneAddType').value]||{};
+        (s.fields||[]).some(function(f){
+          if(f.key==='refresh_token')return false;
+          var el=document.getElementById('rcloneAdd_'+f.key);
+          if(el&&!el.value){nextField=el;return true;}
+          return false;
+        });
+        _oauthUI('done');
+        showAlert('✅ 授权成功！Refresh Token 已自动填入表单','success');
+        if(hasRT&&nextField){
+          setTimeout(function(){nextField.focus();nextField.select&&nextField.select();},400);
+        }
       }else if(d.status==='failed'){
         _rclonePolling=false;
+        _oauthUI('failed');
         var body=document.getElementById('rcloneOAuthBody');
-        if(body)body.innerHTML='❌ 授权失败: '+(d.msg||'未在规定时间内完成授权');
+        if(body)body.innerHTML='❌ 授权失败: '+(d.msg||'未完成授权或授权被拒绝');
         showAlert(d.msg||'授权失败','error');
       }else{
-        // waiting → 继续轮询
         _rcloneOAuthPoll(poll_id,n+1);
       }
     }).catch(function(){_rcloneOAuthPoll(poll_id,n+1);});
   }, 2000);
 }
+function rcloneOAuthCancel(){
+  _rclonePolling=false;
+  _oauthUI('idle');
+  var body=document.getElementById('rcloneOAuthBody');
+  if(body)body.innerHTML='⏸️ 已取消授权流程。你可以手动填 Refresh Token 字段，或者重新点「🔗 一键授权」。';
+}
 function rcloneOAuthManual(){
   var box=document.getElementById('rcloneOAuthBox');
-  if(box)box.style.display='none';
-  showAlert('好的，手动填下面的字段即可','info');
+  if(box){box.style.opacity='.4';box.style.pointerEvents='none';}
+  showAlert('好的，你直接填下面的字段即可。如果填到 Refresh Token 卡住了，随时点「🔗 一键授权」。','info');
+}
+function rcloneCopyOAuthUrl(){
+  var url=document.getElementById('oauthUrlText');if(!url)return;
+  var text=url.textContent;
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){showAlert('✅ 已复制到剪贴板','success');}).catch(function(){
+      // fallback
+      var ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();
+      try{document.execCommand('copy');showAlert('✅ 已复制','success');}catch(e){showAlert('复制失败，请手动选择','error');}
+      document.body.removeChild(ta);
+    });
+  }else{
+    var ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();
+    try{document.execCommand('copy');showAlert('✅ 已复制','success');}catch(e){showAlert('复制失败，请手动选择','error');}
+    document.body.removeChild(ta);
+  }
 }
 
 function rcloneSubmitAdd(){
