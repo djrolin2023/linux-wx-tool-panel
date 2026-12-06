@@ -434,7 +434,8 @@ textarea{resize:vertical;min-height:60px;font-family:monospace}
 /* 居中模态提示（通知保存/测试） */
 .modal-overlay-msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);z-index:10001;animation:toastIn .25s ease-out}
 .modal-card{background:var(--bg,#fff);border:1px solid var(--border,#ddd);border-radius:12px;max-width:440px;width:calc(100% - 40px);padding:22px 24px;box-shadow:0 12px 40px rgba(0,0,0,.25);text-align:center}
-.modal-icon{font-size:30px;margin-bottom:8px}
+.modal-icon{font-size:30px;margin-bottom:4px}
+.modal-title{font-size:15px;font-weight:600;color:var(--text,#1f2937);margin-bottom:8px}
 .modal-msg{font-size:.9rem;line-height:1.6;color:var(--text,#222);word-break:break-word;white-space:pre-wrap;margin-bottom:16px}
 .modal-actions{display:flex;gap:10px;justify-content:center}
 .modal-error .modal-msg{color:#cf1322}

@@ -386,7 +386,12 @@ function showAlert(msg,type){
   setTimeout(function(){wrap.remove()},3000);
 }
 
-/* 居中模态弹层：成功 4 秒自动关闭；失败停留需手动关闭，并支持复制失败信息 */
+/* 居中模态弹层：
+   - 普通 info/success：4 秒自动关闭
+   - error：停留需手动关闭，支持复制错误信息
+   - opts.buttons 存在 → confirm 模式：用自定义按钮（支持 danger 样式），不自动关闭
+   - opts.title 可设置标题栏文字（默认：confirm 时取 buttons[最后一个].text 或 icon+type）
+*/
 function showPopup(msg, type, opts){
   opts = opts || {};
   var old = document.querySelector('.modal-overlay-msg'); if (old) old.remove();
@@ -396,12 +401,29 @@ function showPopup(msg, type, opts){
   card.className = 'modal-card modal-' + (type || 'info');
   var isError = (type === 'error');
   var icon = isError ? '❌' : (type === 'success' ? '✅' : 'ℹ️');
+  var isConfirm = !!(opts.buttons && opts.buttons.length);
   var m = document.createElement('div'); m.className = 'modal-msg'; m.textContent = msg;
   var actions = document.createElement('div'); actions.className = 'modal-actions';
-  var closeBtn = document.createElement('button');
-  closeBtn.className = 'btn btn-default btn-sm'; closeBtn.textContent = '关闭';
-  closeBtn.onclick = function(){ overlay.remove(); };
-  if (isError) {
+
+  if (isConfirm) {
+    // confirm 模式：用 opts.buttons 自定义按钮，不自动关闭
+    opts.buttons.forEach(function(b){
+      var btn = document.createElement('button');
+      btn.textContent = b.text;
+      if (b.danger) {
+        btn.className = 'btn btn-danger btn-sm';
+      } else {
+        btn.className = 'btn btn-sm ' + (b.cls || 'btn-primary');
+      }
+      btn.onclick = function(){
+        if (b.onClick) b.onClick();
+        if (overlay.parentNode) overlay.remove();
+      };
+      actions.appendChild(btn);
+    });
+    overlay.onclick = function(e){ if (e.target === overlay) overlay.remove(); };
+  } else if (isError) {
+    // error 模式：复制 + 关闭
     var copyBtn = document.createElement('button');
     copyBtn.className = 'btn btn-primary btn-sm'; copyBtn.textContent = '复制错误信息';
     copyBtn.onclick = function(){
@@ -412,14 +434,25 @@ function showPopup(msg, type, opts){
         alert('复制失败，请手动选择文本复制');
       }
     };
+    var closeBtn = document.createElement('button');
+    closeBtn.className = 'btn btn-default btn-sm'; closeBtn.textContent = '关闭';
+    closeBtn.onclick = function(){ overlay.remove(); };
     actions.appendChild(copyBtn);
     actions.appendChild(closeBtn);
     overlay.onclick = function(e){ if (e.target === overlay) overlay.remove(); };
   } else {
-    actions.appendChild(closeBtn);
+    // 普通 info/success：一个关闭按钮 + 自动消失
+    var closeBtn2 = document.createElement('button');
+    closeBtn2.className = 'btn btn-default btn-sm'; closeBtn2.textContent = '关闭';
+    closeBtn2.onclick = function(){ overlay.remove(); };
+    actions.appendChild(closeBtn2);
     setTimeout(function(){ if (overlay.parentNode) overlay.remove(); }, opts.duration || 4000);
   }
+
   card.innerHTML = '<div class="modal-icon">' + icon + '</div>';
+  if (opts.title) {
+    card.innerHTML += '<div class="modal-title">' + opts.title + '</div>';
+  }
   card.appendChild(m);
   card.appendChild(actions);
   overlay.appendChild(card);
