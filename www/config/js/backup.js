@@ -398,11 +398,15 @@ var _RCLONE_HELP = [
 ];
 function renderNetdiskCards(){
   var box=document.getElementById('netdiskCards');if(!box)return;
-  box.innerHTML='<div style="font-size:.78rem;color:var(--text-muted);padding:12px;text-align:center">加载 rclone 配置...</div>';
-  fetchAPI('/api/rclone_schema').then(function(r){return r.json()}).then(function(s){
+  box.innerHTML='<div style="font-size:.78rem;color:var(--text-muted);padding:12px;text-align:center">加载中...</div>';
+  // 并行请求 schema + remotes（之前是串行 await，慢两倍）
+  Promise.all([
+    fetchAPI('/api/rclone_schema').then(function(r){return r.json()}),
+    fetchAPI('/api/rclone_remotes').then(function(r){return r.json()}),
+  ]).then(function(results){
+    var s=results[0]||{};
+    var d=results[1]||{};
     _rcloneSchema=s.types||{};
-    return fetchAPI('/api/rclone_remotes');
-  }).then(function(r){return r.json()}).then(function(d){
     var remotes=d.remotes||[];
     var html='<div id="remoteList" style="border:1px solid var(--border);border-radius:10px;overflow:hidden">';
     if(!remotes.length){
