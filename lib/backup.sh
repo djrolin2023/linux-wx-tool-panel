@@ -97,60 +97,18 @@ else
     log "未配置 BACKUP_GPG_PASSPHRASE，备份包仅 root 可读(600)"
 fi
 
-# ── 可选异地上传 ──
-# BACKUP_TRANSPORT: scp(默认) | rclone | webdav | aliyunpan | bypy
-# 各方式所需变量见 /wechat/config/env.sh 底部注释；未配置时只保留本地备份。
-_transport="${BACKUP_TRANSPORT:-scp}"
+# ── 异地上传（统一走 rclone，支持 70+ 云盘） ──
+# 用户用 rclone config 配好 remote 后，面板里填 BACKUP_RCLONE_REMOTE="my_remote:备份路径"
 _upload_ok=0
-case "$_transport" in
-    scp)
-        if [ -n "${BACKUP_REMOTE:-}" ]; then
-            scp -q -o BatchMode=yes "$ARCHIVE" "$BACKUP_REMOTE/" 2>>"$LOG" && _upload_ok=1
-        fi
-        ;;
-    rclone)
-        if [ -n "${BACKUP_RCLONE_REMOTE:-}" ] && command -v rclone &>/dev/null; then
-            rclone copyto "$ARCHIVE" "$BACKUP_RCLONE_REMOTE/$(basename "$ARCHIVE")" 2>>"$LOG" && _upload_ok=1
-        else
-            log "WARN rclone 未安装或 BACKUP_RCLONE_REMOTE 未配置"
-        fi
-        ;;
-    webdav)
-        if [ -n "${BACKUP_WEBDAV_URL:-}" ] && command -v curl &>/dev/null; then
-            # PUT 前先确保远程父目录存在（目录已存在时 MKCOL 返回 405，忽略即可）
-            _parent="${BACKUP_WEBDAV_URL%/}"
-            curl -s -o /dev/null -X MKCOL "$_parent" \
-                -u "${BACKUP_WEBDAV_USER:-}:${BACKUP_WEBDAV_PASS:-}" 2>/dev/null || true
-            code=$(curl -s -o /dev/null -w '%{http_code}' -T "$ARCHIVE" \
-                -u "${BACKUP_WEBDAV_USER:-}:${BACKUP_WEBDAV_PASS:-}" \
-                "$_parent/$(basename "$ARCHIVE")" 2>>"$LOG")
-            case "$code" in 200|201|204) _upload_ok=1 ;; *) log "WARN WebDAV 上传返回 HTTP $code" ;; esac
-        else
-            log "WARN BACKUP_WEBDAV_URL 未配置"
-        fi
-        ;;
-    aliyunpan)
-        if [ -n "${BACKUP_ALIYUNPAN_PATH:-}" ] && command -v aliyunpan &>/dev/null; then
-            aliyunpan upload "$ARCHIVE" "$BACKUP_ALIYUNPAN_PATH" 2>>"$LOG" && _upload_ok=1
-        else
-            log "WARN aliyunpan CLI 未安装或 BACKUP_ALIYUNPAN_PATH 未配置"
-        fi
-        ;;
-    bypy)
-        if [ -n "${BACKUP_BAIDU_PATH:-}" ] && command -v bypy &>/dev/null; then
-            bypy upload "$ARCHIVE" "$BACKUP_BAIDU_PATH" 2>>"$LOG" && _upload_ok=1
-        else
-            log "WARN bypy 未安装或 BACKUP_BAIDU_PATH 未配置"
-        fi
-        ;;
-    *)
-        log "WARN 未知 BACKUP_TRANSPORT: $_transport"
-        ;;
-esac
+if [ -n "${BACKUP_RCLONE_REMOTE:-}" ] && command -v rclone &>/dev/null; then
+    rclone copyto "$ARCHIVE" "${BACKUP_RCLONE_REMOTE%/}/$(basename "$ARCHIVE")" 2>>"$LOG" && _upload_ok=1
+else
+    log "WARN 未配置 BACKUP_RCLONE_REMOTE 或 rclone 未安装，跳过异地上传"
+fi
 if [ "$_upload_ok" -eq 1 ]; then
-    log "异地备份完成（方式: $_transport）"
-elif [ "$_transport" != "scp" ] || [ -n "${BACKUP_REMOTE:-}" ]; then
-    log "WARN 异地备份失败，本地备份仍保留"
+    log "异地备份完成（rclone）"
+elif [ -n "${BACKUP_RCLONE_REMOTE:-}" ]; then
+    log "WARN rclone 异地上传失败，本地备份仍保留"
 fi
 
 # ── 结果通知（走面板通知系统的模板与频率限制；参数经环境变量传入避免转义问题）──

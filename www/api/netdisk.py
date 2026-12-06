@@ -1,33 +1,14 @@
 # -*- coding: utf-8 -*-
-"""网盘启用配置与通用上传：供本地备份勾选「保存到网盘」后使用。
+"""备份上传：统一走 rclone（支持阿里云盘/OneDrive/百度网盘/S3/坚果云/WebDAV 等 70+）。
 
-一个网盘一张卡片、独立启用开关；上传时并发无关地逐个执行，
-返回每个渠道的成功/失败详情，并发送通知（成功与失败都发）。
+用户在终端用 `rclone config` 按需配置多个 remote，面板读 `rclone listremotes`
+展示供用户选择；上传时调用 `rclone copyto <file> <remote>/<name>`。
+保留 upload_to_all 框架以便未来扩展"同时传多个 remote"。
 """
 import os
 import subprocess
 
 from . import config as cfg
-from . import curl_auth
-
-ENABLE_KEYS = {
-    'scp': 'BACKUP_ENABLE_SCP',
-    'rclone': 'BACKUP_ENABLE_RCLONE',
-    'webdav': 'BACKUP_ENABLE_WEBDAV',
-    'aliyunpan': 'BACKUP_ENABLE_ALIYUNPAN',
-    'bypy': 'BACKUP_ENABLE_BAIDU',
-}
-REQUIRED_KEYS = {
-    'scp': 'BACKUP_REMOTE',
-    'rclone': 'BACKUP_RCLONE_REMOTE',
-    'webdav': 'BACKUP_WEBDAV_URL',
-    'aliyunpan': 'BACKUP_ALIYUNPAN_PATH',
-    'bypy': 'BACKUP_BAIDU_PATH',
-}
-NAMES = {
-    'scp': 'SSH/SCP', 'rclone': 'rclone', 'webdav': 'WebDAV',
-    'aliyunpan': '阿里云盘', 'bypy': '百度网盘',
-}
 
 
 def _run(cmd, timeout=120):
@@ -40,115 +21,86 @@ def _run(cmd, timeout=120):
     return p.returncode == 0, ((p.stdout or '') + (p.stderr or '')).strip()
 
 
-def _check_transport_cls(transport):
-    """检查网盘 CLI 是否安装 + 已登录。返回 (ok, detail_msg)。"""
+def rclone_list_remotes():
+    """返回已配置的 rclone remote 列表（给面板下拉用）。"""
+    ok, out = _run(['rclone', 'listremotes', '--short'])
+    if not ok or not out.strip():
+        return []
+    return [r.rstrip(':') for r in out.splitlines() if r.strip()]
+
+
+def rclone_check_cls():
+    """检查 rclone 是否安装 + 至少配了一个 remote。返回 (ok, detail_msg, remotes)。"""
     try:
-        if transport == 'aliyunpan':
-            p = subprocess.run(['aliyunpan', 'who'], capture_output=True, text=True, timeout=15)
-            if p.returncode != 0:
-                return False, f'aliyunpan 未登录（请先在终端运行: aliyunpan login）'
-            return True, 'ok'
-        if transport == 'bypy':
-            # bypy info 无账号时 rc=0 但输出不含 user_name
-            p = subprocess.run(['bypy', 'info'], capture_output=True, text=True, timeout=15)
-            if 'user_name' not in (p.stdout or '').lower() and p.returncode != 0:
-                return False, f'百度网盘 bypy 未登录（请先运行: bypy info）'
-            return True, 'ok'
-        if transport == 'rclone':
-            p = subprocess.run(['rclone', 'listremotes'], capture_output=True, text=True, timeout=15)
-            if p.returncode != 0:
-                return False, 'rclone 未安装或配置损坏'
-            return True, 'ok'
-        if transport == 'scp':
-            # 只检查 ssh 命令存在，真正连通性由调用方测试
-            if not os.path.exists('/usr/bin/scp') and not os.path.exists('/usr/local/bin/scp'):
-                return False, 'ssh/scp 未安装'
-            return True, 'ok'
-        if transport == 'webdav':
-            return True, 'ok'  # WebDAV 走 HTTP，连通性单独测
+        subprocess.run(['rclone', 'version'], capture_output=True, text=True, timeout=10)
     except FileNotFoundError:
-        return False, f'{transport} 命令未安装'
+        return False, 'rclone 未安装', []
     except subprocess.TimeoutExpired:
-        return False, f'{transport} 超时'
-    return True, 'ok'
+        return False, 'rclone 超时', []
+    remotes = rclone_list_remotes()
+    if not remotes:
+        return False, 'rclone 已安装但未配置任何 remote（请在终端运行: rclone config）', []
+    return True, f'rclone 就绪，已配置 {len(remotes)} 个 remote', remotes
 
 
 def enabled():
-    """返回已启用 + 已配置好 + CLI 已登录的网盘列表。"""
+    """返回已配置好的 rclone remote 列表（upload_to_all 遍历用）。"""
     env = cfg.load_env()
-    out = []
-    for t, key in ENABLE_KEYS.items():
-        if str(env.get(key, '')).lower() not in ('1', 'true', 'yes', 'on'):
-            continue
-        if not (env.get(REQUIRED_KEYS[t]) or '').strip():
-            continue
-        ok, _ = _check_transport_cls(t)
-        if ok:
-            out.append(t)
-    return out
+    remote = (env.get('BACKUP_RCLONE_REMOTE') or '').strip().rstrip(':')
+    if not remote:
+        return []
+    ok, _ = rclone_check_cls()
+    if not ok:
+        return []
+    # 校验配置里的 remote 是否真的存在于 rclone
+    all_remotes = rclone_list_remotes()
+    if remote not in all_remotes:
+        return []
+    return ['rclone:' + remote]
 
 
 def diagnose_all():
-    """返回所有网盘的启用+配置+CLI登录三态详情（给面板诊断用）。"""
-    env = cfg.load_env()
-    out = {}
-    for t, key in ENABLE_KEYS.items():
-        enabled_flag = str(env.get(key, '')).lower() in ('1', 'true', 'yes', 'on')
-        cfg_ok = bool((env.get(REQUIRED_KEYS[t]) or '').strip())
-        cls_ok, cls_msg = _check_transport_cls(t) if cfg_ok else (False, '未配置，跳过 CLI 检查')
-        out[t] = {
-            'name': NAMES[t],
-            'enabled': enabled_flag,
-            'cfg_ok': cfg_ok,
-            'cls_ok': cls_ok,
-            'detail': cls_msg,
-        }
-    return out
+    """面板诊断：返回 rclone 状态 + 已配置的 remote 列表。"""
+    ok, msg, remotes = rclone_check_cls()
+    return {
+        'rclone': {
+            'installed': ok or '未安装' not in msg,
+            'configured': bool(remotes),
+            'remotes': remotes,
+            'detail': msg,
+        },
+        'panel_remote': (cfg.load_env().get('BACKUP_RCLONE_REMOTE') or '').rstrip(':'),
+    }
 
 
-def upload_one(transport, filepath, env=None):
-    env = env or cfg.load_env()
+def upload_one(transport, filepath):
+    """通过 rclone 上传。transport 形如 'rclone:aliyun'。"""
+    if not transport.startswith('rclone:'):
+        return False, '只支持 rclone 通道'
+    remote_name = transport[len('rclone:'):]
+    remote = remote_name + ':'
     name = os.path.basename(filepath)
-    if transport == 'scp':
-        ok, out = _run(['scp', '-q', '-o', 'BatchMode=yes', filepath,
-                        (env.get('BACKUP_REMOTE', '') or '').rstrip('/') + '/'])
-    elif transport == 'rclone':
-        remote = env.get('BACKUP_RCLONE_REMOTE', '').rstrip('/')
-        ok, out = _run(['rclone', 'copyto', filepath, remote + '/' + name])
-    elif transport == 'webdav':
-        url = env.get('BACKUP_WEBDAV_URL', '').rstrip('/')
-        ok, out = curl_auth.run(['--max-time', '600', '-T', filepath, url + '/' + name],
-                                env.get('BACKUP_WEBDAV_USER', ''),
-                                env.get('BACKUP_WEBDAV_PASS', ''), timeout=620)
-    elif transport == 'aliyunpan':
-        ok, out = _run(['aliyunpan', 'upload', filepath,
-                        env.get('BACKUP_ALIYUNPAN_PATH', '/')], timeout=1800)
-    elif transport == 'bypy':
-        ok, out = _run(['bypy', 'upload', filepath,
-                        env.get('BACKUP_BAIDU_PATH', '/')], timeout=1800)
-    else:
-        return False, '未知网盘: %s' % transport
+    ok, out = _run(['rclone', 'copyto', '--ignore-existing', filepath, remote + '/' + name], timeout=1800)
     detail = (out or '').strip().splitlines()
     return ok, (detail[-1] if detail else ('上传成功' if ok else '上传失败'))[:300]
 
 
 def upload_to_all(filepath):
-    """上传到所有已启用网盘，返回逐渠道结果。"""
-    env = cfg.load_env()
+    """上传到所有已启用 rclone remote（当前只支持 env 里指定的一个，未来可扩展多选）。"""
     targets = enabled()
     if not targets:
         return {'count': 0, 'results': [], 'ok': 0}
     results = []
     for t in targets:
-        ok, detail = upload_one(t, filepath, env)
-        results.append({'transport': t, 'name': NAMES[t],
+        ok, detail = upload_one(t, filepath)
+        results.append({'transport': t, 'name': 'rclone (%s)' % t.split(':', 1)[1],
                         'success': bool(ok), 'detail': detail})
     return {'count': len(results), 'results': results,
             'ok': sum(1 for r in results if r['success'])}
 
 
 def upload_local(name):
-    """把本地已有备份包上传到所有启用网盘。"""
+    """把本地已有备份包上传到已配置的 rclone remote。"""
     import re as _re
     if not name or not _re.match(r'^[A-Za-z0-9_\-.]+$', name):
         return {'success': False, 'output': '文件名不合法'}
@@ -164,7 +116,7 @@ def upload_local(name):
     result = upload_to_all(filepath)
     notify_backup_result('网盘上传', filepath, result, event_id='backup_uploaded')
     if not result['count']:
-        return {'success': False, 'output': '未配置启用网盘，无法上传'}
+        return {'success': False, 'output': '未配置 rclone remote，无法上传'}
     out = '上传至云盘: %d/%d 成功\n' % (result['ok'], result['count'])
     for r in result['results']:
         out += '• %s: %s — %s\n' % (r['name'], '成功' if r['success'] else '失败', r.get('detail', ''))
@@ -172,13 +124,7 @@ def upload_local(name):
 
 
 def notify_backup_result(kind, filepath, upload=None, error=None, event_id=None):
-    """备份/上传结果通知：成功失败都发，含文件名、大小、渠道。
-
-    走面板配置的模板（send_event → send_notification_v2），因此：
-    受 NOTIFY_ENABLED 总开关、模板 enabled 与 throttle_minutes 频率限制约束，
-    模板里的 {backup_type}/{backup_file}/{backup_size}/{upload_summary}/{upload_details}
-    与实际收到的内容一一对应。
-    """
+    """备份/上传结果通知（同之前逻辑不变）。"""
     try:
         from . import notification
     except Exception:

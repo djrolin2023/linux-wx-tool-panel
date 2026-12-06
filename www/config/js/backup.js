@@ -385,54 +385,154 @@ function backupTab(tab){
   }
 }
 
-// ── 网盘启用卡片 ──
-var NETDISKS=[['scp','SSH / SCP'],['rclone','rclone'],['webdav','WebDAV'],['aliyunpan','阿里云盘'],['bypy','百度网盘']];
+// ── OpenAList Lite: 多网盘可视化管理（统一走 rclone） ──
+var _rcloneSchema=null;
 function renderNetdiskCards(){
   var box=document.getElementById('netdiskCards');if(!box)return;
-  fetchAPI('/api/backup_config?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    var c=d.config||{},html='';
-    NETDISKS.forEach(function(x){
-      var t=x[0];
-      var ek={'scp':'SCP','rclone':'RCLONE','webdav':'WEBDAV','aliyunpan':'ALIYUNPAN','bypy':'BAIDU'}[t];
-      var on=['1','true','yes','on'].indexOf(String(c['BACKUP_ENABLE_'+ek]||'').toLowerCase())>=0;
-      var need={'scp':'BACKUP_REMOTE','rclone':'BACKUP_RCLONE_REMOTE','webdav':'BACKUP_WEBDAV_URL','aliyunpan':'BACKUP_ALIYUNPAN_PATH','bypy':'BACKUP_BAIDU_PATH'}[t];
-      var configured=!!(c[need]||'').trim();
-      var field='';
-      if(t==='scp')field='<select id="bkScp" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">未配置</option></select>';
-      else if(t==='rclone')field='<select id="bkRclone" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">未配置</option></select>';
-      else if(t==='webdav')field='<select id="bkWdavUrl" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">未配置</option></select>'+
-        '<div style="display:flex;gap:6px;margin-top:6px"><input type="text" id="bkWdavUser" placeholder="用户名" style="flex:1;font-size:.76rem;padding:6px 8px">'+
-        '<input type="password" id="bkWdavPass" placeholder="密码" style="flex:1;font-size:.76rem;padding:6px 8px"></div>';
-      else if(t==='aliyunpan')field='<select id="bkAliyun" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">未配置</option></select>'+
-        '<div id="bkCloudLine_aliyunpan" onclick="bkCloudModal(\'aliyunpan\')" style="font-size:.72rem;color:var(--text-muted);cursor:pointer;margin-top:6px">检查授权状态...</div>';
-      else field='<select id="bkBaidu" style="width:100%;font-size:.78rem;padding:6px 8px"><option value="">未配置</option></select>'+
-        '<div id="bkCloudLine_bypy" onclick="bkCloudModal(\'bypy\')" style="font-size:.72rem;color:var(--text-muted);cursor:pointer;margin-top:6px">检查授权状态...</div>';
-      html+='<div class="ndCard" data-t="'+t+'" style="border:1px solid var(--border);border-radius:8px;padding:10px 12px">'+
-        '<div style="display:flex;justify-content:space-between;align-items:center;font-size:.82rem;font-weight:600">'+
-        rbEsc(x[1])+'<label style="display:flex;align-items:center;gap:6px;font-size:.72rem;color:var(--text-muted);cursor:pointer">'+
-        '<span class="sw"><input type="checkbox" class="ndEnable" data-t="'+t+'" '+(on?'checked':'')+' onchange="ndEnableToggle(this)"><span class="sw-slider"></span></span> 启用</label></div>'+
-        '<div id="ndStatus_'+t+'" style="font-size:.7rem;color:var(--text-muted);margin:6px 0">'+(configured?'✓ 已配置':'未配置')+'</div>'+
-        field+
-        '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'+
-        '<button class="btn btn-primary btn-sm" onclick="bkSaveCard(\''+t+'\')">保存</button> '+
-        '<button class="btn btn-default btn-sm" onclick="bkSelect(\''+t+'\');bkTestProvider(\''+t+'\')">测试连接</button></div></div>';
+  box.innerHTML='<div style="font-size:.78rem;color:var(--text-muted);padding:12px;text-align:center">加载 rclone 配置...</div>';
+  fetchAPI('/api/rclone_schema').then(function(r){return r.json()}).then(function(s){
+    _rcloneSchema=s.types||{};
+    return fetchAPI('/api/rclone_remotes');
+  }).then(function(r){return r.json()}).then(function(d){
+    var remotes=d.remotes||[];
+    var html='<div id="remoteList" style="border:1px solid var(--border);border-radius:10px;overflow:hidden">';
+    if(!remotes.length){
+      html+='<div style="padding:20px;text-align:center;color:var(--text-muted)">'+
+        '<div style="font-size:1.4rem;margin-bottom:6px">📂</div>'+
+        '<div style="font-size:.82rem;margin-bottom:12px">尚未配置任何云盘</div>'+
+        '<button class="btn btn-primary btn-sm" onclick="rcloneAdd()">+ 添加网盘</button></div>';
+    }else{
+      // 表头
+      html+='<div style="display:grid;grid-template-columns:1fr 100px 100px 160px;padding:8px 12px;font-size:.72rem;color:var(--text-muted);background:var(--bg-soft)">'+
+        '<div>Remote 名称</div><div>类型</div><div>状态</div><div style="text-align:right">操作</div></div>';
+      remotes.forEach(function(rm){
+        html+='<div style="display:grid;grid-template-columns:1fr 100px 100px 160px;padding:10px 12px;align-items:center;border-top:1px solid var(--border)">'+
+          '<div><span style="font-size:.9rem">'+(rm.icon||'📂')+'</span> <b>'+rbEsc(rm.name)+'</b></div>'+
+          '<div style="font-size:.78rem;color:var(--text-muted)">'+rbEsc(rm.label||rm.type)+'</div>'+
+          '<div id="rmStat_'+rm.name+'"><button class="btn btn-default btn-xs" onclick="rcloneTest(\''+rm.name+'\')">测试连接</button></div>'+
+          '<div style="text-align:right"><button class="btn btn-default btn-xs" onclick="rcloneTest(\''+rm.name+'\')">测</button> '+
+          '<button class="btn btn-danger btn-xs" onclick="rcloneDelete(\''+rm.name+'\')">删</button></div></div>';
+      });
+    }
+    html+='</div>';
+    // 默认备份目标
+    html+='<div style="margin-top:16px;display:flex;gap:10px;align-items:center">'+
+      '<div style="font-size:.8rem;font-weight:600">备份上传目标：</div>'+
+      '<select id="bkDefaultRemote" style="flex:1;font-size:.78rem;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)">'+
+      '<option value="">不自动上传（仅保留本地）</option>';
+    remotes.forEach(function(rm){
+      html+='<option value="'+rbEsc(rm.name)+':">'+(rm.icon||'📂')+' '+rbEsc(rm.name)+'</option>';
     });
+    html+='</select>'+
+      '<button class="btn btn-primary btn-sm" onclick="rcloneAdd()">+ 添加网盘</button>'+
+      '<button class="btn btn-default btn-sm" onclick="rcloneSaveDefault()">保存目标</button></div>';
+    // 帮助按钮
+    html+='<div style="margin-top:12px;font-size:.7rem;color:var(--text-muted)">💡 高级用户也可以直接在终端运行 <code>rclone config</code> 手动配置，面板和终端共用同一份配置</div>';
     box.innerHTML=html;
-    if(typeof loadBackupConfig==='function')loadBackupConfig();
+    // 同步 env.sh 里的 BACKUP_RCLONE_REMOTE 到下拉
+    fetchAPI('/api/backup_config').then(function(r){return r.json()}).then(function(b){
+      var cur=(b.config&&b.config.BACKUP_RCLONE_REMOTE)||'';
+      if(cur){
+        var s=document.getElementById('bkDefaultRemote');
+        if(s){
+          // 只匹配 remote 名部分（冒号前）
+          var rn=cur.split(':')[0];
+          for(var i=0;i<s.options.length;i++){
+            if(s.options[i].value.replace(':','')===rn){s.value=s.options[i].value;break;}
+          }
+        }
+      }
+    }).catch(function(){});
     updateNetdiskHint();
   }).catch(function(e){box.textContent='加载失败: '+e.message});
 }
-function bkTestProvider(t){
-  fetchAPI('/api/backup_config?action=test&transport='+encodeURIComponent(t)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    if(typeof mtModal==='function')mtModal('测试连接',d.output||'无输出',null,{okText:'关闭'});
-    else showAlert(d.output||'完成',d.success?'success':'error');
-    if(d.success)bkAutoFillDirs(t);
-  }).catch(function(e){showAlert('测试失败: '+e.message,'error')});
+
+function rcloneAdd(){
+  var types=_rcloneSchema||{};
+  var names=Object.keys(types);
+  if(!names.length){showAlert('rclone schema 未加载','error');return;}
+  var html='<div style="margin-bottom:12px;font-size:.78rem"><b>选择网盘类型：</b></div>'+
+    '<select id="rcloneAddType" onchange="rcloneRenderFields()" style="width:100%;font-size:.82rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)">';
+  names.forEach(function(n){html+='<option value="'+n+'">'+(types[n].icon||'📂')+' '+types[n].label+'</option>';});
+  html+='</select>'+
+    '<div id="rcloneAddFields" style="margin-top:12px"></div>';
+  // 初始渲染第一个 type 的字段
+  setTimeout(rcloneRenderFields,0);
+  if(typeof showPopup==='function'){
+    showPopup({title:'+ 添加网盘',content:html,okText:'创建',cancelText:'取消',
+      onOk:function(){return rcloneSubmitAdd();}});
+  }
 }
+
+function rcloneRenderFields(){
+  var type=document.getElementById('rcloneAddType');if(!type)return;
+  var t=type.value;var s=_rcloneSchema[t];if(!s)return;
+  var container=document.getElementById('rcloneAddFields');if(!container)return;
+  var html='<div style="margin-bottom:10px;font-size:.72rem;color:var(--text-muted)">'+(s.desc||'')+'</div>'+
+    '<div style="margin-bottom:10px"><label style="font-size:.72rem;color:var(--text-muted)">Remote 名称（英文数字短横线）</label>'+
+    '<input id="rcloneAddName" style="width:100%;font-size:.82rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)" placeholder="my_cloud"></div>';
+  s.fields.forEach(function(f){
+    var ph=f.placeholder||'';
+    var hint=f.hint?'<div style="font-size:.68rem;color:var(--text-muted);margin-top:3px">'+f.hint+'</div>':'';
+    if(f.type==='select'){
+      html+='<div style="margin-bottom:10px"><label style="font-size:.72rem;color:var(--text-muted)">'+(f.required?'* ':'')+f.label+'</label>'+
+        '<select id="rcloneAdd_'+f.key+'" style="width:100%;font-size:.82rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)">';
+      (f.options||[]).forEach(function(o){html+='<option value="'+o+'">'+o+'</option>';});
+      html+='</select>'+hint+'</div>';
+    }else{
+      html+='<div style="margin-bottom:10px"><label style="font-size:.72rem;color:var(--text-muted)">'+(f.required?'* ':'')+f.label+'</label>'+
+        '<input id="rcloneAdd_'+f.key+'" type="'+(f.type==='password'?'password':'text')+'" style="width:100%;font-size:.82rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)" placeholder="'+ph+'">'+hint+'</div>';
+    }
+  });
+  container.innerHTML=html;
+}
+
+function rcloneSubmitAdd(){
+  var nameEl=document.getElementById('rcloneAddName');var typeEl=document.getElementById('rcloneAddType');
+  if(!nameEl||!typeEl)return false;
+  var name=nameEl.value.trim();var t=typeEl.value;
+  if(!name){showAlert('请填 Remote 名称','error');return false;}
+  var s=_rcloneSchema[t];var payload={name:name,type:t};
+  s.fields.forEach(function(f){payload[f.key]=(document.getElementById('rcloneAdd_'+f.key)||{}).value||'';});
+  fetchAPI('/api/rclone_create',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:Object.keys(payload).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(payload[k]);}).join('&')})
+    .then(function(r){return r.json()}).then(function(d){
+      showAlert(d.msg||(d.success?'创建成功':'创建失败'),d.success?'success':'error');
+      if(d.success)renderNetdiskCards();
+    }).catch(function(e){showAlert('网络错误: '+e.message,'error');});
+  return true;
+}
+
+function rcloneTest(name){
+  var stat=document.getElementById('rmStat_'+name);
+  if(stat)stat.innerHTML='<span style="font-size:.72rem;color:var(--text-muted)">测试中...</span>';
+  fetchAPI('/api/rclone_test?name='+encodeURIComponent(name)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(stat)stat.innerHTML='<span style="font-size:.72rem;color:'+(d.success?'var(--ok)':'var(--warn)')+'">'+d.msg+'</span>';
+  }).catch(function(){if(stat)stat.innerHTML='<span style="font-size:.72rem;color:var(--err)">测试失败</span>';});
+}
+
+function rcloneDelete(name){
+  if(!confirm('删除 rclone remote「'+name+'」？\n（只删面板记录，不会删除网盘里的文件）'))return;
+  fetchAPI('/api/rclone_delete',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'name='+encodeURIComponent(name)}).then(function(r){return r.json()}).then(function(d){
+    showAlert(d.msg||(d.success?'删除成功':'删除失败'),d.success?'success':'error');
+    if(d.success)renderNetdiskCards();
+  }).catch(function(e){showAlert('网络错误: '+e.message,'error');});
+}
+
+function rcloneSaveDefault(){
+  var sel=document.getElementById('bkDefaultRemote');
+  if(!sel)return;
+  fetchAPI('/api/rclone_set_default',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'remote='+encodeURIComponent(sel.value)}).then(function(r){return r.json()}).then(function(d){
+    showAlert(d.msg||(d.success?'保存成功':'保存失败'),d.success?'success':'error');
+  }).catch(function(e){showAlert('网络错误: '+e.message,'error');});
+}
+
 function updateNetdiskHint(){
-  fetchAPI('/api/netdisk?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    var n=d.count||0;
-    document.querySelectorAll('.ndUploadBtn').forEach(function(b){b.disabled=n===0;b.title=n===0?'未配置网盘':'上传至云盘'});
+  fetchAPI('/api/rclone_remotes').then(function(r){return r.json()}).then(function(d){
+    var n=(d.remotes||[]).length;
+    document.querySelectorAll('.ndUploadBtn').forEach(function(b){b.disabled=n===0;b.title=n===0?'未配置云盘':'上传至云盘'});
   }).catch(function(){document.querySelectorAll('.ndUploadBtn').forEach(function(b){b.disabled=true})});
 }
 function netdiskUpload(name){

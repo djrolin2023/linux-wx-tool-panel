@@ -1047,6 +1047,16 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 'enabled': netdisk.enabled(),
                 'count': len(netdisk.enabled()),
             })
+        # ── OpenAList Lite: 多网盘可视化管理（统一走 rclone） ──
+        if endpoint == 'rclone_remotes':
+            from . import netdisk_admin
+            return self.send_json(netdisk_admin.list_remotes())
+        if endpoint == 'rclone_schema':
+            from . import netdisk_admin
+            return self.send_json(netdisk_admin.get_schema())
+        if endpoint == 'rclone_test':
+            from . import netdisk_admin
+            return self.send_json(netdisk_admin.test_remote(params.get('name', [''])[0]))
         if endpoint == 'backup_config':
             if params.get('action', [''])[0] == 'test':
                 return self.send_json(backup_config.test(params.get('transport', [''])[0]))
@@ -1818,15 +1828,25 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             return self.send_json(monitor.kill_process(pid, sig))
 
         if endpoint == 'backup_config':
-            # 网盘启用开关随配置一起落盘
-            for t, key in netdisk.ENABLE_KEYS.items():
-                data_key = 'enable_' + t
-                if data_key in post_data:
-                    post_data[key] = '1' if str(post_data.get(data_key)).lower() in ('1', 'true', 'yes', 'on') else ''
             result = backup_config.save(post_data)
-            if result.get('success'):
-                _notify_netdisk_config_saved(post_data)
             return self.send_json(result)
+
+        # ── OpenAList Lite POST ──
+        if endpoint == 'rclone_create':
+            from . import netdisk_admin
+            name = post_data.get('name', '')
+            rtype = post_data.get('type', '')
+            fields = {k: v for k, v in post_data.items()
+                      if k not in ('name', 'type', 'endpoint', 'upload')}
+            return self.send_json(netdisk_admin.create_remote(name, rtype, fields))
+
+        if endpoint == 'rclone_delete':
+            from . import netdisk_admin
+            return self.send_json(netdisk_admin.delete_remote(post_data.get('name', '')))
+
+        if endpoint == 'rclone_set_default':
+            from . import netdisk_admin
+            return self.send_json(netdisk_admin.set_backup_remote(post_data.get('remote', '')))
 
         if endpoint == 'local_backup':
             return self.send_json(local_backup.create(
