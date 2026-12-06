@@ -387,6 +387,15 @@ function backupTab(tab){
 
 // ── OpenAList Lite: 多网盘可视化管理（统一走 rclone） ──
 var _rcloneSchema=null;
+var _RCLONE_HELP = [
+  {icon:'☁️', name:'阿里云盘', hint:'国内主流，需阿里云开放平台 App ID/Secret + Refresh Token'},
+  {icon:'🟦', name:'百度网盘', hint:'需百度开放平台 App ID/Secret + Refresh Token'},
+  {icon:'📄', name:'OneDrive', hint:'微软云盘，需 Azure App Client ID/Secret + Refresh Token'},
+  {icon:'🔗', name:'WebDAV（通用）', hint:'坚果云/天翼云/群晖/自建 WebDAV 都行，填 URL+用户名+密码'},
+  {icon:'🪣', name:'S3 兼容', hint:'腾讯云 COS / 阿里云 OSS / MinIO，选供应商 + Endpoint + AccessKey'},
+  {icon:'💾', name:'Backblaze B2', hint:'海外性价比高的对象存储'},
+  {icon:'📦', name:'Dropbox', hint:'国际主流云盘，需 App Key + Secret'},
+];
 function renderNetdiskCards(){
   var box=document.getElementById('netdiskCards');if(!box)return;
   box.innerHTML='<div style="font-size:.78rem;color:var(--text-muted);padding:12px;text-align:center">加载 rclone 配置...</div>';
@@ -415,6 +424,17 @@ function renderNetdiskCards(){
       });
     }
     html+='</div>';
+    // ── 支持的网盘说明（折叠卡片） ──
+    html+='<details style="margin-top:14px;border:1px dashed var(--border);border-radius:8px;padding:10px 14px;background:var(--bg-soft)">'+
+      '<summary style="cursor:pointer;font-size:.78rem;font-weight:600;color:var(--text-sub)">📖 支持哪些网盘？（统一通过 rclone 实现）</summary>'+
+      '<div style="margin-top:10px;font-size:.74rem;color:var(--text-muted);line-height:1.9">';
+    _RCLONE_HELP.forEach(function(h){
+      html+='<div>• '+h.icon+' <b style="color:var(--text)">'+h.name+'</b> — '+h.hint+'</div>';
+    });
+    html+='<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);font-size:.72rem">'+
+      '💡 高级用户：也可以直接在终端运行 <code>rclone config</code> 手动配置，面板和终端共用同一份配置<br>'+
+      '🎯 备份场景只需 1 个 remote 上传即可；需要多网盘分散备份可在终端配多个 remote 后逐一点选测试</div>'+
+      '</div></details>';
     // 默认备份目标
     html+='<div style="margin-top:16px;display:flex;gap:10px;align-items:center">'+
       '<div style="font-size:.8rem;font-weight:600">备份上传目标：</div>'+
@@ -451,16 +471,18 @@ function rcloneAdd(){
   var types=_rcloneSchema||{};
   var names=Object.keys(types);
   if(!names.length){showAlert('rclone schema 未加载','error');return;}
-  var html='<div style="margin-bottom:12px;font-size:.78rem"><b>选择网盘类型：</b></div>'+
-    '<select id="rcloneAddType" onchange="rcloneRenderFields()" style="width:100%;font-size:.82rem;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)">';
+  var html='<div style="margin-bottom:12px;font-size:.82rem"><b>① 选择网盘类型：</b></div>'+
+    '<select id="rcloneAddType" onchange="rcloneRenderFields()" style="width:100%;font-size:.85rem;padding:9px 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg)">';
   names.forEach(function(n){html+='<option value="'+n+'">'+(types[n].icon||'📂')+' '+types[n].label+'</option>';});
   html+='</select>'+
-    '<div id="rcloneAddFields" style="margin-top:12px"></div>';
+    '<div id="rcloneAddFields" style="margin-top:14px"></div>';
   // 初始渲染第一个 type 的字段
   setTimeout(rcloneRenderFields,0);
-  if(typeof showPopup==='function'){
-    showPopup({title:'+ 添加网盘',content:html,okText:'创建',cancelText:'取消',
-      onOk:function(){return rcloneSubmitAdd();}});
+  var onOk=function(){return rcloneSubmitAdd();};
+  if(typeof mtModal==='function'){
+    mtModal('+ 添加网盘', html, onOk, {html:true, okText:'创建', cancelText:'取消'});
+  }else{
+    showPopup('面板框架未加载（mtModal）','error');
   }
 }
 
