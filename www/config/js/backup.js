@@ -385,7 +385,7 @@ function backupTab(tab){
   }
 }
 
-// ── OpenAList Lite: 多网盘可视化管理（统一走 rclone） ──
+// ── 网盘配置面板（基于开源多网盘同步工具，支持 70+ 云盘） ──
 var _rcloneSchema=null;
 var _RCLONE_HELP = [
   {icon:'☁️', name:'阿里云盘', hint:'国内主流，需阿里云开放平台 App ID/Secret + Refresh Token'},
@@ -435,8 +435,9 @@ function renderNetdiskCards(){
     _RCLONE_HELP.forEach(function(h){
       html+='<div>• '+h.icon+' <b style="color:var(--text)">'+h.name+'</b> — '+h.hint+'</div>';
     });
-    html+='<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);font-size:.72rem">'+
-      '💡 高级用户也可以直接在终端手动配置，面板和终端共用同一份配置目录</div>'+
+    html+='<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);font-size:.72rem;line-height:1.7">'+
+      '💡 基于开源多网盘同步工具，支持 70+ 云盘<br>'+
+      '小白在面板里填参数即可，高级用户也可以直接在终端手动配置，面板和终端共用同一份配置目录</div>'+
       '</div></details>';
     // 默认备份目标
     html+='<div style="margin-top:16px;display:flex;gap:10px;align-items:center">'+
@@ -529,20 +530,30 @@ function rcloneRenderFields(){
   container.innerHTML=html+guideHtml;
 }
 
-// ── 一键 OAuth 授权（极简版） ──
+// ── 一键 OAuth 授权 ──
 var _rclonePolling=false;
 function rcloneOAuthStart(){
   var btn=document.getElementById('oauthBtn');
   var hint=document.getElementById('oauthHint');
+  var rcloneType=document.getElementById('rcloneAddType').value;
   if(btn){btn.disabled=true;btn.textContent='⏳ 启动中...';}
-  fetchAPI('/api/rclone_authorize?type='+encodeURIComponent(document.getElementById('rcloneAddType').value)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  fetchAPI('/api/rclone_authorize?type='+encodeURIComponent(rcloneType)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     if(!d.success){
       if(btn){btn.disabled=false;btn.textContent='🔗 一键授权';}
       showAlert(d.msg||'启动失败','error');return;
     }
-    if(d.auth_url){
+    if(d.headless){
+      _showHeadlessModal(d, btn, hint);
+      _rclonePolling=true;
+      _rcloneOAuthPoll(d.poll_id, 0);
+      return;
+    }
+    if(d.auth_url && /^https?:\/\//.test(d.auth_url)){
       window.open(d.auth_url,'_blank','noopener,noreferrer,width=600,height=700');
       if(hint){hint.textContent='✅ 已打开浏览器，请在浏览器里完成授权...';hint.style.color='var(--primary)';}
+    }else{
+      // 没有 auth_url 或格式不对 → 降级为 headless 提示
+      _showHeadlessModal({headless:true, msg:'未获取到有效授权地址', cmd:'rclone authorize '+rcloneType}, btn, hint);
     }
     _rclonePolling=true;
     _rcloneOAuthPoll(d.poll_id, 0);
@@ -551,6 +562,86 @@ function rcloneOAuthStart(){
     showAlert('网络错误: '+e.message,'error');
   });
 }
+
+// ── headless 模态框：终端风格引导 ──
+function _showHeadlessModal(d, btn, hint){
+  if(btn){btn.disabled=true;btn.textContent='⏳ 等待授权...';}
+  if(hint){hint.innerHTML='💻 服务器无桌面，已弹出终端引导窗口';hint.style.color='var(--text-muted)';}
+  var cmd=d.cmd||'rclone authorize';
+  var html='<div style="background:#1a1b26;color:#a9b1d6;font-family:&quot;Menlo,Monaco,Consolas,monospace&quot;;border-radius:8px;overflow:hidden;border:1px solid #3d59a1;box-shadow:0 4px 20px rgba(61,89,161,.3)">'+
+    '<div style="background:#24283b;padding:8px 14px;display:flex;gap:7px;align-items:center">'+
+      '<span style="width:12px;height:12px;border-radius:50%;background:#f7768e;display:inline-block"></span>'+
+      '<span style="width:12px;height:12px;border-radius:50%;background:#e0af68;display:inline-block"></span>'+
+      '<span style="width:12px;height:12px;border-radius:50%;background:#9ece6a;display:inline-block"></span>'+
+      '<span style="margin-left:10px;font-size:.72rem;color:#565f89">root@server ~ — zsh — 80×24</span>'+
+    '</div>'+
+    '<div style="padding:18px 20px;line-height:2">'+
+      '<div style="color:#7aa2f7">❯ '+cmd+'</div>'+
+      '<div style="color:#9ece6a;font-size:.78rem;margin-top:6px">If your browser doesn\'t open automatically go to the following link:</div>'+
+      '<div style="color:#e0af68;font-size:.82rem">http://127.0.0.1:53682/auth?state=******</div>'+
+      '<div style="color:#9ece6a;font-size:.78rem">Log in and authorize rclone for access</div>'+
+      '<div style="color:#565f89;font-size:.78rem;margin-top:14px">Waiting for code...</div>'+
+    '</div>'+
+  '</div>'+
+  '<div style="margin-top:14px;font-size:.82rem;color:var(--text-muted);line-height:1.9">'+
+    '<div><strong style="color:var(--warn)">⚠️ 为什么这样？</strong> 服务器没有图形桌面，rclone 只能在 <code>127.0.0.1:53682</code> 起授权页，您的浏览器访问不到。</div>'+
+    '<div style="margin-top:8px"><strong>① 推荐方案 — SSH 端口转发：</strong></div>'+
+    '<div style="background:var(--bg);padding:6px 10px;border-radius:4px;margin-top:4px"><code>ssh -L 53682:localhost:53682 root@'+(location.hostname||'服务器IP')+'</code></div>'+
+    '<div style="margin-top:4px">然后在您的电脑浏览器打开：<a id="_sshAuthLink" href="http://127.0.0.1:53682/" target="_blank" style="color:var(--primary)">http://127.0.0.1:53682/</a></div>'+
+    '<div style="margin-top:10px"><strong>② 备选方案 — 纯终端手动跑：</strong></div>'+
+    '<div>在 SSH 终端执行 <code>'+cmd+'</code>，它会在终端输出一段 JSON，从中复制 <code>refresh_token</code> 字段填到面板里。</div>'+
+  '</div>';
+  mtModal('💻 服务器无桌面 — 请在终端执行', html, null, {html:true, okText:'我去试试', cancelText:''});
+  // 把取消按钮隐藏（只留一个确定按钮）
+  setTimeout(function(){
+    var btns=document.querySelectorAll('.modal-box .btn');
+    btns.forEach(function(b){ if(b.textContent==='取消'){b.style.display='none';} });
+  },50);
+  // 提供复制功能（可选：加个复制按钮）
+  var existing=document.getElementById('_copyHeadlessCmd');
+  if(!existing){
+    var container=document.querySelector('.modal-box');
+    if(container){
+      var copyBtn=document.createElement('button');
+      copyBtn.id='_copyHeadlessCmd';
+      copyBtn.className='btn btn-sm btn-default';
+      copyBtn.textContent='📋 复制命令';
+      copyBtn.style.margin='8px 0 4px 0';
+      copyBtn.onclick=function(){
+        navigator.clipboard.writeText(cmd).then(function(){
+          copyBtn.textContent='✅ 已复制';
+          setTimeout(function(){copyBtn.textContent='📋 复制命令';},1500);
+        });
+      };
+      // 插到 modal-box 的 body 里第一个 div 之后
+      var modalBody=container.querySelector('.modal-box > div:nth-child(2)');
+      if(modalBody){
+        modalBody.insertBefore(copyBtn, modalBody.firstChild);
+      }
+    }
+  }
+}
+
+// 让 mtModal 支持 opts.cancelText
+(function(){
+  var _origMtModal=window.mtModal;
+  if(!_origMtModal)return;
+  window.mtModal=function(title,message,onOk,opts){
+    opts=opts||{};
+    _origMtModal(title,message,onOk,opts);
+    if(opts.cancelText===''){
+      setTimeout(function(){
+        var boxes=document.querySelectorAll('.modal-box');
+        if(boxes.length){
+          var last=boxes[boxes.length-1];
+          last.querySelectorAll('.btn').forEach(function(b){
+            if(b.textContent.trim()==='取消'){b.style.display='none';}
+          });
+        }
+      },30);
+    }
+  };
+})();
 function _rcloneOAuthPoll(poll_id, n){
   if(!_rclonePolling)return;
   if(n>90){_rclonePolling=false;showAlert('授权超时（3分钟内未完成），请重试','warning');var b=document.getElementById('oauthBtn');if(b){b.disabled=false;b.textContent='🔗 一键授权';}return;}

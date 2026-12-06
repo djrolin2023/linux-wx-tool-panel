@@ -156,6 +156,24 @@ def _rclone_installed():
         return False
 
 
+def _rclone_backend_supported(rclone_type):
+    """检查当前 rclone 版本是否认识这个 backend（rclone 1.62+ 才有 aliyundrive 等国内云盘）。"""
+    try:
+        result = subprocess.run(
+            ['rclone', 'help', 'backends'],
+            capture_output=True, text=True, timeout=15)
+        if rclone_type in result.stdout:
+            return True
+        # 再试一次：直接跑 authorize 看是否 Fatal（更可靠）
+        result2 = subprocess.run(
+            ['rclone', 'authorize', rclone_type],
+            capture_output=True, text=True, timeout=2)
+        return 'Fatal' not in result2.stderr and 'Fatal' not in result2.stdout \
+            and "didn't find backend" not in result2.stderr
+    except Exception:
+        return False
+
+
 def _parse_rclone_conf():
     """直接读 ~/.config/rclone/rclone.conf 来拿每个 remote 的 type（rclone listremotes 只有名字）。"""
     from pathlib import Path
@@ -244,11 +262,38 @@ def authorize_start(rclone_type, token_key='refresh_token'):
     """启动 rclone authorize，异步跑（不阻塞）。返回 {poll_id, auth_url}。"""
     import re as _re
     import threading
+    import time as _time
     from . import config as cfg
     if not _rclone_installed():
         return {'success': False, 'msg': 'rclone 未安装'}
     if rclone_type not in TYPE_SCHEMA:
         return {'success': False, 'msg': '不支持的网盘类型'}
+    # 预检查：当前 rclone 版本是否真的认识这个 backend
+    if not _rclone_backend_supported(rclone_type):
+        return {
+            'success': False,
+            'msg': f'当前 rclone 版本不支持「{TYPE_SCHEMA[rclone_type]["label"]}」（backend={rclone_type}）。'
+                   f'请升级 rclone 到最新版，或跳过一键授权，直接在服务器终端运行：rclone config',
+        }
+    # 预检查：这个 backend 是否真的支持 rclone authorize 命令
+    # （webdav / s3 等只填账号密码，不需要 OAuth authorize）
+    try:
+        _auth_test = subprocess.run(
+            ['rclone', 'authorize', '--help'], capture_output=True, text=True, timeout=10)
+        # rclone authorize 对 webdav/s3 这类 backend 会直接报 "can't authorize fs"
+        _quick = subprocess.run(
+            ['timeout', '2', 'rclone', 'authorize', rclone_type],
+            capture_output=True, text=True, timeout=5)
+        _quick_out = (_quick.stdout or '') + (_quick.stderr or '')
+        if "can't authorize fs" in _quick_out:
+            return {
+                'success': False,
+                'msg': f'「{TYPE_SCHEMA[rclone_type]["label"]}」不需要 OAuth 授权，'
+                       f'请直接填写 App ID / Secret / Refresh Token 字段即可。',
+            }
+    except Exception:
+        pass
+
     import uuid
     poll_id = uuid.uuid4().hex[:16]
     _authorize_state[poll_id] = {'status': 'waiting', 'auth_url': None,
@@ -257,44 +302,36 @@ def authorize_start(rclone_type, token_key='refresh_token'):
     def _worker():
         state = _authorize_state[poll_id]
         try:
-            # 用 Popen 跑 authorize，stdout/stderr 一起抓
             proc = subprocess.Popen(
                 ['rclone', 'authorize', rclone_type],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, bufsize=1)
             collected = []
-            import time
-            start = time.time()
+            start = _time.time()
             auth_url = None
             # 逐行读输出，最多等 3 分钟
-            while time.time() - start < 180:
+            while _time.time() - start < 180:
                 line = proc.stdout.readline()
                 if not line and proc.poll() is not None:
                     break
                 if line:
                     collected.append(line.rstrip())
                     if auth_url is None:
-                        # rclone 通常输出 "If your browser doesn't open... <url>"
                         m = _re.search(r'(https?://[^\s\)\>]+)', line)
                         if m:
                             auth_url = m.group(1)
                             state['auth_url'] = auth_url
-                # 3 秒检查一次
                 if proc.poll() is not None:
                     break
-                import time as _t; _t.sleep(0.5)
-            # 超时或进程退出
+                _time.sleep(0.5)
             proc.terminate()
             try:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 proc.kill()
             out = '\n'.join(collected)
-            # rclone 授权完成后会在输出里塞一行 JSON（在 "Paste the following..." 之后）
-            # 形如: {"access_token":"...","refresh_token":"...","expiry":"..."}
             m = _re.search(r'\{[^{}]*refresh_token[^{}]*\}', out)
             if not m:
-                # 再试一次更大范围
                 m = _re.search(r'\{.+\}', out, _re.DOTALL)
             if m:
                 try:
@@ -314,12 +351,42 @@ def authorize_start(rclone_type, token_key='refresh_token'):
 
     t = threading.Thread(target=_worker, daemon=True)
     t.start()
-    # 等 1-2 秒让 authorize 输出 URL
-    import time
-    time.sleep(1.5)
+    # 等 1.5 秒让 authorize 输出 URL
+    _time.sleep(1.5)
     state = _authorize_state[poll_id]
-    return {'success': True, 'poll_id': poll_id,
-            'auth_url': state.get('auth_url') or ('请在终端手动运行: rclone authorize ' + rclone_type)}
+    # 如果 worker 已经 Fatal 退出（rclone 不认识 backend / 版本太老），直接返回后端错误
+    if state.get('status') == 'failed':
+        return {
+            'success': False,
+            'msg': f'启动授权失败：{state.get("msg", "未知错误")}',
+        }
+    auth_url = state.get('auth_url') or ''
+    # URL 格式校验：必须 http(s):// 开头
+    if auth_url and not _re.match(r'^https?://', auth_url):
+        auth_url = None
+    import socket as _socket
+    hostname = _socket.gethostname()
+    # 检测：如果 auth_url 是 localhost / 127.0.0.1 / 0.0.0.0 / [::1]
+    # 说明服务器是 headless 环境，用户自己浏览器访问不到
+    _LOCAL_HINTS = ('127.0.0.1', 'localhost', '0.0.0.0', '[::1]', '::1')
+    if auth_url and any(h in auth_url for h in _LOCAL_HINTS):
+        return {
+            'success': True,
+            'poll_id': poll_id,
+            'headless': True,
+            'msg': f'服务器 {hostname} 无桌面环境，授权网址在服务器本机起，您的浏览器访问不到。',
+            'cmd': f'rclone authorize {rclone_type}',
+        }
+    if auth_url:
+        return {'success': True, 'poll_id': poll_id, 'auth_url': auth_url}
+    # 兜底
+    return {
+        'success': True,
+        'poll_id': poll_id,
+        'headless': True,
+        'msg': '未获取到授权地址，请在服务器终端手动执行：',
+        'cmd': f'rclone authorize {rclone_type}',
+    }
 
 
 def authorize_get(poll_id):
