@@ -1,0 +1,135 @@
+<!-- ====== 安全中心（MFA 聚合） ====== -->
+<style>
+  .mfa-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:4px}
+  .mfa-card{background:var(--card-bg,#fff);border:1px solid var(--border,#e5e5e5);
+    border-radius:var(--radius,12px);padding:18px;transition:.2s}
+  .mfa-card:hover{box-shadow:0 6px 20px rgba(0,0,0,.05)}
+  .mfa-card.disabled{opacity:.55}
+  .mfa-card-header{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .mfa-ico{font-size:1.5rem;line-height:1}
+  .mfa-title{font-size:1rem;font-weight:700;color:var(--text,#191919)}
+  .mfa-badge{font-size:.7rem;padding:2px 10px;border-radius:20px;font-weight:600;margin-left:auto}
+  .mfa-badge.ok{background:rgba(34,197,94,.15);color:#16a34a}
+  .mfa-badge.off{background:rgba(148,163,184,.18);color:var(--text-muted)}
+  .mfa-badge.need{background:rgba(251,146,60,.15);color:#ea580c}
+  .mfa-desc{font-size:.78rem;color:var(--text-muted);line-height:1.7;margin-bottom:14px}
+  .mfa-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .mfa-sub{margin-top:14px;padding-top:14px;border-top:1px dashed var(--border,#e5e5e5);font-size:.72rem;color:var(--text-muted)}
+  .mfa-list{margin-top:10px}
+  .mfa-list-item{display:flex;justify-content:space-between;align-items:center;
+    padding:8px 10px;background:var(--bg-soft,#f8fafc);border-radius:6px;margin-bottom:5px;font-size:.78rem}
+  .mfa-list-item button{font-size:.7rem;padding:2px 8px}
+  /* SMS 配置表单 */
+  .sms-config{margin-top:12px;padding:12px;background:var(--bg-soft,#f8fafc);
+    border:1px dashed var(--border,#e5e5e5);border-radius:8px;display:none}
+  .sms-config.open{display:block;animation:svcFade .22s ease}
+  .sms-config .form-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .sms-config .form-row>div{display:flex;flex-direction:column;gap:3px}
+  .sms-config label{font-size:.72rem;color:var(--text-muted)}
+  .sms-config input,.sms-config select{padding:6px 8px;border:1px solid var(--border,#e5e5e5);
+    border-radius:5px;font-size:.78rem;background:#fff;color:var(--text,#191919)}
+  /* WebAuthn 专用（Passkey） */
+  .wabtn-big{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;
+    padding:14px;border-radius:10px;border:2px dashed var(--primary,#07C160);
+    background:rgba(7,193,96,.06);cursor:pointer;font-weight:700;color:var(--primary,#07C160)}
+  .wabtn-big:hover{background:rgba(7,193,96,.12)}
+  .wabtn-big .ico{font-size:1.4rem}
+  .wabtn-big.disabled{border-color:var(--border,#e5e5e5);color:var(--text-muted);
+    background:transparent;cursor:not-allowed}
+</style>
+
+<div class="mfa-grid">
+
+  <!-- ===== 卡片 1：TOTP（Google Authenticator） ===== -->
+  <div class="mfa-card" id="card-totp">
+    <div class="mfa-card-header">
+      <span class="mfa-ico">&#x1F4F1;</span>
+      <span class="mfa-title">两步验证 (TOTP)</span>
+      <span id="totpStatusBadge" class="mfa-badge off">未启用</span>
+    </div>
+    <div class="mfa-desc">
+      手机打开 Google Authenticator / 微软 Authenticator / 1Password 扫一次码，之后每次登录输 6 位数字验证码。零 pip 依赖。
+    </div>
+    <div class="mfa-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="totpBindBtn" onclick="totpStartBind()" style="display:none">🔗 启用两步验证</button>
+      <button type="button" class="btn btn-default btn-sm" id="totpUnbindBtn" onclick="totpUnbind()" style="display:none">❌ 禁用两步验证</button>
+    </div>
+    <!-- TOTP 绑定区域 -->
+    <div id="totpBindArea" style="display:none;margin-top:14px;padding:16px;background:#fff;
+      border:1px solid var(--border,#e5e5e5);border-radius:10px;animation:svcFade .22s">
+      <div id="totpQr" style="display:flex;justify-content:center;margin-bottom:10px"></div>
+      <div style="text-align:center;font-size:.78rem;color:var(--text-muted);margin-bottom:10px;line-height:1.7">
+        📱 打开手机 Authenticator App → 扫上面的二维码<br>
+        （或手动输入密钥：<code id="totpSecret" style="word-break:break-all"></code>）
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap">
+        <input id="totpVerifyCode" type="text" inputmode="numeric" maxlength="6" placeholder="请输入 6 位验证码" style="width:160px;text-align:center;letter-spacing:4px;font-size:1.1rem">
+        <button type="button" class="btn btn-primary btn-sm" onclick="totpConfirm()">完成绑定</button>
+        <button type="button" class="btn btn-default btn-sm" onclick="totpCancel()">取消</button>
+      </div>
+      <div id="totpBindMsg" style="text-align:center;margin-top:8px;font-size:.78rem"></div>
+    </div>
+  </div>
+
+  <!-- ===== 卡片 2：WebAuthn / Passkey ===== -->
+  <div class="mfa-card" id="card-webauthn">
+    <div class="mfa-card-header">
+      <span class="mfa-ico">&#x1F511;</span>
+      <span class="mfa-title">Passkey / 安全密钥</span>
+      <span id="webauthnBadge" class="mfa-badge need">待启用</span>
+    </div>
+    <div class="mfa-desc">
+      用电脑指纹 / Face ID / YubiKey 登录，<b>不需要密码</b>，业界最安全。需要 HTTPS（你已具备）+ pip install webauthn。
+    </div>
+    <button type="button" class="wabtn-big" id="webauthnBindBtn" onclick="webauthnRegister()">
+      <span class="ico">&#x1F511;</span> 新增 Passkey
+    </button>
+    <div class="mfa-list" id="webauthnList"></div>
+  </div>
+
+  <!-- ===== 卡片 3：短信验证码 ===== -->
+  <div class="mfa-card" id="card-sms">
+    <div class="mfa-card-header">
+      <span class="mfa-ico">&#x1F4E9;</span>
+      <span class="mfa-title">短信验证码</span>
+      <span id="smsBadge" class="mfa-badge need">待配置</span>
+    </div>
+    <div class="mfa-desc">
+      绑定手机号后，密码登录 → 发短信到手机 → 输码通过。支持阿里云 / 腾讯云 / 短信宝 三家。限流：同手机 60s 1 条 / 同 IP 10min 5 条。
+    </div>
+    <div class="mfa-actions">
+      <button type="button" class="btn btn-default btn-sm" onclick="document.getElementById('smsConfig').classList.toggle('open')">⚙️ 配置服务商</button>
+    </div>
+    <!-- SMS 配置表单 -->
+    <div id="smsConfig" class="sms-config">
+      <div class="form-row" style="grid-template-columns:1fr;margin-bottom:8px">
+        <div><label>服务商 Provider</label>
+          <select id="smsProvider" onchange="smsProviderOnChange()">
+            <option value="aliyun">阿里云（dysmsapi）</option>
+            <option value="qcloud">腾讯云（TC3）</option>
+            <option value="dxbao">短信宝（便宜，个人首选）</option>
+          </select></div>
+      </div>
+      <div class="form-row">
+        <div><label>Access Key / Username</label><input id="smsAK" placeholder="LTAI... 或短信宝用户名"></div>
+        <div><label>Secret / Password</label><input id="smsSK" type="password" placeholder="密钥"></div>
+      </div>
+      <div class="form-row" style="margin-top:8px">
+        <div><label>签名 Sign Name</label><input id="smsSign" placeholder="如：乾明运维"></div>
+        <div><label>模板 ID / 名称</label><input id="smsTpl" placeholder="SMS_1234567 或模板名"></div>
+      </div>
+      <div class="form-row" id="smsTencentRow" style="display:none;margin-top:8px">
+        <div><label>腾讯云 SdkAppId</label><input id="smsSdkApp" placeholder="如 1400006666"></div>
+        <div><label style="visibility:hidden">隐藏列</label></div>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button type="button" class="btn btn-primary btn-sm" onclick="smsSave()">💾 保存配置</button>
+        <button type="button" class="btn btn-default btn-sm" onclick="smsTest()">📤 发送测试</button>
+        <span id="smsMsg" style="font-size:.75rem;margin-left:auto;color:var(--text-muted);align-self:center"></span>
+      </div>
+    </div>
+    <!-- 已绑手机号列表（后续扩展） -->
+    <div class="mfa-list" id="smsList"></div>
+  </div>
+
+</div>

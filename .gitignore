@@ -69,3 +69,5 @@ __pycache__/
 .idea/
 .vscode/
 www/config/.totp.json
+www/config/.webauthn.json
+www/config/.sms.json

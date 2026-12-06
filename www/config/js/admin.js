@@ -526,7 +526,6 @@ function loadRdpBasic(){
     var ru=document.getElementById('RDP_USER');
     if(ru && !ru.value) ru.value=(d.rdp_user||'Administrator');
   }).catch(function(e){console.log('loadRdpBasic error',e)});
-  totpStatusRefresh();
 }
 
 // ── 两步验证 TOTP 管理 ──
@@ -604,6 +603,127 @@ function totpUnbind(){
 }
 function totpCancel(){
   document.getElementById('totpBindArea').style.display='none';
+}
+
+// ── 安全中心：三 Provider 状态刷新 + 绑定 ──
+function loadMfa(){
+  // 1. 刷新 TOTP 状态
+  totpStatusRefresh();
+  // 2. 刷新 WebAuthn 状态
+  webauthnRefresh();
+  // 3. 刷新 SMS 状态 + 如果已配置则回填表单
+  smsRefresh();
+}
+
+// ── WebAuthn / Passkey ──
+function webauthnRefresh(){
+  fetchAPI('/api/webauthn_status').then(function(r){return r.json()}).then(function(d){
+    var list=document.getElementById('webauthnList');
+    var badge=document.getElementById('webauthnBadge');
+    var btn=document.getElementById('webauthnBindBtn');
+    if(!d.success){
+      badge.className='mfa-badge need';badge.textContent='依赖缺失';
+      btn.classList.add('disabled');
+      btn.innerHTML='<span class="ico">⚠️</span> '+((d.error||'').indexOf('webauthn')>=0?'请 pip install "webauthn[cryptography]"':'未可用');
+      list.innerHTML='';return;
+    }
+    var creds=d.credentials||[];
+    if(creds.length===0){
+      badge.className='mfa-badge off';badge.textContent='未绑定';
+      btn.classList.remove('disabled');
+    }else{
+      badge.className='mfa-badge ok';badge.textContent='已绑定 '+creds.length+' 个';
+      list.innerHTML=creds.map(function(c){
+        return '<div class="mfa-list-item"><span>🔑 '+c.nickname+' <small style="color:var(--text-muted)">'+(c.alg===-7?'ES256':'RS256')+'</small></span>'+
+          '<button class="btn btn-default btn-sm" onclick="webauthnDelete(\''+encodeURIComponent(c.nickname)+'\')">删除</button></div>';
+      }).join('');
+    }
+  }).catch(function(){});
+}
+function webauthnRegister(){
+  if(typeof navigator==='undefined'||!navigator.credentials){
+    showAlert('当前浏览器不支持 Passkey / WebAuthn','error');return;
+  }
+  fetchAPI('/api/webauthn_reg_options',{method:'POST',body:''}).then(function(r){return r.json()}).then(function(d){
+    if(!d.success){showAlert(d.msg||'启动失败','error');return;}
+    var opts=d.options;
+    // webauthn 库返回 dict，浏览器 API 需要 binary 字段 → 让后端也 base64url 编码
+    // 这里简单处理：用 JSON.parse 把 opts 直接塞给 create
+    return navigator.credentials.create({publicKey: opts}).then(function(cred){
+      // credential 是浏览器对象，要手动 JSON 序列化（rawId/response 是 ArrayBuffer）
+      var credObj={
+        type:cred.type,id:cred.id,rawId:_bufToB64(cred.rawId),
+        response:{
+          attestationObject:_bufToB64(cred.response.attestationObject),
+          clientDataJSON:_bufToB64(cred.response.clientDataJSON),
+        }
+      };
+      var nickname=prompt('给这个 Passkey 起个名字（如：我的 Mac Touch ID）','Passkey');
+      if(!nickname)return;
+      return fetchAPI('/api/webauthn_reg_verify',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+        body:'challenge='+encodeURIComponent(d.challenge)+'&nickname='+encodeURIComponent(nickname)+'&credential='+encodeURIComponent(JSON.stringify(credObj))}).then(function(r){return r.json()});
+    }).then(function(d){
+      if(d&&d.success){showAlert('✅ Passkey 绑定成功！','success');webauthnRefresh();}
+      else if(d)showAlert(d.msg||'验证失败','error');
+    }).catch(function(e){if(e&&e.name==='NotAllowedError')showAlert('用户取消','warning');else showAlert('注册失败: '+(e.message||e),'error');});
+  }).catch(function(e){showAlert('请求失败','error');});
+}
+function webauthnDelete(nickname){
+  if(!confirm('确定删除这个 Passkey？删除后该设备就不能用 Passkey 登录了'))return;
+  fetchAPI('/api/webauthn_delete',{method:'POST',body:'nickname='+nickname}).then(function(r){return r.json()}).then(function(d){
+    if(d.success){showAlert('已删除','success');webauthnRefresh();}else showAlert('删除失败','error');
+  });
+}
+function _bufToB64(buf){
+  var bytes=new Uint8Array(buf||new ArrayBuffer(0));
+  var bin='';for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+
+// ── SMS 短信验证码 ──
+function smsRefresh(){
+  fetchAPI('/api/sms_status').then(function(r){return r.json()}).then(function(d){
+    var badge=document.getElementById('smsBadge');
+    if(d.configured){
+      badge.className='mfa-badge ok';badge.textContent='已配置：'+d.provider;
+      // 回填表单
+      document.getElementById('smsProvider').value=d.provider||'aliyun';
+      smsProviderOnChange();
+      // AK/SK 不在 status() 里返回（安全考虑），所以用户自己再填
+      // 但我们可以提示已配置，让用户知道存了什么 provider
+      document.getElementById('smsMsg').textContent='已配置 '+d.provider+'，限流：手机 '+d.rate_phone_seconds+'s/条 · IP '+d.rate_ip_max+'条/'+Math.round(d.rate_ip_window/60)+'min';
+    }else{
+      badge.className='mfa-badge need';badge.textContent='待配置';
+      document.getElementById('smsMsg').textContent='';
+    }
+  }).catch(function(){});
+}
+function smsProviderOnChange(){
+  var v=document.getElementById('smsProvider').value;
+  document.getElementById('smsTencentRow').style.display=(v==='qcloud'?'':'none');
+}
+function smsSave(){
+  var provider=document.getElementById('smsProvider').value;
+  var ak=document.getElementById('smsAK').value.trim();
+  var sk=document.getElementById('smsSK').value.trim();
+  var sign=document.getElementById('smsSign').value.trim();
+  var tpl=document.getElementById('smsTpl').value.trim();
+  var sdkApp=document.getElementById('smsSdkApp').value.trim();
+  if(!ak||!sk){showAlert('Access Key 和 Secret 必填','error');return;}
+  var body='provider='+encodeURIComponent(provider)+'&access_key='+encodeURIComponent(ak)+'&secret='+encodeURIComponent(sk)+
+    '&sign_name='+encodeURIComponent(sign)+'&template_code='+encodeURIComponent(tpl);
+  if(sdkApp)body+='&sdk_app_id='+encodeURIComponent(sdkApp);
+  fetchAPI('/api/sms_save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body}).then(function(r){return r.json()}).then(function(d){
+    showAlert(d.success?'✅ SMS 配置已保存 ✓':(d.msg||'保存失败'), d.success?'success':'error');
+    if(d.success)smsRefresh();
+  });
+}
+function smsTest(){
+  var phone=prompt('请输入要发送的手机号（11 位）');
+  if(!phone)return;
+  fetchAPI('/api/sms_send',{method:'POST',body:'phone='+phone}).then(function(r){return r.json()}).then(function(d){
+    showAlert(d.success?'✅ 验证码已发送':(d.msg||'发送失败'), d.success?'success':'error');
+  });
 }
 
 function saveConfig(btn){

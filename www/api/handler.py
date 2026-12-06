@@ -1992,7 +1992,8 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         if endpoint == 'webauthn_reg_options' and method == 'POST':
             try:
                 from . import webauthn as _wa
-                return self.send_json(_wa.registration_options())
+                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+                return self.send_json(_wa.registration_options(rp_id=_host))
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 500)
 
@@ -2001,25 +2002,27 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 from . import webauthn as _wa
                 nickname = post_data.get('nickname', '').strip() or 'Passkey'
                 challenge = post_data.get('challenge', '')
-                # credential JSON 来自前端 navigator.credentials.create 的 JSON.stringify
+                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
                 credential = json.loads(post_data.get('credential', 'null') or 'null')
-                return self.send_json(_wa.verify_registration(credential, challenge, nickname))
+                return self.send_json(_wa.verify_registration(credential, challenge, nickname, rp_id=_host))
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 400)
 
         if endpoint == 'webauthn_auth_options' and method == 'POST':
             try:
                 from . import webauthn as _wa
-                return self.send_json(_wa.authentication_options())
+                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+                return self.send_json(_wa.authentication_options(rp_id=_host))
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 500)
 
         if endpoint == 'webauthn_auth_verify' and method == 'POST':
             try:
                 from . import webauthn as _wa
+                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
                 challenge = post_data.get('challenge', '')
                 credential = json.loads(post_data.get('credential', 'null') or 'null')
-                return self.send_json(_wa.verify_authentication(credential, challenge))
+                return self.send_json(_wa.verify_authentication(credential, challenge, rp_id=_host))
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 400)
 
@@ -2057,6 +2060,38 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 phone = post_data.get('phone', '').strip()
                 code = post_data.get('code', '').strip()
                 return self.send_json(_sms.verify_code(phone, code))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'sms_save' and method == 'POST':
+            """保存 SMS Provider 配置到 /wechat/www/config/.sms.json（chmod 600）。"""
+            try:
+                from pathlib import Path
+                _file = Path('/wechat/www/config/.sms.json')
+                cfg = {k: v for k, v in post_data.items()
+                       if k in ('provider', 'access_key', 'secret', 'sign_name',
+                                'template_code', 'sdk_app_id', 'endpoint', 'password_is_md5')
+                       and v}
+                if not cfg.get('provider'):
+                    return self.send_json({'success': False, 'msg': 'provider 必填'}, 400)
+                if cfg['provider'] not in ('aliyun', 'qcloud', 'dxbao'):
+                    return self.send_json({'success': False, 'msg': 'provider 必须是 aliyun/qcloud/dxbao 之一'}, 400)
+                if not cfg.get('access_key') or not cfg.get('secret'):
+                    return self.send_json({'success': False, 'msg': 'Access Key 和 Secret 必填'}, 400)
+                # 读旧配置合并（避免 endpoint / password_is_md5 等可选字段丢失）
+                old = {}
+                if _file.exists():
+                    try:
+                        old = json.loads(_file.read_text())
+                    except Exception:
+                        pass
+                merged = {**old, **cfg}
+                _file.write_text(json.dumps(merged, indent=2))
+                try:
+                    os.chmod(str(_file), 0o600)
+                except Exception:
+                    pass
+                return self.send_json({'success': True, 'msg': 'SMS 配置已保存'})
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 500)
 
