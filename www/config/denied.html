@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="refresh" content="10;url=/login">
+<title>页面打开失败 · 需要登录</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: #0f1115; color: #e7eaee; min-height: 100vh;
+         display: flex; align-items: center; justify-content: center; }
+  .box { width: 420px; max-width: 90vw; background: #171a21; border: 1px solid #2a2f3a;
+         border-radius: 12px; padding: 32px 28px; text-align: center; }
+  .icon { font-size: 40px; line-height: 1; }
+  h1 { font-size: 20px; margin: 16px 0 10px; color: #ff6b6b; }
+  .reason { font-size: 14px; color: #aeb6c2; line-height: 1.7; margin-bottom: 18px; }
+  .count { color: #4fd97e; font-weight: 700; }
+  a.btn { display: inline-block; margin-top: 4px; padding: 9px 22px; border-radius: 8px;
+          background: #4fd97e; color: #0f1115; text-decoration: none; font-weight: 600; }
+  .tip { margin-top: 14px; font-size: 12px; color: #6b7280; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="icon">&#x1F6AB;</div>
+    <h1>页面打开失败</h1>
+    <p class="reason">{{REASON}}</p>
+    <p>将在 <span class="count" id="cd">10</span> 秒后自动跳转到登录页面…</p>
+    <a class="btn" href="/login">立即前往登录</a>
+    <p class="tip">若未自动跳转，请点击下方按钮手动登录。</p>
+  </div>
+  <script>
+    var s = 10;
+    var t = setInterval(function () {
+      s--;
+      var el = document.getElementById('cd');
+      if (el) el.textContent = s;
+      if (s <= 0) { clearInterval(t); location.href = '/login'; }
+    }, 1000);
+  </script>
+</body>
+</html>
