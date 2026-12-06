@@ -521,7 +521,8 @@ function openclawBind(){
 }
 
 function openclawUnbind(){
-  if(!confirm('确定要解绑微信 ClawBot 吗？')) return;
+confirm_('确定要解绑微信 ClawBot 吗？').then(function(ok){
+  if(!ok) return;
 
   fetch('/api/openclaw/unbind', { method: 'POST' })
     .then(function(r){ return r.json(); })
@@ -530,6 +531,7 @@ function openclawUnbind(){
       loadOpenclawStatus();
     })
     .catch(function(e){ showAlert('请求失败: ' + e, 'error'); });
+});
 }
 
 // ── QQ 机器人集成 ──
@@ -611,7 +613,8 @@ function saveQqbotConfig(){
 }
 
 function unbindQqbot(){
-  if(!confirm('确定要解绑 QQ 机器人吗？')) return;
+confirm_('确定要解绑 QQ 机器人吗？').then(function(ok){
+  if(!ok) return;
 
   fetch('/api/openclaw/unbind_qqbot', { method: 'POST' })
     .then(function(r){ return r.json(); })
@@ -620,6 +623,7 @@ function unbindQqbot(){
       loadOpenclawStatus();
     })
     .catch(function(e){ showAlert('请求失败: ' + e, 'error'); });
+});
 }
 
 // ── 免费模型 ──
@@ -901,11 +905,13 @@ function submitAddFreeModel(){
 }
 
 function deleteFreeModel(provider, modelId){
-  if(!confirm('确定删除免费模型 ' + modelId + ' ？')) return;
+confirm_('确定删除免费模型 ' + modelId + ' ？').then(function(ok){
+  if(!ok) return;
   fetch('/api/openclaw/free_model_del', {
     method:'POST',
     headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body: 'provider=' + encodeURIComponent(provider) + '&model_id=' + encodeURIComponent(modelId)
+});
   })
     .then(function(r){ return r.json(); })
     .then(function(d){
@@ -1097,7 +1103,8 @@ function loadOpenclawDeps(){
 
 // ── 重置配置 ──
 function resetOpenclawConfig(){
-  if(!confirm('确定要重置 OpenClaw 配置吗？\n\n此操作会备份当前配置并清空所有设置（包括 API Key）。')) return;
+confirm_('确定要重置 OpenClaw 配置吗？\n\n此操作会备份当前配置并清空所有设置（包括 API Key）。').then(function(ok){
+  if(!ok) return;
 
   fetch('/api/openclaw/reset', { method: 'POST' })
     .then(function(r){ return r.json(); })
@@ -1106,4 +1113,5 @@ function resetOpenclawConfig(){
       loadOpenclawStatus();
     })
     .catch(function(e){ showAlert('请求失败: ' + e, 'error'); });
+});
 }

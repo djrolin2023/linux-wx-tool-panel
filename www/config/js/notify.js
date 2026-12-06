@@ -25,7 +25,7 @@ function toggleNotify(){
   // 只做上面 UI 联动，跳过即时存盘，避免"页面一打开就自动写配置"（BUG-1）
   if (window.__envFill) return;
   // 切换总开关即时存盘（无需再点底部"保存通知设置"）
-  fetch('/api/notify_save', {method:'POST', headers:{'Content-Type':'application/json'},
+  fetchAPI('/api/notify_save', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({NOTIFY_ENABLED: checked ? 'true' : 'false'})})
     .then(function(r){return r.json()}).then(function(d){
       if (!d.success) showPopup('保存开关失败: ' + (d.msg||''), 'error');
@@ -474,7 +474,7 @@ function saveChannels() {
   for (var cid in channelDefs) {
     collectFormConfig(cid);
   }
-  fetch('/api/channels', {
+  fetchAPI('/api/channels', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(channelData)
@@ -499,7 +499,7 @@ function testChannel(cid) {
   function restore(){ if (btn) { btn.disabled = false; btn.textContent = origText; } }
 
   // 先保存当前渠道配置
-  fetch('/api/channels', {
+  fetchAPI('/api/channels', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(channelData)
@@ -509,14 +509,13 @@ function testChannel(cid) {
       showPopup('❌ '+cname+': 保存配置失败 - '+(saveData.msg||''), 'error');
       return;
     }
-    return fetch('/api/test_channel?channel='+encodeURIComponent(cid)+'&t='+Date.now());
+    return fetchAPI('/api/test_channel?channel='+encodeURIComponent(cid)+'&t='+Date.now());
   }).then(function(r){
     if (!r) { restore(); return null; }
     return r.json();
   }).then(function(d){
     restore();
     if (!d) return;
-    if (d.need_login) { window.location.href='/login'; return; }
     showPopup((d.success ? '✅ ' : '❌ ') + cname + ': ' + (d.msg||''), d.success ? 'success' : 'error');
   }).catch(function(e){
     restore();
@@ -974,7 +973,7 @@ function nsSaveSslLevels(){
   nsSaveEnv('NOTIFY_SSL_WARN_DAYS='+encodeURIComponent(nsChipValues('nsSslLevels').join(',')),'到期提醒档位已保存');
 }
 function nsSaveEnv(body, okMsg){
-  fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
+  fetchAPI('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
   .then(function(r){if(r.status===401){window.location.href='/login';throw new Error('expired');}return r.json()})
   .then(function(d){
     if(d&&d.success)showPopup(okMsg,'success');
@@ -1336,7 +1335,7 @@ function tagMarkDirty(){ scheduleTagSave(); }
 /* 保存内容项勾选（全局一份）+ 事件开关/静默分钟 + 三级顺序 */
 function saveTagSelection(silent){
   clearTimeout(tagSaveTimer);
-  fetch('/api/notify_tags',{
+  fetchAPI('/api/notify_tags',{
     method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({selection:selList(), events:tagData.event_cfg, order:tagData.order})
@@ -1513,7 +1512,7 @@ function tagPreview(k){
   if(!k){showPopup('请先选择一个事件','error');return}
   // 把当前未保存的勾选与顺序一并带上，预览结果与保存后一致
   var payload={event:k, selection:selList(), order:tagData.order};
-  fetch('/api/notify_preview?event='+encodeURIComponent(k)+'&t='+Date.now(),{
+  fetchAPI('/api/notify_preview?event='+encodeURIComponent(k)+'&t='+Date.now(),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
   }).then(function(r){return r.json()}).then(function(d){
     if(!d||!d.success){showPopup('预览失败','error');return}
@@ -1531,7 +1530,6 @@ function loadNotifyRecords(){
       if(box)box.innerHTML='<div class="rec-empty">加载失败</div>';return}
     renderNotifyRecords(d.items||[]);
   }, function(e){
-    console.log('loadNotifyRecords error', e);
     if(box)box.innerHTML='<div class="rec-empty">加载失败，请重试</div>';
   });
 }
@@ -1602,12 +1600,10 @@ function testNotify(eventId,btn){
     btn.disabled=false;btn.textContent='测试此通知';btn._testing=false;
     showPopup('请求超时（可能渠道服务器无响应，请检查通知渠道配置）','error');
   },35000);
-  fetch('/api/notify?event='+eventId+'&t='+Date.now(),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''})
+  fetchAPI('/api/notify?event='+eventId+'&t='+Date.now(),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''})
   .then(function(r){return r.json()}).then(function(d){
     done=true;clearTimeout(timer);
-    btn.disabled=false;btn.textContent='测试此通知';btn._testing=false;
-    if(d.need_login){window.location.href='/login';return}
-    showPopup(d.msg||(d.success?'已发送':'失败'),d.success?'success':'error');
+    btn.disabled=false;btn.textContent='测试此通知';btn._testing=false;    showPopup(d.msg||(d.success?'已发送':'失败'),d.success?'success':'error');
   }).catch(function(e){
     done=true;clearTimeout(timer);
     btn.disabled=false;btn.textContent='测试此通知';btn._testing=false;

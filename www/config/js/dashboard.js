@@ -858,11 +858,10 @@
     if (out) out.textContent = '执行中…';
     var btns = document.querySelectorAll('#svcMask .svc-btn');
     for (var i = 0; i < btns.length; i++) btns[i].disabled = true;
-    fetch('/api/action?action=svc_' + act + '_' + ak + '&t=' + Date.now(), { cache: 'no-store' })
+    fetchAPI('/api/action?action=svc_' + act + '_' + ak + '&t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (d) {
         for (var i = 0; i < btns.length; i++) btns[i].disabled = false;
-        if (d && d.need_login) { window.location.href = '/login'; return; }
         var txt = (d && (d.output || d.msg)) || '无输出';
         txt = String(txt).replace(/\x1b\[[0-9;]*m/g, '');
         if (out) out.textContent = txt;
@@ -976,7 +975,6 @@
     body.innerHTML = '<div class="dp-empty">加载中…</div>';
     getJSON('/api/monitor/mem_detail?t=' + Date.now(), function (d) {
       if (!body) return;
-      if (!d || d.need_login) { if (d && d.need_login) { window.location.href = '/login'; return; } body.innerHTML = '<div class="dp-empty">加载失败</div>'; return; }
       var html = secTitle('内存分布') + dpRows([
         { k: '总内存', v: d.total || '—' }, { k: '已用', v: d.used || '—' },
         { k: '空闲', v: d.free || '—' }, { k: '共享', v: d.shared || '—' },
@@ -1002,7 +1000,6 @@
     body.innerHTML = '<div class="dp-empty">加载中…</div>';
     getJSON('/api/monitor/disk_detail?t=' + Date.now(), function (d) {
       if (!body) return;
-      if (!d || d.need_login) { if (d && d.need_login) { window.location.href = '/login'; return; } body.innerHTML = '<div class="dp-empty">加载失败</div>'; return; }
       var ps = d.partitions || [];
       var rows = ps.map(function (p) {
         var pctv = (+p.use_pct || 0);
@@ -1028,7 +1025,6 @@
     body.innerHTML = '<div class="dp-empty">加载中…</div>';
     getJSON(q, function (d) {
       if (!body) return;
-      if (!d || d.need_login) { if (d && d.need_login) { window.location.href = '/login'; return; } body.innerHTML = '<div class="dp-empty">加载失败</div>'; return; }
       var procs = d.processes || [], total = +d.total || 0;
       var pages = Math.max(1, Math.ceil(total / _procState.per_page));
       var hdr = function (field, label) {
@@ -1081,7 +1077,7 @@
       } else if (act === 'kill') {
         var pid = t.getAttribute('data-pid');
         var nm = t.getAttribute('data-name');
-        if (!pid || !window.confirm('确认结束进程 PID=' + pid + '（' + (nm || '') + '）？\n该操作不可撤销。')) return;
+        if (!pid || !confirm_('确认结束进程 PID=' + pid + '（' + (nm || '') + '）？\n该操作不可撤销。')) return;
         _killProc(pid);
       }
     });
@@ -1097,13 +1093,12 @@
   function _killProc(pid) {
     var body = $('detailBody');
     if (body) body.innerHTML = '<div class="dp-empty">正在结束进程 PID=' + pid + '…</div>';
-    fetch('/api/monitor/process/kill', {
+    fetchAPI('/api/monitor/process/kill', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pid: pid, sig: '15' }),
       cache: 'no-store'
     }).then(function (r) { return r.json(); }).then(function (d) {
-      if (d && d.need_login) { window.location.href = '/login'; return; }
       if (body) body.innerHTML = '<div class="dp-empty">' + _resEsc((d && d.msg) || (d && d.success ? '已结束' : '操作失败')) + '</div>';
       setTimeout(function () { _loadProcPane($('detailBody')); }, 600);
     }).catch(function (e) {
@@ -1277,7 +1272,7 @@
     if(!force && now - _memosLastFetch < 60000) return;
     _memosLastFetch = now;
     var total = $('memo-total'), today = $('memo-today'), month = $('memo-month'), tag = $('memosTag');
-    fetch('/api/memos_stats?t=' + now)
+    fetchAPI('/api/memos_stats?t=' + now)
       .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); })
       .then(function (d) {
         if(!total) return;

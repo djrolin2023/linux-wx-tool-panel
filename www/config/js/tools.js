@@ -37,7 +37,7 @@ function shurufaAction(cmd, label){
   btn.disabled=true;
   var origText=btn.textContent;
   btn.textContent='执行中...';
-  fetch('/api/action?action='+cmd+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  fetchAPI('/api/action?action='+cmd+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     btn.disabled=false;btn.textContent=origText;
     showAlert(d.msg||'完成',d.success?'success':'error');
     setTimeout(loadShurufa,1500);
@@ -68,7 +68,7 @@ function startInstall(cmd, name){
 
   var done=false;
   var tick=function(){
-    fetch('/api/action?action=shurufa_log&t='+Date.now()).then(function(r){return r.json()}).then(function(rd){
+    fetchAPI('/api/action?action=shurufa_log&t='+Date.now()).then(function(r){return r.json()}).then(function(rd){
       var el=document.getElementById('shurufaLogContent');if(!el)return;
       var txt=(rd.output||'').replace(/\x1b\[[0-9;]*m/g,'').replace(/\[INFO\]|\[WARN\]|\[ERROR\]/g,'');
       if(!txt) txt='正在初始化...\n';
@@ -81,7 +81,7 @@ function startInstall(cmd, name){
         loadShurufa();
         el.textContent+= '\n\n>>> 自动重启VNC服务...';
         logDiv.scrollTop=logDiv.scrollHeight;
-        fetch('/api/action?action=shurufa_restart_vnc&t='+Date.now()).then(function(r){return r.json()}).then(function(){
+        fetchAPI('/api/action?action=shurufa_restart_vnc&t='+Date.now()).then(function(r){return r.json()}).then(function(){
           el.textContent+= '\n>>> VNC服务已重启！';
           logDiv.scrollTop=logDiv.scrollHeight;
         }).catch(function(){
@@ -93,7 +93,7 @@ function startInstall(cmd, name){
   };
   tick();
   shurufaPollTimer=setInterval(tick,1500);
-  fetch('/api/action?action='+cmd+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  fetchAPI('/api/action?action='+cmd+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     if(!d.success&&d.output){mtNotice(d.output,'info');}
   }).catch(function(e){/* 用户主动关闭即忽略 */});
 }
@@ -183,7 +183,7 @@ function mtUpdateAfter(){
 }
 function mtCleanupStats(){
   if(!document.getElementById('mtCleanupList'))return;
-  fetch('/api/memotrace_proxy?path='+encodeURIComponent('/api/cleanup/stats')+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  fetchAPI('/api/memotrace_proxy?path='+encodeURIComponent('/api/cleanup/stats')+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     if(d.error){document.getElementById('mtCleanupSummary').textContent='统计失败: '+d.error;return}
     mtCleanupData=d;
     var total=0;
@@ -220,7 +220,7 @@ function mtCleanupSelected(){
   if(!cats.length){mtNotice('请先勾选要清理的内容（或点“全选”）。','error');return}
   var wxid=(document.getElementById('mtCleanupWxid')||{}).value||'';
   var body={categories:cats,wxid:wxid.trim(),dry_run:true};
-  fetch('/api/memotrace_proxy?path='+encodeURIComponent('/api/cleanup/exports')+'&method=POST',{
+  fetchAPI('/api/memotrace_proxy?path='+encodeURIComponent('/api/cleanup/exports')+'&method=POST',{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
   }).then(function(r){return r.json()}).then(function(d){
     if(d.error){mtNotice('统计失败: '+d.error,'error');return}
@@ -231,7 +231,7 @@ function mtCleanupSelected(){
       ' → 清理后约 '+mtFmtBytes(d.free_after||0)+'\n\n'+
       '示例：\n'+(d.preview||[]).slice(0,5).join('\n')+'\n\n确认删除？此操作不可撤销。';
     mtConfirm('确认清理生成文件', msg, function(){
-      fetch('/api/memotrace_proxy?path='+encodeURIComponent('/api/cleanup/exports_async')+'&method=POST',{
+      fetchAPI('/api/memotrace_proxy?path='+encodeURIComponent('/api/cleanup/exports_async')+'&method=POST',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({categories:cats,wxid:wxid.trim()})
       }).then(function(r){return r.json()}).then(function(d){
@@ -290,7 +290,7 @@ function mtModal(title, message, onOk, opts){
 function mtConfirm(title,msg,onOk){ mtModal(title,msg,onOk); }
 function mtPrompt(title,msg,def,onOk){ mtModal(title,msg,onOk,{input:def||''}); }
 function mtNotice(msg,type){
-  if(typeof window.showAlert==='function') showAlert(msg,type||'info'); else alert(msg);
+  if(typeof window.showAlert==='function') showAlert(msg,type||'info'); else showAlert(msg, 'info');
 }
 
 /* ── Windows 风格进度弹窗 ──────────────────────────────────────
@@ -378,9 +378,7 @@ function mtProgressModal(title, pollUrl, onDone){
 // ── 系统工具：DNS / 缓存清理 / 磁盘扩容 ──
 function sysTool(tool, mode, args, cb){
   var url='/api/sys_tool?tool='+encodeURIComponent(tool)+'&mode='+encodeURIComponent(mode)+'&args='+encodeURIComponent(args||'')+'&t='+Date.now();
-  fetch(url).then(function(r){return r.json()}).then(function(d){
-    if(d.need_login){window.location.href='/login';return}
-    cb(d);
+  fetch(url).then(function(r){return r.json()}).then(function(d){    cb(d);
   }).catch(function(e){cb({success:false,output:'请求失败: '+(e&&e.message?e.message:e)})});
 }
 function sysDnsRefresh(){
@@ -463,7 +461,7 @@ function sysCleanSelected(){
   var bytes=0;
   document.querySelectorAll('.sysCleanItem').forEach(function(cb){if(cb.checked)bytes+=parseInt(cb.getAttribute('data-bytes')||'0',10)});
   mtConfirm('确认清理缓存','确认清理所选项目？预计释放约 '+mtFmtBytes(bytes)+'。此操作不可撤销。',function(){
-    fetch('/api/sys_tool_async?args='+encodeURIComponent(ids.join(','))+'&t='+Date.now())
+    fetchAPI('/api/sys_tool_async?args='+encodeURIComponent(ids.join(','))+'&t='+Date.now())
       .then(function(r){return r.json()})
       .then(function(d){
         if(!d.success){mtNotice(d.error||'启动清理失败','error');return}
@@ -919,7 +917,7 @@ function bkSetValue(id,value){
 function bkUpdateRemoteDirBtn(t){
   var btn=document.getElementById('bkRemoteDirBtn');if(!btn)return;
   if(t==='aliyunpan'||t==='bypy'){
-    fetch('/api/cloud_auth?action=status&provider='+t+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    fetchAPI('/api/cloud_auth?action=status&provider='+t+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
       var ok=!!(d&&d.authorized);
       btn.style.display=ok?'':'none';btn.disabled=!ok;
       btn.title=ok?'':('请先完成 '+BK_INSTALL_LABEL[t]+' 网页授权');
@@ -1018,7 +1016,7 @@ function bkCloudAuthFlow(t, body, foot, close){
   close=function(){if(timer){clearInterval(timer);timer=null;}parentClose()};
   body.textContent='正在启动网页授权...';
   foot.innerHTML='';
-  fetch('/api/cloud_auth?action=start&provider='+t+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  fetchAPI('/api/cloud_auth?action=start&provider='+t+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     if(!d.success||!d.sid){body.textContent='❌ '+(d.output||'启动失败');return}
     var sid=d.sid, isBypy=t==='bypy';
     var m=(d.output||'').match(/https?:\/\/[^\s<>"']+/);
@@ -1034,7 +1032,7 @@ function bkCloudAuthFlow(t, body, foot, close){
     body.innerHTML=html;
     foot.innerHTML='';
     function submitCode(code,el){
-      fetch('/api/cloud_auth/submit?t='+Date.now(),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'sid='+encodeURIComponent(sid)+'&code='+encodeURIComponent(code||'')}).then(function(r){return r.json()}).then(function(r){
+      fetchAPI('/api/cloud_auth/submit?t='+Date.now(),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'sid='+encodeURIComponent(sid)+'&code='+encodeURIComponent(code||'')}).then(function(r){return r.json()}).then(function(r){
         mtNotice(r.output||'已提交',r.success?'success':'error');
         if(r.success&&el)el.value='';
       }).catch(function(e){mtNotice('提交失败: '+e.message,'error')});
@@ -1054,10 +1052,10 @@ function bkCloudAuthFlow(t, body, foot, close){
       foot.appendChild(cont);
     }
     var cf=document.createElement('button');cf.className='btn btn-default btn-sm';cf.textContent='取消';
-    cf.onclick=function(){fetch('/api/cloud_auth?action=cancel&sid='+encodeURIComponent(sid)+'&t='+Date.now());close()};
+    cf.onclick=function(){fetchAPI('/api/cloud_auth?action=cancel&sid='+encodeURIComponent(sid)+'&t='+Date.now());close()};
     foot.appendChild(cf);
     var timer=setInterval(function(){
-      fetch('/api/cloud_auth?action=poll&sid='+encodeURIComponent(sid)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(p){
+      fetchAPI('/api/cloud_auth?action=poll&sid='+encodeURIComponent(sid)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(p){
         if(!p.success){clearInterval(timer);return}
         var log=document.getElementById('bkAuthLog');
         if(log)log.textContent=p.output||'';
@@ -1135,7 +1133,7 @@ function bkAutoFillDirs(t){
   // 网盘从根目录列起：若沿用已保存的路径当 path，一旦该目录为空，
   // 下拉框就只剩一个旧值，看起来「不完整且不能选择」。
   var listPath=(t==='aliyunpan'||t==='bypy')?'/':bkPathFromInput(t,current);
-  fetch('/api/remote_dir?action=list&path='+encodeURIComponent(listPath)+bkDirQuery(t)+'&t='+Date.now())
+  fetchAPI('/api/remote_dir?action=list&path='+encodeURIComponent(listPath)+bkDirQuery(t)+'&t='+Date.now())
     .then(function(r){return r.json()}).then(function(d){if(d.success)bkFillDirSelect(t,d.dirs,current,d.path||'/')})
     .catch(function(){});
 }
@@ -1186,9 +1184,7 @@ function remoteDirBrowse(){
   window._bkDirState=state;window._bkDirRender=render;
   function load(path){
     body.textContent='正在获取远程目录...';
-    fetch('/api/remote_dir?action=list&path='+encodeURIComponent(path||'')+bkDirQuery(t)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-      if(d.need_login){window.location.href='/login';return}
-      if(!d.success){body.textContent='获取失败：'+(d.output||'未知错误');return}
+    fetchAPI('/api/remote_dir?action=list&path='+encodeURIComponent(path||'')+bkDirQuery(t)+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){      if(!d.success){body.textContent='获取失败：'+(d.output||'未知错误');return}
       state.path=d.path||'';state.dirs=d.dirs||[];render();
       bkFillDirSelect(t,state.dirs,current,state.path);
     }).catch(function(e){body.textContent='请求失败：'+e.message});
@@ -1209,7 +1205,7 @@ function remoteDirCreate(){
   var s=window._bkDirState;if(!s)return;
   var el=document.getElementById('bkNewDirName');var name=el?el.value.trim():'';
   if(!name){mtNotice('请填写目录名','error');return}
-  fetch('/api/remote_dir?action=create&path='+encodeURIComponent(s.path||'')+'&name='+encodeURIComponent(name)+(s.query||'')+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  fetchAPI('/api/remote_dir?action=create&path='+encodeURIComponent(s.path||'')+'&name='+encodeURIComponent(name)+(s.query||'')+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     mtNotice(d.output||'完成',d.success?'success':'error');
     if(d.success&&el)el.value='';
     window._bkDirLoad(d.path||s.path);
@@ -1230,9 +1226,7 @@ function bkSelect(t){
   if(t==='aliyunpan'||t==='bypy')bkRenderCloudStatus();else bkUpdateRemoteDirBtn(t);
 }
 function loadBackupConfig(){
-  fetch('/api/backup_config?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    if(d.need_login){window.location.href='/login';return}
-    var c=d.config||{};
+  fetchAPI('/api/backup_config?t='+Date.now()).then(function(r){return r.json()}).then(function(d){    var c=d.config||{};
     var map={bkTransport:c.BACKUP_TRANSPORT||'scp',bkScp:c.BACKUP_REMOTE,bkRclone:c.BACKUP_RCLONE_REMOTE,
       bkWdavUrl:c.BACKUP_WEBDAV_URL,bkWdavUser:c.BACKUP_WEBDAV_USER,bkWdavPass:c.BACKUP_WEBDAV_PASS,
       bkAliyun:c.BACKUP_ALIYUNPAN_PATH,bkBaidu:c.BACKUP_BAIDU_PATH};
@@ -1268,7 +1262,7 @@ function bkSaveCard(t){
     mtNotice('请先填写「'+(BK_CARD_LABEL[t]||t)+'」的路径/地址再保存','error');
     return Promise.resolve({success:false,msg:'缺少必填项'});
   }
-  return fetch('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+  return fetchAPI('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
     .then(function(r){return r.json()}).then(function(d){
       mtNotice(d.msg||'保存完成', d.success?'success':'error');
       if(d.success){
@@ -1288,7 +1282,7 @@ function bkSaveCard(t){
 function ndEnableToggle(cb){
   var t=cb.dataset.t;
   var payload={};payload['enable_'+t]=cb.checked?'1':'';
-  fetch('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+  fetchAPI('/api/backup_config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
     .then(function(r){return r.json()}).then(function(d){
       if(!d||!d.success){cb.checked=!cb.checked;mtNotice((d&&d.msg)||'启用状态保存失败','error');return}
       mtNotice((cb.checked?'已启用 ':'已停用 ')+(BK_CARD_LABEL[t]||t),'success');
@@ -1298,7 +1292,7 @@ function ndEnableToggle(cb){
 }
 function backupConfigTest(){
   var sel=document.getElementById('bkTransport'),t=sel?sel.value:'scp';
-  return fetch('/api/backup_config?action=test&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  return fetchAPI('/api/backup_config?action=test&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     mtModal('备份连通性测试', d.output||'无输出', null, {okText:'关闭'});
     if(d.success)bkAutoFillDirs(t);
     return d;
@@ -1395,9 +1389,7 @@ function quickCmd(cmd){
   openCmdModal(cmd);
   var c=document.getElementById('cmdOutputContent');
   c.innerHTML='<p style="color:var(--text-muted)">诊断中...</p>';
-  fetch('/api/action?action='+cmd+'&cmd='+cmd+'&raw=1&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    if(d.need_login){window.location.href='/login';return}
-    var out=(d.output||d.msg||'完成').replace(/\x1b\[[0-9;]*m/g,'');
+  fetchAPI('/api/action?action='+cmd+'&cmd='+cmd+'&raw=1&t='+Date.now()).then(function(r){return r.json()}).then(function(d){    var out=(d.output||d.msg||'完成').replace(/\x1b\[[0-9;]*m/g,'');
     c.innerHTML=renderDiagCards(cmd,out);
   }).catch(function(e){c.textContent='失败: '+e});
 }

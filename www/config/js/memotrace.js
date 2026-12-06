@@ -170,7 +170,6 @@ function refreshMemotraceWxInfo(){
     // 多账号切换器
     renderAccountSwitcher(wx);
   }, function(e){
-    console.log('memotrace snapshot error:', e);
   });
 }
 

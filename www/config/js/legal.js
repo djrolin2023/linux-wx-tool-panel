@@ -1384,7 +1384,7 @@ function legalMakeZip(files){
 
 // 生成完整证据包（时间线 + 文书 + 书面证据），下载为 ZIP
 function legalGenerateZip(){
-  if(!legalCurrent.rows.length){ alert('请先在③步选择对象、④步生成时间线后再打包。'); return; }
+  if(!legalCurrent.rows.length){ showAlert('请先在③步选择对象、④步生成时间线后再打包。', 'info'); return; }
   var name = legalCurrent.name || '对方当事人';
   var kw = (legalCurrent.keyword || '').trim();
   var now = new Date().toLocaleString('zh-CN');
@@ -1698,7 +1698,7 @@ function legalMemoQuote(index){
 function legalMemoDelete(index){
   var item = (window._legalMemoCache || [])[index];
   var name = item ? item.name : '';
-  if(!name || !confirm('确定删除这条 Memos 笔记吗？')) return;
+  if(!name || !confirm_('确定删除这条 Memos 笔记吗？')) return;
   fetch('/api/memos_delete', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({name: name})

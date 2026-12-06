@@ -44,7 +44,7 @@ function saveProxyOnly(btn){
   if(!btn)btn=(typeof event!=='undefined'&&event)?event.target:null;if(!btn)return;
   var d=collectProxy();if(!d){btn=null;return;}
   btn.disabled=true;var orig=btn.textContent;btn.textContent='保存中...';
-  fetch('/api/proxy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
+  fetchAPI('/api/proxy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
   .then(function(r){return r.json()}).then(function(r){
     btn.disabled=false;btn.textContent=orig;
     showAlert(r.success?('代理规则已保存 '+(r.msg||'')):('失败: '+(r.msg||'未知')),r.success?'success':'error');
@@ -68,8 +68,8 @@ function saveAll(btn){
 
   if(!btn||!btn.tagName)btn=(typeof window.event!=='undefined'&&window.event)?window.event.target:null;
   if(!btn||!btn.tagName)return;btn.disabled=true;var orig=btn.textContent;btn.textContent='保存并应用...';
-  fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:parts.join('&')})
-  .then(function(r){if(r.status===401){window.location.href='/login';throw new Error('expired')}return r.json()})
+  fetchAPI('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:parts.join('&')})
+  .then(function(r){return r.json()})
   .then(function(d){btn.disabled=false;btn.textContent=orig;
     showAlert(d.success?('已保存'+(' | '+(d.msg||''))):('失败: '+(d.error||d.msg||'未知')),d.success?'success':'error');
     if(d.success){loadNetwork();loadStatus()}})

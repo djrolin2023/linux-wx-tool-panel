@@ -16,12 +16,55 @@ var lastCmd = null;
 var _statusDebounce = null;   // loadStatus 防抖
 var _statusLastFetch = 0;     // loadStatus 上次请求时间
 
+// ── 全局 fetch 包装：统一 401/session 过期处理 + 网络错误提示 ──
+// 用法：fetchAPI(url, opts?) 返回 Promise<Response>，已处理 401
+// 被 6 个模块 16 处分散判断替换，一处集中维护
+var _sessionRedirecting = false;  // 防抖：多个并发 fetch 同时 401 只跳一次
+function fetchAPI(url, opts){
+  return fetch(url, opts).then(function(r){
+    if(r.status === 401){
+      if(!_sessionRedirecting){
+        _sessionRedirecting = true;
+        showAlert('登录已过期，请重新登录', 'warning');
+        setTimeout(function(){ window.location.href = '/login'; }, 800);
+      }
+      throw new Error('session_expired');
+    }
+    return r;
+  }).catch(function(e){
+    // 网络层错误（非 401）：统一提示
+    if(e.message !== 'session_expired' && !e._silent){
+      showAlert('网络请求失败: ' + (e.message || '连接异常'), 'error');
+    }
+    throw e;
+  });
+}
+
+// ── confirm_() 统一替代：返回 Promise<boolean>
+function confirm_(msg, title){
+  return new Promise(function(resolve){
+    showPopup(msg, 'info', {
+      title: title || '请确认',
+      buttons: [{
+        text: '取消',
+        cls: 'btn-cancel',
+        onClick: function(){ resolve(false); }
+      }, {
+        text: '确认',
+        cls: 'btn-primary',
+        danger: title === '危险操作' || /删除|清空|重置/.test(msg),
+        onClick: function(){ resolve(true); }
+      }]
+    });
+  });
+}
+
 // ── 主题管理 ──
 function initTheme(){
   // 先用本地值即时应用（首屏已由服务端注入，这里兜底），随后以服务端为准同步（跨域名共享）
   var local = localStorage.getItem('admin_theme');
   if(local) applyTheme(local);
-  fetch('/api/theme', {cache:'no-store'})
+  fetchAPI('/api/theme', {cache:'no-store'})
     .then(function(r){return r.json()})
     .then(function(d){
       if(d && d.theme){
@@ -37,7 +80,7 @@ function setTheme(theme){
   applyTheme(theme);
   // 持久化到服务端，跨域名 / 刷新均生效
   try{
-    fetch('/api/theme', {
+    fetchAPI('/api/theme', {
       method:'POST',
       headers:{'Content-Type':'application/x-www-form-urlencoded'},
       body:'theme='+encodeURIComponent(theme)
@@ -431,7 +474,7 @@ function loadConfig(){
 
 // 基础配置页 RDP 卡片：填充域名/IPv6/端口/登录用户
 function loadRdpBasic(){
-  fetch('/api/rdp_info?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+  fetchAPI('/api/rdp_info?t='+Date.now()).then(function(r){return r.json()}).then(function(d){
     var port=d.rdp_port||'3389';
     var dom=d.domain||'';
     var set=function(id,v){var el=document.getElementById(id);if(el)el.textContent=v;};
@@ -457,8 +500,8 @@ function saveConfig(btn){
   });
   if(data.DOMAIN_NAME) data.DOMAIN_NAME=data.DOMAIN_NAME.replace(/^https?:\/\//,'');
   var parts=[];for(var k in data)parts.push(encodeURIComponent(k)+'='+encodeURIComponent(data[k]));
-  fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:parts.join('&')})
-  .then(function(r){if(r.status===401){window.location.href='/login';throw new Error('expired')}return r.json()})
+  fetchAPI('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:parts.join('&')})
+  .then(function(r){return r.json()})
   .then(function(d){btn.disabled=false;btn.textContent=orig;
     showAlert(d.success?('保存成功!'+(d.msg||'')):('失败: '+(d.error||d.msg||'未知')),d.success?'success':'error');
     if(d.success){ if(typeof loadNetwork==='function')loadNetwork(); if(typeof loadStatus==='function')loadStatus(); }})
@@ -469,8 +512,7 @@ function saveConfig(btn){
 function actionCall(action,btn){
   if(!btn)btn=(typeof event!=='undefined'&&event)?event.target:null;if(!btn)return;
   btn.disabled=true;
-  fetch('/api/action?action='+action+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
-    btn.disabled=false;if(d.need_login){window.location.href='/login';return}
-    showAlert(d.msg||d.output||'完成',d.success?'success':'error');if(typeof loadStatus==='function')loadStatus();
+  fetchAPI('/api/action?action='+action+'&t='+Date.now()).then(function(r){return r.json()}).then(function(d){
+    btn.disabled=false;    showAlert(d.msg||d.output||'完成',d.success?'success':'error');if(typeof loadStatus==='function')loadStatus();
   }).catch(function(e){btn.disabled=false;});
 }

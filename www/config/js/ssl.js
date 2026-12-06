@@ -24,7 +24,6 @@ function loadSSLInfo(btn){
     }
     if(btn){btn.disabled=false;btn.textContent=orig; if(typeof showAlert==='function')showAlert('证书信息已刷新','success');}
   }, function(e){
-    console.log('loadSSLInfo error',e);
     if(btn){btn.disabled=false;btn.textContent=orig; if(typeof showAlert==='function')showAlert('刷新失败，请重试','error');}
   });
 }
