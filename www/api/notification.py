@@ -291,7 +291,8 @@ def load_templates():
                 if k not in saved:
                     saved[k] = v
             return _migrate_templates(saved, defaults)
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
     return defaults
 
@@ -891,7 +892,8 @@ def _send_feishu(cfg, title, content, event_id=None, struct=None):
                 if r.get("code") == 0:
                     return True, "已发送"
                 return False, r.get("msg", resp)
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 return True, "已发送"
         return False, resp
     except Exception as e:
@@ -917,7 +919,8 @@ def _send_telegram(cfg, title, content, event_id=None, struct=None):
                 if r.get("ok"):
                     return True, "已发送"
                 return False, r.get("description", resp)
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 return True, "已发送"
         return False, resp
     except Exception as e:
@@ -942,7 +945,8 @@ def _send_pushplus(cfg, title, content, event_id=None, struct=None):
                 if r.get("code") == 200:
                     return True, "已发送"
                 return False, r.get("msg", resp)
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 return True, "已发送"
         return False, resp
     except Exception as e:
@@ -993,7 +997,8 @@ def _send_webhook(cfg, title, content, event_id=None, struct=None):
         if headers_str.strip():
             try:
                 headers = json.loads(headers_str)
-            except:
+            except Exception:
+                import traceback; traceback.print_exc()
                 headers = {}
         if method.upper() == "GET":
             ok, resp = _http_post(url, headers=headers)
@@ -1214,7 +1219,8 @@ def check_throttle(event_id, throttle_minutes):
         try:
             with open(THROTTLE_FILE, 'r') as f:
                 throttle = json.load(f)
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
     now = datetime.now().timestamp()
     last = throttle.get(event_id, 0)
@@ -1233,7 +1239,8 @@ def write_notify_queue(event_id, title, content, hostname, now_str):
         try:
             with open(NOTIFY_QUEUE, 'r') as f:
                 queue = json.load(f)
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             pass
     queue.append({
         'id': event_id, 'title': title, 'content': content,
@@ -1455,7 +1462,8 @@ def send_notification(event, custom_title=None, custom_content=None):
         try:
             ok, _ = sender(cdata.get("config", {}), title, content, event or "custom")
             results.append(f"{cname}: {'✓' if ok else '✗'}")
-        except:
+        except Exception:
+            import traceback; traceback.print_exc()
             results.append(f"{cname}: ✗")
     return True, f'已发送 → {" | ".join(results)}' if results else '已写入队列（未启用任何渠道）'
 

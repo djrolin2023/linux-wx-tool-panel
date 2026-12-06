@@ -39,12 +39,9 @@ function loadOverview(){
     var env=snap.env||{};
     function getVal(k){return (env[k]!=null)?String(env[k]):'--';}
     var enabled=getVal('NOTIFY_ENABLED')==='true';
-    var token=getVal('NOTIFY_TOKEN')||'未配置';
-    var masked=token.length>8?token.substr(0,8)+'****':token;
     var title=getVal('NOTIFY_TITLE')||'未配置';
     var nHtml='<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:.78rem">';
     nHtml+='<div class="info-label" style="font-weight:500">状态</div><div>'+ (enabled?'<span style="color:var(--success);font-weight:600">已启用 ✓</span>':'<span style="color:var(--text-muted)">未启用 ✗</span>') +'</div>';
-    nHtml+='<div class="info-label" style="font-weight:500">Token</div><div style="font-family:monospace;font-size:.7rem">'+masked+'</div>';
     nHtml+='<div class="info-label" style="font-weight:500">标题</div><div style="font-size:.72rem">'+title+'</div>';
     nHtml+='</div>';
     document.getElementById('overviewNotify').innerHTML=nHtml;

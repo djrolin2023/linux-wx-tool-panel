@@ -625,7 +625,6 @@ setup_notification() {
         read -p "请输入爱语飞飞Token: " token
         if [ -n "$token" ]; then
             save_env_val "NOTIFY_ENABLED" "true"
-            save_env_val "NOTIFY_TOKEN" "$token"
             save_env_val "NOTIFY_TITLE" "{机器名}微信掉线通知"
             save_env_val "NOTIFY_CONTENT" "您的Linux微信已掉线。<br>{当前时间}"
 

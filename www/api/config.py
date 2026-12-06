@@ -52,7 +52,7 @@ def save_env_batch(data):
     known = [
         'VNC_PORT', 'NOVNC_PORT', 'VNC_RESOLUTION', 'DOMAIN_NAME', 'DOMAIN_ENABLED',
         'NGINX_ENABLED', 'NGINX_CONF', 'SSL_ENABLED', 'SSL_CERT_FILE', 'SSL_KEY_FILE', 'SSL_AUTO_RENEW',
-        'DDNS_ENABLED', 'DDNS_PORT', 'NOTIFY_ENABLED', 'NOTIFY_TOKEN', 'NOTIFY_TITLE',
+        'DDNS_ENABLED', 'DDNS_PORT', 'NOTIFY_ENABLED', 'NOTIFY_TITLE',
         'NOTIFY_CONTENT', 'SHURUFA_ENABLED', 'VNC_PASSWORD_SET', 'RDP_PASSWORD_SET', 'HEARTBEAT_INTERVAL',
         'LOG_RETENTION_DAYS', 'WECHAT_VERSION', 'PANEL_PASSWORD',
         'NOTIFY_OFFLINE_ENABLED', 'NOTIFY_RESTART_ENABLED', 'NOTIFY_PASSWD_ENABLED',
@@ -108,7 +108,6 @@ def save_env_batch(data):
         f.write(f'DDNS_PORT="{existing.get("DDNS_PORT", "9876")}"\n\n')
         f.write('# ---- 通知配置 ----\n')
         f.write(f'NOTIFY_ENABLED="{existing.get("NOTIFY_ENABLED", "false")}"\n')
-        f.write(f'NOTIFY_TOKEN="{existing.get("NOTIFY_TOKEN", "")}"\n')
         f.write(f'NOTIFY_TITLE="{existing.get("NOTIFY_TITLE", "{机器名}微信掉线通知")}"\n')
         f.write(f'NOTIFY_CONTENT="{existing.get("NOTIFY_CONTENT", "您的Linux微信已掉线。<br>{当前时间}")}"\n\n')
         f.write('# ---- 输入法配置 ----\n')
@@ -129,7 +128,7 @@ def save_env_batch(data):
             'VNC_PORT', 'NOVNC_PORT', 'OPENCLAW_PORT', 'MEMOTRACE_PORT', 'VNC_RESOLUTION',
             'DOMAIN_NAME', 'DOMAIN_ENABLED', 'NGINX_ENABLED', 'NGINX_CONF',
             'SSL_ENABLED', 'SSL_CERT_FILE', 'SSL_KEY_FILE', 'SSL_AUTO_RENEW',
-            'DDNS_ENABLED', 'DDNS_PORT', 'NOTIFY_ENABLED', 'NOTIFY_TOKEN',
+            'DDNS_ENABLED', 'DDNS_PORT', 'NOTIFY_ENABLED', 'NOTIFY_TITLE',
             'NOTIFY_TITLE', 'NOTIFY_CONTENT', 'SHURUFA_ENABLED', 'VNC_PASSWORD_SET',
             'RDP_PASSWORD_SET', 'RDP_USER', 'HEARTBEAT_INTERVAL', 'LOG_RETENTION_DAYS',
             'WECHAT_VERSION',

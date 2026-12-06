@@ -92,8 +92,6 @@ function renderBackupConfigGrid(grid, envVals, proxyData, sslData, tplData, over
       for (var k in tplData) { if (tplData[k].enabled) tplEnabledCount++; }
       html += '<span style="color:var(--text-secondary)">模板：</span>' + tplEnabledCount + '/' + tplCount + ' 个启用<br>';
     }
-    var notifyToken = envVals['NOTIFY_TOKEN'] || '';
-    html += '<span style="color:var(--text-secondary)">Token：</span>' + (notifyToken ? (notifyToken.substring(0, 8) + '****') : '未配置') + '</div>';
     html += '</div>';
 
     // DDNS 卡片
