@@ -1973,6 +1973,93 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 500)
 
+        # ── MFA 统一能力探测 ──
+        if endpoint == 'mfa_capabilities' and method == 'GET':
+            try:
+                from . import mfa as _mfa
+                return self.send_json(_mfa.capabilities())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        # ── WebAuthn / Passkey ──
+        if endpoint == 'webauthn_status' and method == 'GET':
+            try:
+                from . import webauthn as _wa
+                return self.send_json(_wa.list_credentials())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'webauthn_reg_options' and method == 'POST':
+            try:
+                from . import webauthn as _wa
+                return self.send_json(_wa.registration_options())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'webauthn_reg_verify' and method == 'POST':
+            try:
+                from . import webauthn as _wa
+                nickname = post_data.get('nickname', '').strip() or 'Passkey'
+                challenge = post_data.get('challenge', '')
+                # credential JSON 来自前端 navigator.credentials.create 的 JSON.stringify
+                credential = json.loads(post_data.get('credential', 'null') or 'null')
+                return self.send_json(_wa.verify_registration(credential, challenge, nickname))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 400)
+
+        if endpoint == 'webauthn_auth_options' and method == 'POST':
+            try:
+                from . import webauthn as _wa
+                return self.send_json(_wa.authentication_options())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'webauthn_auth_verify' and method == 'POST':
+            try:
+                from . import webauthn as _wa
+                challenge = post_data.get('challenge', '')
+                credential = json.loads(post_data.get('credential', 'null') or 'null')
+                return self.send_json(_wa.verify_authentication(credential, challenge))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 400)
+
+        if endpoint == 'webauthn_delete' and method == 'POST':
+            try:
+                from . import webauthn as _wa
+                return self.send_json(_wa.delete_credential(
+                    nickname=post_data.get('nickname', '').strip() or None,
+                    credential_id=post_data.get('credential_id', '').strip() or None))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        # ── SMS 短信验证码 ──
+        if endpoint == 'sms_status' and method == 'GET':
+            try:
+                from . import sms as _sms
+                return self.send_json(_sms.status())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'sms_send' and method == 'POST':
+            try:
+                from . import sms as _sms
+                client_ip = self._rate_client_ip()
+                phone = post_data.get('phone', '').strip()
+                if not re.match(r'^1[3-9]\d{9}$', phone):
+                    return self.send_json({'success': False, 'msg': '手机号格式不正确'}, 400)
+                return self.send_json(_sms.send_code(phone, client_ip))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'sms_verify' and method == 'POST':
+            try:
+                from . import sms as _sms
+                phone = post_data.get('phone', '').strip()
+                code = post_data.get('code', '').strip()
+                return self.send_json(_sms.verify_code(phone, code))
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
         if endpoint == 'local_backup':
             return self.send_json(local_backup.create(
                 post_data.get('kind', ''),
