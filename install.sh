@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================
 # 乾明Linux微信运维管理面板 - 一键安装脚本
-# 作者：乾明工作室 | https://wanglin.gd.cn
+# 作者：乾明工作室
 # 版本：1.0.2
 # ============================================
 set -e
@@ -102,7 +102,7 @@ main() {
     echo -e "${CYAN}"
     echo "╔══════════════════════════════════════════════════╗"
     echo "║        乾明Linux微信运维管理面板 - 一键安装脚本         ║"
-    echo "║         作者：乾明工作室 | https://wanglin.gd.cn           ║"
+    echo "║         作者：乾明工作室                                   ║"
     echo "╚══════════════════════════════════════════════════╝"
     echo -e "${NC}"
 
@@ -301,7 +301,7 @@ deploy_scripts() {
 #!/bin/bash
 # ============================================
 # 常量定义 - 乾明Linux微信运维管理面板
-# 作者：乾明工作室 | https://wanglin.gd.cn
+# 作者：乾明工作室
 # ============================================
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
 BLUE='\033[0;34m'; CYAN='\033[0;36m'; PURPLE='\033[0;35m'; WHITE='\033[1;37m'; NC='\033[0m'
@@ -708,7 +708,7 @@ LOGROTATE
         firewall-cmd --permanent --add-port=${NOVNC_PORT}/tcp 2>/dev/null
         firewall-cmd --permanent --add-port=80/tcp 2>/dev/null
         firewall-cmd --permanent --add-port=443/tcp 2>/dev/null
-        firewall-cmd --permanent --add-port=8090/tcp 2>/dev/null
+        firewall-cmd --permanent --add-port=${API_PORT}/tcp 2>/dev/null
         firewall-cmd --reload 2>/dev/null
         log_info "FirewallD已配置（已放行 SSH/22）"
     elif command -v iptables &>/dev/null; then

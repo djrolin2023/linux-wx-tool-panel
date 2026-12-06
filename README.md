@@ -11,8 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/djrolin2023/linux-wx-tool-panel">GitHub</a> ·
-  <a href="https://gitee.com/dj_rolin/linux-wx-tool-panel">Gitee</a> ·
-  <a href="https://wanglin.gd.cn">官网</a>
+  <a href="https://gitee.com/dj_rolin/linux-wx-tool-panel">Gitee</a>
 </p>
 
 本项目的目标是把微信客户端、虚拟桌面、远程访问、AI 网关、聊天记录分析和日常运维能力集中到一台 Linux 主机上，通过浏览器完成大部分管理操作，减少直接 SSH 维护的频率。
