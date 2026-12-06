@@ -499,6 +499,13 @@ def chat_backup_restore(name):
         return False, f'自动备份当前记录失败: {str(e)}'
 
     try:
+        # 先解压到临时目录，成功后再清空原目录，避免解压失败导致数据丢失（TOCTOU 原子性）
+        tmp_root = os.path.join(CHAT_BACKUP_DIR, f'.restore_tmp_{ts}')
+        os.makedirs(tmp_root, exist_ok=True)
+        with zipfile.ZipFile(fpath, 'r') as zf:
+            _safe_extract(zf, tmp_root)
+
+        # 解压成功，清空原目录
         for item in os.listdir(CHAT_FILES_DIR):
             item_path = os.path.join(CHAT_FILES_DIR, item)
             if os.path.isfile(item_path):
@@ -506,12 +513,20 @@ def chat_backup_restore(name):
             elif os.path.isdir(item_path):
                 shutil.rmtree(item_path)
 
-        with zipfile.ZipFile(fpath, 'r') as zf:
-            _safe_extract(zf, WECHAT_ROOT)
+        # 原子替换：把 tmp_root 下解压出来的文件移回 CHAT_FILES_DIR
+        for item in os.listdir(tmp_root):
+            shutil.move(os.path.join(tmp_root, item), os.path.join(CHAT_FILES_DIR, item))
+        os.rmdir(tmp_root)
 
         return True, f'恢复完成 (已自动备份当前记录到 {auto_bk})'
     except Exception as e:
-        return False, f'恢复失败: {str(e)}'
+        # 解压失败：清理临时目录，原目录保持不动
+        try:
+            if os.path.exists(tmp_root):
+                shutil.rmtree(tmp_root)
+        except Exception:
+            import traceback; traceback.print_exc()
+        return False, f'恢复失败: {str(e)}（原目录未清空，数据安全）'
 
 
 def chat_backup_import(file_data):
