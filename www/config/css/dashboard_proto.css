@@ -1,56 +1,45 @@
 /* ============================================================
-   仪表盘样式（全新设计，作用域隔离在 .dash-proto 内）
+   仪表盘样式（作用域隔离在 .dash-proto 内）
    双主题：浅色默认 / dark / auto（跟随面板 data-theme）
+
+   配色统一原则：卡片/文字/描边一律复用 admin.css 的全局主题变量
+   （--card-bg / --border / --shadow / --text / --text-muted / --primary），
+   这样仪表盘与其它页面在任何主题下都是同一套色系。
+   仅图表主色（--cyan）保留独立值，取全局 --info 以便与主色区分。
    ============================================================ */
 
 /* 浅色主题（默认） */
 .dash-proto{
-  --bg:#f0f2f5; --panel:#ffffff;
-  --line:#e5e5e5; --cyan:#0891b2; --green:#07C160;
-  --txt:#1f2733; --muted:#8a93a3;
-  --card-border:#e5e5e5; --card-shadow:0 1px 6px rgba(0,0,0,.06);
-  --glow:0 0 16px rgba(8,145,178,.18);
+  /* —— 与其它页面共用的基础色 —— */
+  --bg:var(--bg);
+  --panel:var(--card-bg);          /* 卡片背景 */
+  --line:var(--border);            /* 分隔线 / 描边 */
+  --txt:var(--text);               /* 主文字 */
+  --muted:var(--text-muted);       /* 次要文字 */
+  --surf-2:var(--bg-light);        /* 内嵌小格背景 */
+  --card-shadow:var(--shadow);     /* 卡片阴影 */
+  --card-border:transparent;       /* 浅色下与其它页面一致：不描边，只用阴影 */
+  --cyan:var(--info);              /* 图表主色（与主色绿区分） */
+  --green:var(--primary);          /* 图表辅色 = 面板主色 */
+  --tag-bg:var(--primary-bg);      /* 角标底色 */
+  --tag-fg:var(--primary-dark);    /* 角标文字 */
+  --glow:0 0 16px rgba(7,193,96,.18);
   --svc-on-border:rgba(7,193,96,.4); --svc-on-bg:rgba(7,193,96,.06);
   --svc-warn-border:rgba(250,140,22,.45); --svc-warn-bg:rgba(250,140,22,.08);
   --svc-off-border:rgba(255,77,79,.35); --svc-off-bg:rgba(255,77,79,.05);
   --ch-on-bg:linear-gradient(135deg,rgba(7,193,96,.12),rgba(7,193,96,.03));
   --ch-on-border:rgba(7,193,96,.5); --ch-on-text:#0a7d3f;
   --ch-off-bg:rgba(120,140,170,.06); --ch-off-border:rgba(120,140,170,.25); --ch-off-text:#7a8699;
-  --surf-2:#f5f7fa; --scroll:rgba(120,140,170,.35);
-  --tag-bg:rgba(8,145,178,.1); --tag-fg:#0891b2;
+  --scroll:rgba(120,140,170,.35);
 }
-/* 深色主题 */
+/* 深色主题：颜色全部继承全局深色变量，这里只补「浅色下透明」的描边 */
 html[data-theme="dark"] .dash-proto{
-  --bg:#0a1428; --panel:rgba(16,32,64,.72);
-  --line:rgba(64,160,255,.18); --cyan:#22d3ee; --green:#07C160;
-  --txt:#cfe3ff; --muted:#6b87b8;
-  --card-border:rgba(64,160,255,.18); --card-shadow:0 4px 22px rgba(0,0,0,.3);
-  --glow:0 0 18px rgba(34,211,238,.25);
-  --svc-on-border:rgba(7,193,96,.4); --svc-on-bg:rgba(7,193,96,.07);
-  --svc-warn-border:rgba(250,140,22,.45); --svc-warn-bg:rgba(250,140,22,.08);
-  --svc-off-border:rgba(255,77,79,.35); --svc-off-bg:rgba(255,77,79,.06);
-  --ch-on-bg:linear-gradient(135deg,rgba(7,193,96,.16),rgba(7,193,96,.05));
-  --ch-on-border:rgba(7,193,96,.55); --ch-on-text:#7dffb0;
-  --ch-off-bg:rgba(120,140,170,.05); --ch-off-border:rgba(120,140,170,.22); --ch-off-text:#8b9bb4;
-  --surf-2:rgba(8,16,32,.4); --scroll:rgba(120,150,190,.4);
-  --tag-bg:rgba(34,211,238,.12); --tag-fg:#22d3ee;
+  --card-border:var(--border);
 }
 /* 自动模式：跟随系统 */
 @media (prefers-color-scheme: dark){
   html[data-theme="auto"] .dash-proto{
-    --bg:#0a1428; --panel:rgba(16,32,64,.72);
-    --line:rgba(64,160,255,.18); --cyan:#22d3ee; --green:#07C160;
-    --txt:#cfe3ff; --muted:#6b87b8;
-    --card-border:rgba(64,160,255,.18); --card-shadow:0 4px 22px rgba(0,0,0,.3);
-    --glow:0 0 18px rgba(34,211,238,.25);
-    --svc-on-border:rgba(7,193,96,.4); --svc-on-bg:rgba(7,193,96,.07);
-    --svc-warn-border:rgba(250,140,22,.45); --svc-warn-bg:rgba(250,140,22,.08);
-    --svc-off-border:rgba(255,77,79,.35); --svc-off-bg:rgba(255,77,79,.06);
-    --ch-on-bg:linear-gradient(135deg,rgba(7,193,96,.16),rgba(7,193,96,.05));
-    --ch-on-border:rgba(7,193,96,.55); --ch-on-text:#7dffb0;
-    --ch-off-bg:rgba(120,140,170,.05); --ch-off-border:rgba(120,140,170,.22); --ch-off-text:#8b9bb4;
-    --surf-2:rgba(8,16,32,.4); --scroll:rgba(120,150,190,.4);
-    --tag-bg:rgba(34,211,238,.12); --tag-fg:#22d3ee;
+    --card-border:var(--border);
   }
 }
 
@@ -66,14 +55,14 @@ html[data-theme="dark"] .dash-proto{
   padding:14px 16px;position:relative;overflow:hidden;box-shadow:var(--card-shadow);
   display:flex;flex-direction:column;min-height:0}
 .dash-proto .card::before{content:"";position:absolute;left:0;top:0;width:3px;height:100%;
-  background:linear-gradient(180deg,var(--cyan),var(--green));opacity:.7}
+  background:linear-gradient(180deg,var(--primary),var(--primary-light));opacity:.8}
 .dash-proto .card.clickable{cursor:pointer}
-.dash-proto .card.clickable:hover{transform:translateY(-2px);border-color:var(--cyan)}
+.dash-proto .card.clickable:hover{transform:translateY(-2px);border-color:var(--primary)}
 .dash-proto .card.clickable:active{transform:translateY(0) scale(.997)}
 
 /* 卡片标题行 */
 .dash-proto .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
-.dash-proto .card-hd .label{font-size:.8rem;color:var(--cyan);letter-spacing:1px;font-weight:600}
+.dash-proto .card-hd .label{font-size:.8rem;color:var(--primary);letter-spacing:1px;font-weight:600}
 .dash-proto .card-tag{font-size:.68rem;color:var(--tag-fg);background:var(--tag-bg);
   padding:2px 8px;border-radius:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dash-proto .card-tag.green{color:var(--green);background:rgba(7,193,96,.1)}
@@ -114,7 +103,7 @@ html[data-theme="dark"] .dash-proto{
 .dash-proto .app-disk-row .ad-bar{height:6px;border-radius:4px;background:rgba(120,140,170,.15);overflow:hidden}
 .dash-proto .app-disk-row .ad-bar>i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--cyan),var(--green));transition:width .4s ease}
 /* 系统根分区容量行（独立显示） */
-.dash-proto .app-disk-row.sys{border-color:var(--cyan);background:rgba(8,145,178,.06)}
+.dash-proto .app-disk-row.sys{border-color:var(--primary);background:var(--primary-bg)}
 .dash-proto .app-disk-row.sys .ad-size{color:var(--green)}
 
 /* 服务状态小卡网格 */
@@ -176,10 +165,10 @@ html[data-theme="dark"] .dash-proto{
 }
 .dash-proto .kpi::before{
   content:"";position:absolute;left:0;top:0;width:3px;height:100%;
-  background:linear-gradient(180deg,var(--cyan),var(--green));opacity:.7;
+  background:linear-gradient(180deg,var(--primary),var(--primary-light));opacity:.8;
 }
 .dash-proto .kpi.clickable{cursor:pointer}
-.dash-proto .kpi.clickable:hover{transform:translateY(-2px);border-color:var(--cyan)}
+.dash-proto .kpi.clickable:hover{transform:translateY(-2px);border-color:var(--primary)}
 .dash-proto .kpi-ico{
   width:34px;height:34px;border-radius:9px;flex:0 0 auto;
   display:flex;align-items:center;justify-content:center;font-size:1.05rem;
@@ -268,7 +257,7 @@ html[data-theme="dark"] .dash-proto{
   border:1px solid var(--line);
 }
 .dash-proto .mt-num{
-  font-size:1.18rem;font-weight:700;color:var(--cyan);letter-spacing:-.5px;
+  font-size:1.18rem;font-weight:700;color:var(--primary);letter-spacing:-.5px;
   font-variant-numeric:tabular-nums;line-height:1.2;
 }
 .dash-proto .mt-cap{font-size:.64rem;color:var(--muted);margin-top:2px}

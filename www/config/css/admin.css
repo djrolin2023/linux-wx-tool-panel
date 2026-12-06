@@ -500,6 +500,26 @@ textarea{resize:vertical;min-height:60px;font-family:monospace}
 .diag-header-hint{margin-left:auto;font-size:.7rem;font-weight:400;color:var(--text-muted)}
 .diag-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 
+/* ====== 动态进度条（循环扫光） ====== */
+.prog-track{position:relative;overflow:hidden;height:18px;border:1px solid var(--border,#d0d0d0);
+  border-radius:3px;background:var(--bg-secondary,#f0f0f0)}
+.prog-bar{height:100%;width:0%;background:linear-gradient(90deg,#07C160,#52c41a);
+  transition:width .25s ease;position:relative;overflow:hidden}
+/* 一道光从左往右循环扫过（loading 效果），叠在真实进度之上。
+   用真实 DOM 元素而非伪元素，动画在各浏览器下都能稳定推进。 */
+.prog-shine{position:absolute;top:0;bottom:0;left:0;width:42%;pointer-events:none;font-style:normal;display:block;
+  background:linear-gradient(90deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.75) 50%,rgba(255,255,255,0) 100%);
+  animation:prog-sweep 1.15s linear infinite}
+@keyframes prog-sweep{
+  0%{transform:translateX(-120%)}
+  100%{transform:translateX(340%)}
+}
+/* 完成后停止扫光 */
+.prog-track.done .prog-shine{animation:none;opacity:0}
+@media (prefers-reduced-motion:reduce){
+  .prog-shine{animation:none}
+}
+
 /* ====== 清理项卡片网格（自适应一行 2~5 个） ====== */
 .clean-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
 /* 窄屏 2 列；随可用宽度递增到 5 列封顶 */
@@ -524,8 +544,10 @@ textarea{resize:vertical;min-height:60px;font-family:monospace}
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .clean-card-path{font-size:.64rem;color:var(--text-muted);opacity:.8;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.clean-card-bar{height:5px;background:rgba(0,0,0,.15);border-radius:3px;overflow:hidden}
-.clean-card-bar>span{display:block;height:5px;border-radius:3px}.diag-item{
+.clean-card-bar{height:5px;background:rgba(0,0,0,.15);border-radius:3px;overflow:hidden;position:relative}
+.clean-card-bar>span{display:block;height:5px;border-radius:3px;position:relative;overflow:hidden}
+/* 小卡里的占比条也带一道循环扫光 */
+.clean-card-bar>span .prog-shine{width:45%}.diag-item{
   display:flex;align-items:center;gap:12px;
   padding:14px 16px;border-radius:var(--radius-sm);
   background:var(--card-bg);border:1px solid var(--border);
@@ -625,7 +647,7 @@ textarea{resize:vertical;min-height:60px;font-family:monospace}
 [data-theme="dark"] .card-header{color:var(--primary);border-bottom-color:var(--border)}
 [data-theme="dark"] .card{border:1px solid var(--border)}
 [data-theme="dark"] input[readonly]{background:var(--placeholder-bg)!important;color:var(--text-muted)!important}
-[data-theme="dark"] .info-label{color:var(--overview-label)!important}
+[data-theme="dark"] .info-label{color:var(--text-muted)!important}
 [data-theme="dark"] .alert-error{background:rgba(248,81,73,0.12);border-color:rgba(248,81,73,0.3);color:#f85149}
 [data-theme="dark"] .alert-info{background:rgba(56,139,253,0.12);border-color:rgba(56,139,253,0.3);color:#58a6ff}
 [data-theme="dark"] .alert-warning{background:rgba(210,153,34,0.12);border-color:rgba(210,153,34,0.3);color:#d29922}
@@ -681,7 +703,7 @@ textarea{resize:vertical;min-height:60px;font-family:monospace}
 [data-theme="auto"] .card-header{color:var(--primary);border-bottom-color:var(--border)}
 [data-theme="auto"] .card{border:1px solid var(--border)}
 [data-theme="auto"] input[readonly]{background:var(--placeholder-bg)!important;color:var(--text-muted)!important}
-[data-theme="auto"] .info-label{color:var(--overview-label)!important}
+[data-theme="auto"] .info-label{color:var(--text-muted)!important}
 [data-theme="auto"] .alert-error{background:rgba(248,81,73,0.12);border-color:rgba(248,81,73,0.3);color:#f85149}
 [data-theme="auto"] .alert-info{background:rgba(56,139,253,0.12);border-color:rgba(56,139,253,0.3);color:#58a6ff}
 [data-theme="auto"] .alert-warning{background:rgba(210,153,34,0.12);border-color:rgba(210,153,34,0.3);color:#d29922}

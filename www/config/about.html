@@ -6,6 +6,7 @@
     <aside class="settings-nav about-nav">
       <a class="settings-nav-item active" href="#about-intro">系统简介</a>
       <a class="settings-nav-item" href="#about-modules">功能模块</a>
+      <a class="settings-nav-item" href="#about-runtime">运行环境</a>
       <a class="settings-nav-item" href="#about-tech">技术栈</a>
       <a class="settings-nav-item" href="#about-license">开源协议</a>
       <a class="settings-nav-item" href="#about-thanks">致谢</a>
@@ -55,15 +56,15 @@
             <div class="fc-icon">🔗</div><h3>域名反代</h3><p>Caddy 反向代理</p></div>
           <div class="feature-card about-feat" data-id="ssl" data-title="SSL 证书" data-desc="由 Caddy 通过 ACME 自动申请与续期 Let's Encrypt 证书（双栈 IPv6 优先），面板只读展示证书信息并提供到期提醒，无需手动签发或上传。">
             <div class="fc-icon">🔒</div><h3>SSL 证书</h3><p>证书申请续期</p></div>
-          <div class="feature-card about-feat" data-id="notify" data-title="通知配置" data-desc="多渠道告警通知管理系统，支持邮件（SMTP）、Bark、Server酱、钉钉机器人、飞书 Webhook、Telegram Bot 等多种通知方式，可自定义告警模板变量。">
+          <div class="feature-card about-feat" data-id="notify" data-title="通知配置" data-desc="多渠道告警通知管理系统，支持邮件（SMTP）、短信宝、Bark、Server酱、钉钉机器人、飞书 Webhook、Telegram Bot、Discord、自定义 Webhook 等渠道。所有渠道共用同一份正文格式：级别 / 服务名 / 事项 / 结果 / 内容 / 时间，正文行顺序可在「通知格式」卡片中自由拖拽调整，结果为空时自动省略该行。短信宝支持独立的内容模板，可用 {机器名}、{级别}、{服务名}、{事项}、{结果}、{内容} 等标签自定义短信文案。">
             <div class="fc-icon">🔔</div><h3>通知配置</h3><p>多渠道告警</p></div>
           <div class="feature-card about-feat" data-id="ddns" data-title="DDNS" data-desc="动态域名解析配置模块，通过集成 DDNS-Go 实现域名自动指向当前服务器 IP，支持腾讯云、阿里云、Cloudflare 等多种 DNS 服务商。">
             <div class="fc-icon">📡</div><h3>DDNS</h3><p>动态域名解析</p></div>
           <div class="feature-card about-feat" data-id="openclaw" data-title="小龙虾 AI" data-desc="OpenClaw AI 智能体管理，可为微信接入智能对话能力，支持多种 AI 模型后端（OpenAI/Claude 等），实现消息自动回复、智能问答等功能。">
             <div class="fc-icon">🦞</div><h3>小龙虾 AI</h3><p>AI 智能体</p></div>
-          <div class="feature-card about-feat" data-id="tools" data-title="诊断工具" data-desc="系统运维工具箱，集成了中文输入法安装管理、防火墙规则检查、各服务日志查看、端口/进程/磁盘/内存状态检查、一键重启所有服务等快捷操作。">
+          <div class="feature-card about-feat" data-id="tools" data-title="诊断工具" data-desc="系统运维工具箱：磁盘可视化与扩容向导（可点击磁盘图与设备表格选盘，分步引导完成分区、挂载与执行）；缓存与日志清理、留痕生成文件清理均以 Windows 风格进度条实时反馈，逐项清理、风险分级（安全/警告/危险）；另有中文输入法管理、防火墙放行、端口/进程/磁盘/内存检查、各服务日志查看与一键重启服务。">
             <div class="fc-icon">🛠️</div><h3>诊断工具</h3><p>系统诊断排查</p></div>
-          <div class="feature-card about-feat" data-id="memotrace" data-title="留痕" data-desc="微信聊天记录深度分析工具（MemoTrace），支持好友级/群聊级数据分析、年度报告生成、词云可视化、消息统计图表、数据导出等丰富的分析功能。">
+          <div class="feature-card about-feat" data-id="memotrace" data-title="留痕" data-desc="微信聊天记录深度分析工具（MemoTrace），支持好友级/群聊级数据分析、年度报告生成、词云可视化、消息统计图表、数据导出等丰富的分析功能。支持一键解密微信数据，解密完成后页面自动刷新，统计与图表立即使用最新数据；生成文件可在诊断工具里按分类安全清理，绝不触碰微信原始数据库与密钥。">
             <div class="fc-icon">💬</div><h3>留痕</h3><p>聊天记录分析</p></div>
           <div class="feature-card about-feat" data-id="backup" data-title="备份管理" data-desc="系统配置全量备份与恢复，采用 AES 加密保护备份数据，支持面板配置、通知渠道、API Key、SSL 证书、AI 密钥等一键备份和还原，同时支持微信聊天记录备份。">
             <div class="fc-icon">💾</div><h3>备份管理</h3><p>配置备份恢复</p></div>
@@ -72,11 +73,31 @@
         </div>
       </section>
 
-      <!-- 三、技术栈 -->
+      <!-- 三、运行环境 -->
+      <section class="about-chapter" id="about-runtime">
+        <h2>三、运行环境</h2>
+        <p class="preface-p">面板以 systemd 常驻方式运行，每个功能对应一个独立服务，单个服务异常不影响其余功能。以下为本机实际部署结构：</p>
+        <div class="runtime-grid">
+          <div class="runtime-item"><span class="rt-name">wechat-api</span><span class="rt-desc">配置面板 API 与前端（:8090）</span><code class="rt-cmd">systemctl status wechat-api</code></div>
+          <div class="runtime-item"><span class="rt-name">wechat</span><span class="rt-desc">微信客户端主进程</span><code class="rt-cmd">systemctl status wechat-heart</code></div>
+          <div class="runtime-item"><span class="rt-name">wechat-vnc / wechat-novnc</span><span class="rt-desc">远程桌面（:5991 / :8060）</span><code class="rt-cmd">systemctl status wechat-novnc</code></div>
+          <div class="runtime-item"><span class="rt-name">wechat-memotrace</span><span class="rt-desc">留痕分析与解密服务（:8091）</span><code class="rt-cmd">systemctl status wechat-memotrace</code></div>
+          <div class="runtime-item"><span class="rt-name">openclaw-gateway</span><span class="rt-desc">小龙虾 AI 网关与微信通道（:18789）</span><code class="rt-cmd">systemctl status openclaw-gateway</code></div>
+          <div class="runtime-item"><span class="rt-name">caddy</span><span class="rt-desc">反向代理与 ACME 自动证书（:80/:443）</span><code class="rt-cmd">systemctl status caddy</code></div>
+          <div class="runtime-item"><span class="rt-name">ddns-go</span><span class="rt-desc">DDNS 动态解析（:9876）</span><code class="rt-cmd">systemctl status ddns-go</code></div>
+        </div>
+        <div class="notice-grid" style="margin-top:14px">
+          <div class="notice-item"><h3>配置与数据</h3><p>面板配置位于 <code>/wechat/www/config</code>（env.sh、notify_channels.json、notify_tags.json 等），聊天数据位于 <code>/wechat/www/memotrace/data</code>，二者均已排除在缓存清理范围之外。</p></div>
+          <div class="notice-item"><h3>安全边界</h3><p>清理与扩容等高危操作均在后端做白名单校验与令牌确认，前端不直接执行系统命令；通知面板不读取、不外传任何密钥内容。</p></div>
+          <div class="notice-item"><h3>备份策略</h3><p>面板配置与微信数据支持一键全量备份（可加密），并可定时备份到本机或网盘；恢复前会自动校验完整性。</p></div>
+        </div>
+      </section>
+
+      <!-- 四、技术栈 -->
       <section class="about-chapter" id="about-tech">
-        <h2>三、技术栈</h2>
+        <h2>四、技术栈</h2>
         <div class="feature-grid">
-          <div class="feature-card"><div class="fc-icon">🐍</div><h3>后端</h3><p>Python 3（标准库 http.server，无第三方框架）</p></div>
+          <div class="feature-card"><div class="fc-icon">🐍</div><h3>后端</h3><p>Python 3（面板：标准库 http.server，无第三方框架）</p></div>
           <div class="feature-card"><div class="fc-icon">🎨</div><h3>前端</h3><p>原生 HTML5 / CSS3 / JavaScript（无框架）</p></div>
           <div class="feature-card"><div class="fc-icon">📊</div><h3>图表</h3><p>ECharts 数据可视化</p></div>
           <div class="feature-card"><div class="fc-icon">🗄️</div><h3>数据库</h3><p>SQLite（文件型数据库，免部署）</p></div>
@@ -87,12 +108,13 @@
           <div class="feature-card"><div class="fc-icon">🦞</div><h3>AI</h3><p>OpenClaw 智能体</p></div>
           <div class="feature-card"><div class="fc-icon">📈</div><h3>分析</h3><p>MemoTrace + PyEcharts</p></div>
           <div class="feature-card"><div class="fc-icon">📦</div><h3>打包部署</h3><p>SquashFS + GRUB2 + xorriso</p></div>
+          <div class="feature-card"><div class="fc-icon">⚙️</div><h3>服务管理</h3><p>systemd 常驻 · 留痕服务 Flask</p></div>
         </div>
       </section>
 
-      <!-- 四、开源协议 -->
+      <!-- 五、开源协议 -->
       <section class="about-chapter about-license" id="about-license">
-        <h2>四、开源协议</h2>
+        <h2>五、开源协议</h2>
         <p class="preface-p">本项目基于 <strong>MIT License</strong> 开源协议发布。您可以自由使用、复制、修改与分发本软件，但须保留原始版权声明与许可文本。</p>
         <p class="preface-p">许可核心条款（摘要）：</p>
         <ol class="guide-steps">
@@ -106,9 +128,9 @@
         <div class="license-badge">© 2026 乾明工作室 · 乾明Linux微信运维管理面板 (Qmlwxp)</div>
       </section>
 
-      <!-- 五、致谢 -->
+      <!-- 六、致谢 -->
       <section class="about-chapter about-thanks" id="about-thanks">
-        <h2>五、致谢</h2>
+        <h2>六、致谢</h2>
         <p class="preface-p">本系统的实现离不开以下优秀开源项目的支持：</p>
         <div class="notice-grid">
           <div class="notice-item"><h3>ECharts</h3><p><a class="about-link" href="https://echarts.apache.org/" target="_blank" rel="noopener noreferrer">数据可视化图表库</a></p></div>
@@ -233,6 +255,17 @@
     .feature-card .fc-icon{font-size:1.6rem;margin-bottom:6px;}
     .feature-card h3{margin:0;font-size:.82rem;font-weight:600;color:var(--text);}
     .feature-card p{margin:4px 0 0;font-size:.7rem;color:var(--text-muted);}
+
+    /* 运行环境列表 */
+    .runtime-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-top:6px}
+    .runtime-item{display:flex;flex-direction:column;gap:4px;padding:12px 14px;
+      background:var(--bg-secondary,#f5f6f8);border-radius:var(--radius-sm,8px);
+      border-left:3px solid var(--primary,#07C160)}
+    .runtime-item .rt-name{font-size:.82rem;font-weight:700;color:var(--text,#191919)}
+    .runtime-item .rt-desc{font-size:.74rem;color:var(--text-muted,#999);line-height:1.5}
+    .runtime-item .rt-cmd{font-size:.68rem;color:var(--primary,#07C160);
+      background:var(--card-bg,#fff);border-radius:4px;padding:3px 6px;align-self:flex-start;
+      font-family:ui-monospace,Menlo,Consolas,monospace}
 
     /* 列表/步骤 */
     .guide-steps{margin:0;padding-left:22px;font-size:.86rem;line-height:1.9;color:var(--text-secondary);}

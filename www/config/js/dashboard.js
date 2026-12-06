@@ -100,7 +100,7 @@
       txt: c.getPropertyValue('--txt').trim() || '#1f2733',
       muted: c.getPropertyValue('--muted').trim() || '#8a93a3',
       line: c.getPropertyValue('--line').trim() || '#e5e5e5',
-      cyan: c.getPropertyValue('--cyan').trim() || '#0891b2',
+      cyan: c.getPropertyValue('--cyan').trim() || '#1890ff',
       green: c.getPropertyValue('--green').trim() || '#07C160',
       panel: c.getPropertyValue('--panel').trim() || '#ffffff'
     };

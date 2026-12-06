@@ -197,7 +197,7 @@ function mtCleanupStats(){
       var bar='';
       if(bytes>0){
         var pct=Math.max(2,bytes/mtMax*100);
-        bar='<span class="clean-card-bar"><span style="width:'+pct.toFixed(1)+'%;background:var(--primary,#07C160)"></span></span>';
+        bar='<span class="clean-card-bar"><span style="width:'+pct.toFixed(1)+'%;background:var(--primary,#07C160)"><i class="prog-shine"></i></span></span>';
       }
       html+='<label class="clean-card">'+
         '<span class="clean-card-top">'+
@@ -315,9 +315,13 @@ function mtProgressModal(title, pollUrl, onDone){
   stage.style.cssText='font-size:.82rem;color:var(--text,#333);margin-bottom:10px;min-height:1.4em';
   stage.textContent='准备中...';
   var track=document.createElement('div');
-  track.style.cssText='height:18px;border:1px solid var(--border,#d0d0d0);border-radius:3px;overflow:hidden;background:var(--bg-secondary,#f0f0f0);position:relative';
+  track.className='prog-track';
   var bar=document.createElement('div');
-  bar.style.cssText='height:100%;width:0%;background:linear-gradient(90deg,#07C160,#52c41a);transition:width .25s ease';
+  bar.className='prog-bar';
+  // 循环扫光的光带（真实 DOM 元素，动画在各浏览器下都能稳定推进）
+  var shine=document.createElement('span');
+  shine.className='prog-shine';
+  bar.appendChild(shine);
   var pct=document.createElement('div');
   pct.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:700;color:#111;text-shadow:0 1px 1px rgba(255,255,255,.6)';
   pct.textContent='0%';
@@ -342,6 +346,7 @@ function mtProgressModal(title, pollUrl, onDone){
     if(timer)clearInterval(timer);
     var ok=data && data.success!==false && !data.error;
     stage.textContent=ok?'清理完成':'清理未完成';
+    track.classList.add('done');
     bar.style.background=ok?'linear-gradient(90deg,#07C160,#52c41a)':'linear-gradient(90deg,#ff9800,#f5222d)';
     detail.textContent=data&&data.error?data.error:(data&&data.stage?data.stage:'');
     closeBtn.style.display='';
@@ -433,7 +438,7 @@ function sysCleanScan(){
       var bar='';
       if(bytes>0){
         var pct=Math.max(2,bytes/max*100);
-        bar='<span class="clean-card-bar"><span style="width:'+pct.toFixed(1)+'%;background:'+lv.color+'"></span></span>';
+        bar='<span class="clean-card-bar"><span style="width:'+pct.toFixed(1)+'%;background:'+lv.color+'"><i class="prog-shine"></i></span></span>';
       }
       html+='<label class="clean-card">'+
         '<span class="clean-card-top">'+

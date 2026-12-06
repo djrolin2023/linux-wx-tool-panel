@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '26.12.02';
+  var APP_VERSION = '26.12.06';
   window.APP_VERSION = APP_VERSION;
   window.APP_VERSION_FULL = 'V ' + APP_VERSION;
 
