@@ -212,6 +212,9 @@ def verify_authentication(credential, challenge_token, rp_id=None):
 # ═══════════════════════════════════════════════════════════════
 
 def list_credentials():
+    if not _WA_OK:
+        return {'success': False, 'msg': 'webauthn 包未安装',
+                'hint': 'pip install --break-system-packages "webauthn[cryptography]"'}
     items = _load()
     return {'success': True, 'credentials': [
         {

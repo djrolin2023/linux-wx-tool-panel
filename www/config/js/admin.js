@@ -622,23 +622,51 @@ function webauthnRefresh(){
     var badge=document.getElementById('webauthnBadge');
     var btn=document.getElementById('webauthnBindBtn');
     if(!d.success){
+      // 依赖缺失 → 换成安装按钮
       badge.className='mfa-badge need';badge.textContent='依赖缺失';
-      btn.classList.add('disabled');
-      btn.innerHTML='<span class="ico">⚠️</span> '+((d.error||'').indexOf('webauthn')>=0?'请 pip install "webauthn[cryptography]"':'未可用');
+      btn.classList.remove('disabled');btn.disabled=false;
+      btn.onclick=function(){installWebauthn()};
+      btn.innerHTML='<span class="ico">📦</span> 安装相关依赖';
       list.innerHTML='';return;
     }
     var creds=d.credentials||[];
     if(creds.length===0){
       badge.className='mfa-badge off';badge.textContent='未绑定';
-      btn.classList.remove('disabled');
+      btn.classList.remove('disabled');btn.disabled=false;
+      btn.onclick=webauthnRegister;
+      btn.innerHTML='<span class="ico">🔑</span> 新增 Passkey';
     }else{
       badge.className='mfa-badge ok';badge.textContent='已绑定 '+creds.length+' 个';
+      btn.classList.remove('disabled');btn.disabled=false;
+      btn.onclick=webauthnRegister;
+      btn.innerHTML='<span class="ico">🔑</span> 新增 Passkey';
       list.innerHTML=creds.map(function(c){
         return '<div class="mfa-list-item"><span>🔑 '+c.nickname+' <small style="color:var(--text-muted)">'+(c.alg===-7?'ES256':'RS256')+'</small></span>'+
           '<button class="btn btn-default btn-sm" onclick="webauthnDelete(\''+encodeURIComponent(c.nickname)+'\')">删除</button></div>';
       }).join('');
     }
   }).catch(function(){});
+}
+function installWebauthn(){
+  var btn=document.getElementById('webauthnBindBtn');
+  if(!confirm('将执行：pip install --break-system-packages "webauthn[cryptography]"，安装 Passkey 所需依赖。是否继续？'))return;
+  btn.disabled=true;btn.innerHTML='<span class="ico">⏳</span> 安装中（首次需下载约 2MB）...';
+  fetchAPI('/api/install_webauthn',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''}).then(function(r){return r.json()}).then(function(d){
+    btn.disabled=false;
+    if(d.success){
+      btn.innerHTML='<span class="ico">✅</span> 已安装';
+      btn.classList.remove('disabled');
+      btn.onclick=webauthnRegister;
+      setTimeout(function(){webauthnRefresh();},800);
+    }else{
+      btn.innerHTML='<span class="ico">❌</span> 安装失败（点击重试）';
+      btn.onclick=installWebauthn;
+      showAlert(d.msg||'安装失败，请手动执行：pip install --break-system-packages "webauthn[cryptography]"','error');
+    }
+  }).catch(function(e){
+    btn.disabled=false;btn.innerHTML='<span class="ico">❌</span> 请求失败';btn.onclick=installWebauthn;
+    showAlert('请求失败: '+e.message,'error');
+  });
 }
 function webauthnRegister(){
   if(typeof navigator==='undefined'||!navigator.credentials){

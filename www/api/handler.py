@@ -2141,6 +2141,44 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({'success': False, 'error': str(e)}, 500)
 
         # ── WebAuthn / Passkey ──
+        if endpoint == 'install_webauthn' and method == 'POST':
+            """一键安装 WebAuthn Python 依赖（pip install --break-system-packages "webauthn[cryptography]"）。"""
+            import subprocess as _sp
+            try:
+                # 先测一下是不是已经装了
+                try:
+                    import webauthn  # noqa: F401
+                    return self.send_json({'success': True, 'already': True,
+                                           'msg': 'WebAuthn 依赖已安装 ✓'})
+                except ImportError:
+                    pass
+                result = _sp.run(
+                    ['pip', 'install', '--break-system-packages',
+                     'webauthn[cryptography]'],
+                    capture_output=True, text=True, timeout=120)
+                if result.returncode == 0:
+                    # 再 import 验证
+                    try:
+                        import webauthn  # noqa: F401
+                        return self.send_json({'success': True,
+                                               'msg': 'WebAuthn 依赖安装成功 ✓'})
+                    except ImportError as e:
+                        return self.send_json({'success': False,
+                                               'msg': f'安装成功但 import 失败: {e}'})
+                # 失败 → 返回 stdout+stderr 让用户看见
+                tail = (result.stdout or '')[-800:] + (result.stderr or '')[-800:]
+                return self.send_json({
+                    'success': False,
+                    'msg': f'pip 返回码 {result.returncode}，手动执行：pip install --break-system-packages "webauthn[cryptography]"',
+                    'tail': tail[-600:],
+                })
+            except _sp.TimeoutExpired:
+                return self.send_json({'success': False,
+                                       'msg': '安装超时（>120s），请手动执行 pip install --break-system-packages "webauthn[cryptography]"',
+                                       'tail': ''})
+            except Exception as e:
+                return self.send_json({'success': False, 'msg': f'安装异常: {e}'}, 500)
+
         if endpoint == 'webauthn_status' and method == 'GET':
             try:
                 from . import webauthn as _wa
