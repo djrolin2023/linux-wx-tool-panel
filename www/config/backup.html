@@ -113,22 +113,15 @@
     <!-- 网盘配置：一个网盘一张完整卡片 -->
     <div class="card">
       <div class="card-header"><span class="icon">&#x2601;</span>网盘配置
-        <span class="diag-header-hint">每张卡片独立配置与启用，开启后参与备份上传</span>
+        <span class="diag-header-hint">统一通过 rclone 承载 70+ 云盘，面板小白也能配 / 高级用户终端 rclone config</span>
       </div>
       <div class="card-body">
         <select id="bkTransport" style="display:none">
-          <option value="scp">scp</option><option value="rclone">rclone</option><option value="webdav">webdav</option>
-          <option value="aliyunpan">aliyunpan</option><option value="bypy">bypy</option>
+          <option value="rclone">rclone</option>
         </select>
-        <div id="netdiskCards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
+        <div id="netdiskCards" style="max-width:100%">
           <div class="empty-state">加载中...</div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
-          <button class="btn btn-default btn-sm" id="bkRemoteDirBtn" onclick="remoteDirBrowse()">浏览远程目录</button>
-          <button class="btn btn-default btn-sm" onclick="loadBackupConfig()">重新读取</button>
-          <span style="font-size:.72rem;color:var(--text-muted);align-self:center">每个网盘在各自卡片内点「保存」即可，全局保存已取消</span>
-        </div>
-        <div style="margin-top:8px;font-size:.72rem;color:var(--text-muted)">网盘副本的删除请在「备份/恢复」列表操作。</div>
       </div>
     </div>
   </div>
