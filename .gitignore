@@ -3,6 +3,10 @@
 Linux微信版4.x解密过程和思路.md
 完善短信服务商配置功能.md
 
+# VNC 密码（本机运行态，不入库）
+/vnc/.vnc/passwd
+/vnc/vnc_password.txt
+
 # 微信本地数据与密钥
 /files/
 /www/memotrace/data/

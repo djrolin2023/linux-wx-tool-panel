@@ -115,6 +115,15 @@ systemctl reload caddy
 
 留痕服务默认不随开机启动：进入「留痕」页面会自动拉起，也可手动执行 `systemctl start/stop wechat-memotrace`。
 
+### 质量检查
+
+仓库内置 GitHub Actions（`.github/workflows/ci.yml`），在推送和 PR 时自动执行 Python 编译、JavaScript 语法、Shell 语法和敏感文件入库检查。本地可执行同样检查：
+
+```bash
+python3 -m compileall -q www/api www/memotrace/app www/memotrace/scripts
+bash -n install.sh && for f in lib/*.sh; do bash -n "$f"; done
+```
+
 ---
 
 ## 快速开始

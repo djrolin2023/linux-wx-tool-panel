@@ -372,7 +372,18 @@ def generate_caddy_config(proxy_rules):
         '# RDP 为 TCP 协议，标准版 Caddy 2.6.2 无 layer4 模块、无法做 TCP 反代，故 RDP 不经 Caddy，',
         '# 而是经域名 DNS 直连（3389 经防火墙重定向）。如需经 Caddy 统一入口需 caddy-l4 模块。',
     ]
-    lines = rdp_note + ['{', '\temail postmaster@' + (main_domains[0] if main_domains else 'example.com'), '}']
+    lines = rdp_note + ['{', '\temail postmaster@' + (main_domains[0] if main_domains else 'example.com'), '}', '']
+    # 安全响应头：HSTS / MIME 嗅探 / Referrer / 禁止跨站嵌入
+    lines.extend([
+        '(security_headers) {',
+        '\theader {',
+        '\t\tStrict-Transport-Security "max-age=31536000; includeSubDomains"',
+        '\t\tX-Content-Type-Options "nosniff"',
+        '\t\tReferrer-Policy "strict-origin-when-cross-origin"',
+        '\t\tX-Frame-Options "SAMEORIGIN"',
+        '\t}',
+        '}',
+    ])
     # 静态数据目录规则：只允许前端 legal 地区联动需要的两个 JSON 绕过登录直出；
     # 其余 /config/data/*（含 panel_snapshot.db、快照 JSON）一律落回 8090 登录校验。
     # 必须置于兜底反代之前，且固化进生成逻辑以免被 panel 重写覆盖。
@@ -394,6 +405,7 @@ def generate_caddy_config(proxy_rules):
         combined = list(global_rules) + locs
         lines.append('')
         lines.append(domain + ' {')
+        lines.append('\timport security_headers')
         for blk in combined:
             lines.extend(_caddy_location_block(blk, api_port, novnc_port, ddns_port, memotrace_port, openclaw_port))
         lines.extend(data_block)
@@ -405,6 +417,7 @@ def generate_caddy_config(proxy_rules):
     for domain in uncovered:
         lines.append('')
         lines.append(domain + ' {')
+        lines.append('\timport security_headers')
         for blk in global_rules:
             lines.extend(_caddy_location_block(blk, api_port, novnc_port, ddns_port, memotrace_port, openclaw_port))
         lines.extend(data_block)
@@ -414,6 +427,7 @@ def generate_caddy_config(proxy_rules):
         lines.append('}')
     lines.append('')
     lines.append(':80 {')
+    lines.append('\timport security_headers')
     # 兜底块（IP 直连 / 无域名访问）也需带上全部全局反代规则，
     # 否则用 IP 访问时 /memotrace/ 、/chat 、/vnc.html 等会全部落到面板(8090)。
     for blk in global_rules:

@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Python 语法检查
+        run: python -m compileall -q www/api www/memotrace/app www/memotrace/scripts
+
+      - name: JavaScript 语法检查
+        run: |
+          set -e
+          for f in $(git ls-files '*.js' | grep -vE 'program/noVNC|echarts|vendor|\.min\.js'); do
+            node --check "$f"
+          done
+
+      - name: Shell 语法检查
+        run: |
+          set -e
+          bash -n install.sh
+          for f in lib/*.sh; do
+            bash -n "$f"
+          done
+
+      - name: 敏感文件守卫
+        run: |
+          set -e
+          bad=$(git ls-files | grep -E '(^|/)(vnc_password\.txt|\.vnc/passwd|notify_channels\.json|all_keys\.json|db_key\.txt)$' || true)
+          if [ -n "$bad" ]; then
+            echo "以下敏感文件不应入库："
+            echo "$bad"
+            exit 1
+          fi
