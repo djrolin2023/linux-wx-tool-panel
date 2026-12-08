@@ -75,6 +75,7 @@ __pycache__/
 .idea/
 .vscode/
 www/config/.totp.json
+www/config/.totp_recovery.json
 www/config/.webauthn.json
 www/config/.sms.json
 www/config/.email_binding.json

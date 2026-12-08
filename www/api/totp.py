@@ -17,13 +17,17 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import struct
 import time
 import urllib.parse
 
 TOTP_FILE = '/wechat/www/config/.totp.json'
+RECOVERY_FILE = '/wechat/www/config/.totp_recovery.json'
 _TOTP_WINDOW = 1  # ±1 个时间步（30 秒），抗时钟漂移 + 手输延迟
 _TOTP_SECRET_LEN = 20  # 160 bit → base32 编码后 32 字符
+_RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 去掉易混淆的 I/O/0/1
+_RECOVERY_COUNT = 10
 
 
 def _ensure_dir():
@@ -48,6 +52,103 @@ def _save(data):
         os.chmod(TOTP_FILE, 0o600)
     except Exception:
         pass
+
+
+# ─────────── 一次性恢复码 ───────────
+
+def _normalize_recovery(code):
+    return ''.join(c for c in (code or '').upper() if c.isalnum())
+
+
+def _load_recovery():
+    if not os.path.exists(RECOVERY_FILE):
+        return {'created': None, 'codes': []}
+    try:
+        with open(RECOVERY_FILE, 'r') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {'created': None, 'codes': []}
+    except Exception:
+        return {'created': None, 'codes': []}
+
+
+def _save_recovery(data):
+    _ensure_dir()
+    with open(RECOVERY_FILE, 'w') as f:
+        json.dump(data, f, indent=2)
+    try:
+        os.chmod(RECOVERY_FILE, 0o600)
+    except Exception:
+        pass
+
+
+def _clear_recovery():
+    try:
+        if os.path.exists(RECOVERY_FILE):
+            os.remove(RECOVERY_FILE)
+    except Exception:
+        pass
+
+
+def recovery_status():
+    """查询恢复码剩余数量（不返回明文）。"""
+    d = _load_recovery()
+    codes = d.get('codes') or []
+    return {
+        'success': True,
+        'enabled': is_bound(),
+        'total': len(codes),
+        'remaining': sum(1 for c in codes if not c.get('used')),
+        'created': d.get('created'),
+    }
+
+
+def generate_recovery_codes(count=_RECOVERY_COUNT):
+    """生成新的恢复码，旧码立即失效。明文只返回这一次。"""
+    if not is_bound():
+        return {'success': False, 'msg': '请先启用两步验证'}
+    try:
+        count = max(1, min(int(count or _RECOVERY_COUNT), 20))
+    except Exception:
+        count = _RECOVERY_COUNT
+    plain, entries = [], []
+    for _ in range(count):
+        raw = ''.join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(8))
+        plain.append(raw[:4] + '-' + raw[4:])
+        entries.append({
+            'hash': hashlib.sha256(raw.encode()).hexdigest(),
+            'used': False,
+            'used_at': None,
+        })
+    _save_recovery({'created': int(time.time()), 'codes': entries})
+    return {
+        'success': True,
+        'codes': plain,
+        'remaining': count,
+        'msg': '恢复码只显示一次，请立即保存到离线位置',
+    }
+
+
+def verify_current(code):
+    """校验当前 TOTP（不消费恢复码），用于生成恢复码前的二次确认。"""
+    d = _load()
+    return bool(d and d.get('secret') and verify(d['secret'], code))
+
+
+def _consume_recovery_code(code):
+    raw = _normalize_recovery(code)
+    if len(raw) != 8:
+        return False
+    target = hashlib.sha256(raw.encode()).hexdigest()
+    d = _load_recovery()
+    for item in d.get('codes', []):
+        if item.get('used'):
+            continue
+        if hmac.compare_digest(str(item.get('hash', '')), target):
+            item['used'] = True
+            item['used_at'] = int(time.time())
+            _save_recovery(d)
+            return True
+    return False
 
 
 def is_bound():
@@ -159,6 +260,7 @@ def bind_confirm(code):
     d['bound_at'] = int(time.time())
     d.pop('pending_secret', None)
     _save(d)
+    _clear_recovery()  # 重新绑定后旧恢复码立即失效
     return {'success': True, 'msg': '两步验证已启用，下次登录需要手机验证码'}
 
 
@@ -169,17 +271,22 @@ def unbind():
         'enabled': False,
         'secret': None,
     })
+    _clear_recovery()
     return {'success': True}
 
 
 def verify_login(code):
-    """登录时验 TOTP（必须已绑定）。"""
+    """登录时验 TOTP 或一次性恢复码（必须已绑定）。"""
     d = _load()
     if not d or not d.get('secret'):
         return {'success': True, 'skipped': True, 'msg': '未绑定'}
     if verify(d['secret'], code):
         return {'success': True}
-    return {'success': False, 'msg': '两步验证验证码错误'}
+    if _consume_recovery_code(code):
+        remaining = recovery_status().get('remaining', 0)
+        return {'success': True, 'used_recovery': True,
+                'msg': f'恢复码已使用，剩余 {remaining} 个'}
+    return {'success': False, 'msg': '两步验证验证码或恢复码错误'}
 
 
 def status():

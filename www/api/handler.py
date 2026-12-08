@@ -5,6 +5,7 @@ APIHandler - 配置面板 HTTP 请求路由处理
 import base64
 import cgi
 import hashlib
+import hmac
 import http.server
 import json
 import os
@@ -243,6 +244,10 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         allow = {'localhost', '127.0.0.1', '::1', host}
         return parsed.hostname in allow
 
+    def _cookie_secure(self):
+        """经 Caddy HTTPS 反代时给 Cookie 追加 Secure。"""
+        return '; Secure' if (self.headers.get('X-Forwarded-Proto') or '').lower() == 'https' else ''
+
     def send_json(self, data, code=200):
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
         body, gzipped = self._gzip_body(body, 'application/json')
@@ -256,7 +261,8 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             self.send_header('Content-Encoding', 'gzip')
         # CSRF double-submit：已认证请求自动注入 csrf_token cookie
         if getattr(self, '_csrf_token', None):
-            self.send_header('Set-Cookie', f'csrf_token={self._csrf_token}; Path=/; SameSite=Strict')
+            self.send_header('Set-Cookie',
+                             f'csrf_token={self._csrf_token}; Path=/; SameSite=Strict{self._cookie_secure()}')
         self.end_headers()
         self.wfile.write(body)
 
@@ -270,7 +276,8 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             self.send_header('Content-Encoding', 'gzip')
         # CSRF double-submit：已认证请求自动注入 csrf_token cookie
         if getattr(self, '_csrf_token', None):
-            self.send_header('Set-Cookie', f'csrf_token={self._csrf_token}; Path=/; SameSite=Strict')
+            self.send_header('Set-Cookie',
+                             f'csrf_token={self._csrf_token}; Path=/; SameSite=Strict{self._cookie_secure()}')
         self.end_headers()
         self.wfile.write(body)
 
@@ -372,6 +379,16 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             import traceback; traceback.print_exc()
         return False
+
+    def _csrf_ok(self):
+        """双重提交 Cookie 校验：请求头令牌必须与 csrf_token Cookie 一致。"""
+        cookie = self.headers.get('Cookie', '')
+        m = re.search(r'(?:^|;\s*)csrf_token=([^;]+)', cookie)
+        token = (self.headers.get('X-CSRF-Token') or '').strip()
+        if not m or not token:
+            return False
+        cookie_token = urllib.parse.unquote(m.group(1).strip())
+        return hmac.compare_digest(cookie_token, token)
 
     def get_query(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -501,28 +518,31 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
 
         # 登录页面 /login 路径不走 check_auth，已在上面处理
         # 公开 API 白名单：先跳过 check_auth
+        _is_public_api = False
         if path.startswith('/api/'):
             # login_security：GET 公开（登录页探测可用登录方式），POST 需登录后保存
-            _is_public = endpoint in public_api_endpoints
-            if endpoint == 'login_security' and method == 'GET':
-                _is_public = True
-            if _is_public:
-                pass  # 放行，继续往下跑 endpoint 分发
-            else:
+            _is_public_api = endpoint in public_api_endpoints or (
+                endpoint == 'login_security' and method == 'GET')
+            if not _is_public_api:
                 # 非公开 API：必须已登录
                 if not self.check_auth():
                     return self.send_json({'error': '未登录', 'need_login': True}, 401)
         else:
             # 非 API 路径正常走 check_auth（上面登录页面已经 return 了）
             if not self.check_auth():
-                if path.startswith('/api/'):
-                    return self.send_json({'error': '未登录', 'need_login': True}, 401)
                 return self.send_auth_required_page(
                     '您尚未登录或登录会话已过期，无权访问该页面。请先登录运维面板。')
 
-        # 已认证通过：注入 CSRF double-submit cookie（每次请求刷新，避免过期不一致）
-        import secrets as _secrets
-        self._csrf_token = _secrets.token_urlsafe(32)
+        # CSRF：登录专用公开端点豁免，其余写请求必须携带双提交令牌
+        if method in ('POST', 'PUT', 'PATCH', 'DELETE') and not _is_public_api:
+            if not self._csrf_ok():
+                return self.send_json({'error': 'CSRF 校验失败，请刷新页面后重试',
+                                       'code': 'csrf_failed'}, 403)
+
+        # 仅在缺失 csrf_token Cookie 时生成，避免并发请求因令牌轮换互相失效
+        if not re.search(r'(?:^|;\s*)csrf_token=', self.headers.get('Cookie', '')):
+            import secrets as _secrets
+            self._csrf_token = _secrets.token_urlsafe(32)
 
         # 主页面（扁平化一级路径路由）
         # 已知 section 列表：每个左侧菜单项对应一个一级路径
@@ -574,7 +594,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         if self._cors_allowed(origin):
             self.send_header('Access-Control-Allow-Origin', origin)
         self.send_header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type,Authorization,Cookie')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type,Authorization,Cookie,X-CSRF-Token')
         self.end_headers()
 
     # ========== 登录相关 ==========
@@ -645,11 +665,12 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                         'hash': hash_val}).encode()).decode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
+        secure = self._cookie_secure()
         self.send_header('Set-Cookie',
-                         f'wxpanel_auth={auth}; Path=/; Max-Age={timeout}; HttpOnly; SameSite=Strict')
+                         f'wxpanel_auth={auth}; Path=/; Max-Age={timeout}; HttpOnly; SameSite=Strict{secure}')
         import secrets as _secrets
         self.send_header('Set-Cookie',
-                         f'csrf_token={_secrets.token_urlsafe(32)}; Path=/; SameSite=Strict')
+                         f'csrf_token={_secrets.token_urlsafe(32)}; Path=/; SameSite=Strict{secure}')
         self.end_headers()
         resp = {'success': True, 'msg': '登录成功'}
         if warn:
@@ -1231,8 +1252,8 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
 
     def handle_api_get(self, endpoint, params):
         # MFA 的 GET/POST 端点集中实现于 handle_api_post，按 self.command 判断方法
-        if endpoint in ('webauthn_login_options', 'totp_status', 'mfa_capabilities',
-                        'webauthn_status', 'sms_status', 'email_status'):
+        if endpoint in ('webauthn_login_options', 'totp_status', 'totp_recovery_status',
+                        'mfa_capabilities', 'webauthn_status', 'sms_status', 'email_status'):
             return self.handle_api_post(endpoint, params)
         # 扫码登录：浏览器轮询确认状态（公开）
         if endpoint == 'scan_status':
@@ -2508,6 +2529,22 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             try:
                 from . import totp as _totp
                 return self.send_json(_totp.unbind())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'totp_recovery_status' and method == 'GET':
+            try:
+                from . import totp as _totp
+                return self.send_json(_totp.recovery_status())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
+        if endpoint == 'totp_recovery_generate' and method == 'POST':
+            try:
+                from . import totp as _totp
+                if not _totp.verify_current(post_data.get('code', '').strip()):
+                    return self.send_json({'success': False, 'msg': '请输入当前 6 位验证码'}, 400)
+                return self.send_json(_totp.generate_recovery_codes(post_data.get('count') or 10))
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 500)
 

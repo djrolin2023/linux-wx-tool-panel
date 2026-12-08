@@ -382,21 +382,50 @@ function _enterTotpStage(){
   document.getElementById('loginBtn').textContent='验 证 登 录';
   var htm='<div class="form-group" id="totpGroup" style="margin-top:14px">'+
     '<input type="text" id="totpCode" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code" autofocus style="letter-spacing:8px;text-align:center;font-size:1.25rem;caret-color:#07C160">'+
+  '</div>'+
+  '<div class="form-group" id="recoveryGroup" style="display:none;margin-top:14px">'+
+    '<input type="text" id="recoveryCode" maxlength="9" placeholder="恢复码（如 ABCD-EFGH）" autocomplete="one-time-code" style="text-align:center;font-size:1.05rem;letter-spacing:2px;caret-color:#07C160">'+
+  '</div>'+
+  '<div id="recoveryToggleWrap" style="text-align:center;margin-top:10px">'+
+    '<button type="button" id="recoveryToggle" onclick="_toggleRecovery()" style="background:none;border:none;color:rgba(255,255,255,.55);font-size:.75rem;cursor:pointer">使用恢复码登录</button>'+
   '</div>';
+  ['totpGroup','recoveryGroup','recoveryToggleWrap'].forEach(function(id){var x=document.getElementById(id);if(x)x.remove();});
   document.querySelector('.login-extra').insertAdjacentHTML('afterend',htm);
   var t=document.getElementById('totpCode');t.focus();
   t.addEventListener('input',function(){if(this.value.length===6)_phase2Submit();});
 }
+function _toggleRecovery(){
+  var tg=document.getElementById('totpGroup');
+  var rg=document.getElementById('recoveryGroup');
+  var btn=document.getElementById('recoveryToggle');
+  var useRecovery=rg&&rg.style.display==='none';
+  if(tg)tg.style.display=useRecovery?'none':'';
+  if(rg)rg.style.display=useRecovery?'':'none';
+  if(btn)btn.textContent=useRecovery?'使用 Authenticator 验证码':'使用恢复码登录';
+  var p=document.querySelector('.login-head p');
+  if(p)p.textContent=useRecovery?'请输入一次性恢复码（格式 ABCD-EFGH）':'请在 Authenticator 里查看 6 位验证码';
+  var el=document.getElementById(useRecovery?'recoveryCode':'totpCode');
+  if(el){el.focus();el.select();}
+}
 function _phase2Submit(){
-  var code=document.getElementById('totpCode').value.trim();
+  var rg=document.getElementById('recoveryGroup');
+  var usingRecovery=rg&&rg.style.display!=='none';
+  var raw=document.getElementById(usingRecovery?'recoveryCode':'totpCode');
+  var code=raw?raw.value.trim():'';
   var err=document.getElementById('error');
-  if(!/^\d{6}$/.test(code)){err.textContent='请输入 6 位数字';err.style.display='block';return;}
+  if(usingRecovery){
+    if(!/^[A-Za-z0-9]{8}$/.test(code.replace(/-/g,''))){
+      err.textContent='请输入完整的 8 位恢复码';err.style.display='block';return;
+    }
+  }else if(!/^\d{6}$/.test(code)){
+    err.textContent='请输入 6 位数字';err.style.display='block';return;
+  }
   var b=document.getElementById('loginBtn');
   b.classList.add('loading');b.textContent='验证中...';err.style.display='none';
   var rm=document.getElementById('remember').checked?1:0;
   fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'phase=2&phase1_token='+encodeURIComponent(_phase1Token)+'&totp_code='+code+'&remember='+rm})
-  .then(function(r){return r.json()}).then(function(d){b.classList.remove('loading');_afterFactorVerify(d,'totpCode','验 证 登 录');})
+    body:'phase=2&phase1_token='+encodeURIComponent(_phase1Token)+'&totp_code='+encodeURIComponent(code)+'&remember='+rm})
+  .then(function(r){return r.json()}).then(function(d){b.classList.remove('loading');_afterFactorVerify(d,usingRecovery?'recoveryCode':'totpCode','验 证 登 录');})
   .catch(function(){b.classList.remove('loading');b.textContent='验 证 登 录';err.textContent='网络连接失败';err.style.display='block';});
 }
 
@@ -469,6 +498,12 @@ function _smsStageSend(){
     document.getElementById('loginBtn').onclick=function(){_smsStageSend();};
   });
 }
+function _phase2Or3Submit(){
+  if(document.getElementById('smsGroup')){_phase3Submit();return;}
+  if(document.getElementById('recoveryGroup')||document.getElementById('totpGroup')){_phase2Submit();return;}
+  var err=document.getElementById('error');
+  if(err){err.textContent='请先选择验证方式';err.style.display='block';}
+}
 function _phase3Submit(){
   var code=document.getElementById('smsCode').value.trim();
   var err=document.getElementById('error');
@@ -503,7 +538,7 @@ function _showFatalError(msg){
 // ── 返回密码阶段 ──
 function _backToPassword(force,msg){
   _phase1Token='';_factors=null;_smsSent=false;
-  ['totpGroup','smsGroup','factorPicker'].forEach(function(id){var x=document.getElementById(id);if(x)x.remove();});
+  ['totpGroup','recoveryGroup','recoveryToggleWrap','smsGroup','factorPicker'].forEach(function(id){var x=document.getElementById(id);if(x)x.remove();});
   var pwdGroup=document.querySelector('#pwd').closest('.form-group');pwdGroup.style.display='';
   document.querySelector('.login-extra').style.display='';
   document.querySelector('.login-head h2').textContent='管理面板登录';
@@ -695,7 +730,7 @@ var _scanTimer=null;
 // 切走密码 tab 时清理 MFA 中间态（因子选择器 / 各阶段输入框）
 function _resetPwdMfaState(){
   _phase1Token='';_factors=null;_smsSent=false;
-  ['totpGroup','smsGroup','factorPicker'].forEach(function(id){var x=document.getElementById(id);if(x)x.remove();});
+  ['totpGroup','recoveryGroup','recoveryToggleWrap','smsGroup','factorPicker'].forEach(function(id){var x=document.getElementById(id);if(x)x.remove();});
   var pwdGroup=document.querySelector('#pwd').closest('.form-group');if(pwdGroup)pwdGroup.style.display='';
   var le=document.querySelector('.login-extra');if(le)le.style.display='';
   var pwd=document.getElementById('pwd');if(pwd)pwd.disabled=false;

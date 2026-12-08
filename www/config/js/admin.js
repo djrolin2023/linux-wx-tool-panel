@@ -49,6 +49,32 @@ function fetchAPI(url, opts){
   });
 }
 
+// ── CSRF：所有同源写请求自动注入 X-CSRF-Token ──
+// fetchAPI 已注入；这里兜住各页面直接调用 fetch 的写请求。
+(function(){
+  if(window.__csrfFetchWrapped)return;
+  window.__csrfFetchWrapped=true;
+  var origFetch=window.fetch.bind(window);
+  window.fetch=function(input,init){
+    try{
+      var url=typeof input==='string'?input:(input&&input.url)||'';
+      var sameOrigin=url.indexOf('/')===0||url.indexOf(location.origin)===0;
+      var method=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();
+      if(sameOrigin&&['GET','HEAD','OPTIONS'].indexOf(method)<0){
+        var m=document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+        if(m){
+          var h=new Headers((init&&init.headers)||(input instanceof Request?input.headers:undefined));
+          if(!h.has('X-CSRF-Token')){
+            h.set('X-CSRF-Token',decodeURIComponent(m[1]));
+            init=Object.assign({},init||{},{headers:h});
+          }
+        }
+      }
+    }catch(e){}
+    return origFetch(input,init);
+  };
+})();
+
 // ── confirm_() 统一替代：返回 Promise<boolean>
 function confirm_(msg, title){
   return new Promise(function(resolve){
@@ -553,7 +579,86 @@ function totpStatusRefresh(){
       if(bindBtn)bindBtn.style.display='';
       if(unbindBtn)unbindBtn.style.display='none';
     }
+    var gen=document.getElementById('recoveryGenBtn');
+    if(gen)gen.style.display=d.bound?'':'none';
+    recoveryStatusRefresh();
   }).catch(function(){});
+}
+function recoveryStatusRefresh(){
+  var badge=document.getElementById('recoveryBadge');
+  var hint=document.getElementById('recoveryHint');
+  var gen=document.getElementById('recoveryGenBtn');
+  fetchAPI('/api/totp_recovery_status').then(function(r){return r.json()}).then(function(d){
+    if(!d||!d.success)return;
+    if(!d.enabled){
+      if(badge){badge.textContent='未启用';badge.className='mfa-badge off';}
+      if(hint)hint.textContent='需要先启用两步验证（TOTP）。';
+      if(gen)gen.style.display='none';
+      return;
+    }
+    if(badge){
+      badge.textContent=d.remaining>0?('剩余 '+d.remaining+' 个'):'未生成';
+      badge.className='mfa-badge '+(d.remaining>0?'ok':'need');
+    }
+    if(hint)hint.textContent=d.remaining>0
+      ?('已生成 '+d.total+' 个，剩余 '+d.remaining+' 个可用。重新生成会使旧码立即失效。')
+      :'尚未生成恢复码。建议生成并保存在离线位置。';
+    if(gen)gen.style.display='';
+  }).catch(function(){});
+}
+function recoveryShowGen(){
+  var area=document.getElementById('recoveryGenArea');
+  var msg=document.getElementById('recoveryMsg');
+  if(area)area.style.display='';
+  if(msg){msg.textContent='';}
+  var i=document.getElementById('recoveryTotpCode');
+  if(i){i.value='';i.focus();}
+}
+function recoveryHideGen(){
+  var area=document.getElementById('recoveryGenArea');
+  var msg=document.getElementById('recoveryMsg');
+  if(area)area.style.display='none';
+  if(msg)msg.textContent='';
+}
+function recoveryGenerate(){
+  var input=document.getElementById('recoveryTotpCode');
+  var msg=document.getElementById('recoveryMsg');
+  var code=input?input.value.trim():'';
+  if(!/^\d{6}$/.test(code)){
+    if(msg){msg.textContent='请输入当前 6 位验证码';msg.style.color='var(--err)';}
+    return;
+  }
+  if(msg){msg.textContent='生成中…';msg.style.color='var(--text-muted)';}
+  fetchAPI('/api/totp_recovery_generate',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(code)})
+  .then(function(r){return r.json()}).then(function(d){
+    if(!d.success){
+      if(msg){msg.textContent=d.msg||d.error||'生成失败';msg.style.color='var(--err)';}
+      return;
+    }
+    recoveryHideGen();
+    window.__recoveryPlain=d.codes.join('\n');
+    var box=document.getElementById('recoveryCodes');
+    if(box){
+      box.style.display='';
+      box.innerHTML='<div style="font-size:.75rem;color:var(--err);margin-bottom:8px">⚠️ 只显示这一次，请立即保存到离线位置</div>'+
+        '<pre style="margin:0;padding:10px;background:var(--bg-light);border:1px solid var(--border);border-radius:6px;font-size:.8rem;line-height:1.8;overflow:auto">'+d.codes.join('\n')+'</pre>'+
+        '<div class="mfa-actions" style="justify-content:flex-end;margin-top:8px"><button type="button" class="btn btn-default btn-sm" onclick="recoveryCopy()">复制全部</button></div>';
+    }
+    if(msg){msg.textContent='已生成，旧恢复码已失效';msg.style.color='var(--ok)';}
+    recoveryStatusRefresh();
+  }).catch(function(){
+    if(msg){msg.textContent='网络请求失败';msg.style.color='var(--err)';}
+  });
+}
+function recoveryCopy(){
+  var text=window.__recoveryPlain||'';
+  if(!text)return;
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){showAlert('已复制恢复码','success');})
+      .catch(function(){showAlert('复制失败，请手动选择','error');});
+  }else{
+    showAlert('请手动选择复制','warning');
+  }
 }
 function _totpCodeInputs(){
   return Array.prototype.slice.call(document.querySelectorAll('.totp-code-digit'));

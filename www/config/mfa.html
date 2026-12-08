@@ -120,6 +120,34 @@
     </div>
   </div>
 
+  <!-- ===== 卡片 1.5：MFA 恢复码 ===== -->
+  <div class="mfa-card" id="card-recovery">
+    <div class="mfa-card-header">
+      <span class="mfa-ico">&#x1F5DD;&#xFE0F;</span>
+      <span class="mfa-title">恢复码</span>
+      <span id="recoveryBadge" class="mfa-badge off">未启用</span>
+    </div>
+    <div class="mfa-desc">
+      手机丢失或 Authenticator 不可用时，用一次性恢复码登录。每个恢复码只能使用一次。
+    </div>
+    <div class="mfa-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="recoveryGenBtn" onclick="recoveryShowGen()" style="display:none">生成恢复码</button>
+    </div>
+    <div id="recoveryGenArea" style="display:none;margin-top:10px">
+      <div class="mfa-form-row">
+        <label for="recoveryTotpCode">输入当前 6 位验证码以确认</label>
+        <input id="recoveryTotpCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码">
+      </div>
+      <div class="mfa-actions" style="justify-content:flex-end">
+        <button type="button" class="btn btn-default btn-sm" onclick="recoveryHideGen()">取消</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="recoveryGenerate()">确认生成</button>
+      </div>
+    </div>
+    <div id="recoveryMsg" style="font-size:.75rem;margin-top:8px"></div>
+    <div id="recoveryCodes" style="display:none;margin-top:10px"></div>
+    <div class="mfa-sub" id="recoveryHint">需要先启用两步验证（TOTP）。</div>
+  </div>
+
   <!-- ===== 卡片 2：WebAuthn / Passkey ===== -->
   <div class="mfa-card" id="card-webauthn">
     <div class="mfa-card-header">
