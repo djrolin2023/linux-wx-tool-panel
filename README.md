@@ -47,6 +47,7 @@
 - Web 面板为单页应用，除公开状态接口外，`/api/*` 均需登录。
 - 登录安全支持密码 + 二次验证（TOTP）、一次性恢复码、短信验证码、微信扫码和 Passkey；登录入口按后台开关与账号绑定情况动态显示。
 - 所有已登录写接口启用 CSRF 双提交校验，Cookie 在 HTTPS 下自动带 `Secure`。
+- MemoTrace、OpenClaw 控制面统一经过面板登录鉴权；HTTP 访问强制 308 跳转 HTTPS。
 - 对外入口统一由 Caddy 反向代理，自动 HTTPS；项目已不再使用 Nginx 作为主代理。
 - OpenClaw 通过 `/chat` 暴露控制界面和 WebSocket，面板自身的 `/api/*` 不会被转发到 AI 网关。
 - MemoTrace 仅支持微信 4.x 数据分析（SQLCipher 4 / 图片 V2），包括 protobuf 消息、图片 AES 解密和 wxgf 转 PNG；服务按需启动，进入留痕页自动拉起。

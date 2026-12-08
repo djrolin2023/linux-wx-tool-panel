@@ -7,6 +7,7 @@ import cgi
 import hashlib
 import hmac
 import http.server
+import ipaddress
 import json
 import os
 import re
@@ -187,7 +188,12 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
 
     def _rate_client_ip(self):
         xff = self.headers.get('X-Forwarded-For', '')
-        return (xff.split(',')[0].strip() if xff else self.client_address[0]) or 'unknown'
+        # Caddy 在末尾追加真实客户端 IP；取最后一跳，避免客户端伪造首个值绕过限流
+        candidate = xff.split(',')[-1].strip() if xff else self.client_address[0]
+        try:
+            return str(ipaddress.ip_address(candidate))
+        except Exception:
+            return (candidate or 'unknown')[:64]
 
     def _rate_limit_ok(self):
         now = time.time()
@@ -399,6 +405,13 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         path = parsed.path.rstrip('/')
         params = self.get_query()
         action = params.get('action', [''])[0]
+
+        # Caddy forward_auth 专用：仅校验面板会话，供 /memotrace、/chat 等反代路径使用
+        # 放在限流之前，避免每个被保护请求额外消耗一次 IP 配额
+        if path == '/api/auth_check' and method in ('GET', 'POST'):
+            if self.check_auth():
+                return self.send_json({'ok': True})
+            return self.send_json({'error': '未登录', 'need_login': True}, 401)
 
         # P1-4：所有请求统一限流（含登录页/静态资源/API），超限返回 429
         if not self._rate_limit_ok():

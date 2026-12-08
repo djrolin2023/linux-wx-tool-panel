@@ -287,6 +287,11 @@ def _caddy_location_block(loc, api_port, novnc_port, ddns_port, memotrace_port, 
         return []
     name = loc.get('name', '')
     port = loc.get('port')
+    forward_auth = [
+        '\t\tforward_auth 127.0.0.1:' + str(api_port) + ' {',
+        '\t\t\turi /api/auth_check',
+        '\t\t}',
+    ]
     if port is None:
         if 'DDNS' in name:
             port = ddns_port
@@ -306,9 +311,11 @@ def _caddy_location_block(loc, api_port, novnc_port, ddns_port, memotrace_port, 
     elif lpath == '/chat':
         # OpenClaw：proxy_pass 不带 URI，需同时匹配 /chat 与 /chat/...
         lines.append('\thandle /chat {')
+        lines.extend(forward_auth)
         lines.append('\t\treverse_proxy 127.0.0.1:' + str(port))
         lines.append('\t}')
         lines.append('\thandle /chat/* {')
+        lines.extend(forward_auth)
         lines.append('\t\treverse_proxy 127.0.0.1:' + str(port))
         lines.append('\t}')
         return lines
@@ -324,6 +331,7 @@ def _caddy_location_block(loc, api_port, novnc_port, ddns_port, memotrace_port, 
         lines.append('\thandle ' + match + ' {')
     need_timeout = (loc.get('name') == '留痕 Web' or lpath == '/memotrace/')
     if need_timeout:
+        lines.extend(forward_auth)
         lines.append('\t\treverse_proxy 127.0.0.1:' + str(port) + ' {')
         lines.append('\t\t\ttransport http {')
         lines.append('\t\t\t\tread_timeout 600s')
@@ -406,6 +414,12 @@ def generate_caddy_config(proxy_rules):
         lines.append('')
         lines.append(domain + ' {')
         lines.append('\timport security_headers')
+        lines.append('\t# 显式 :80 跳转块会拦截 HTTP-01 挑战，证书统一走 TLS-ALPN-01（443）')
+        lines.append('\ttls {')
+        lines.append('\t\tissuer acme {')
+        lines.append('\t\t\tdisable_http_challenge')
+        lines.append('\t\t}')
+        lines.append('\t}')
         for blk in combined:
             lines.extend(_caddy_location_block(blk, api_port, novnc_port, ddns_port, memotrace_port, openclaw_port))
         lines.extend(data_block)
@@ -418,6 +432,12 @@ def generate_caddy_config(proxy_rules):
         lines.append('')
         lines.append(domain + ' {')
         lines.append('\timport security_headers')
+        lines.append('\t# 显式 :80 跳转块会拦截 HTTP-01 挑战，证书统一走 TLS-ALPN-01（443）')
+        lines.append('\ttls {')
+        lines.append('\t\tissuer acme {')
+        lines.append('\t\t\tdisable_http_challenge')
+        lines.append('\t\t}')
+        lines.append('\t}')
         for blk in global_rules:
             lines.extend(_caddy_location_block(blk, api_port, novnc_port, ddns_port, memotrace_port, openclaw_port))
         lines.extend(data_block)
@@ -427,15 +447,9 @@ def generate_caddy_config(proxy_rules):
         lines.append('}')
     lines.append('')
     lines.append(':80 {')
-    lines.append('\timport security_headers')
-    # 兜底块（IP 直连 / 无域名访问）也需带上全部全局反代规则，
-    # 否则用 IP 访问时 /memotrace/ 、/chat 、/vnc.html 等会全部落到面板(8090)。
-    for blk in global_rules:
-        lines.extend(_caddy_location_block(blk, api_port, novnc_port, ddns_port, memotrace_port, openclaw_port))
-    lines.extend(data_block)
-    lines.append('\thandle {')
-    lines.append('\t\treverse_proxy 127.0.0.1:' + str(api_port))
-    lines.append('\t}')
+    # 所有 HTTP 请求统一跳转 HTTPS，避免通过 IP 访问时登录信息明文传输
+    target = main_domains[0] if main_domains else '{host}'
+    lines.append('\tredir https://' + target + '{uri} 308')
     lines.append('}')
     return '\n'.join(lines)
 
