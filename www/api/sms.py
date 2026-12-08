@@ -4,14 +4,21 @@
 配置文件（面板设置页填入后生成，chmod 600）：
   /wechat/www/config/.sms.json
   {
-    "provider": "aliyun",      # aliyun | qcloud | dxbao
-    "access_key": "...",
-    "secret": "...",
-    "sign_name": "...",        # 签名名（阿里云/腾讯云必填，短信宝可空）
-    "template_code": "...",    # 模板 ID（阿里云/腾讯云）或模板名（短信宝）
+    "provider": "aliyun",      # aliyun | qcloud | dxbao | custom
+    "access_key": "...",       # 内置服务商账号（自定义接口不用）
+    "secret": "...",           # 内置服务商密钥（自定义接口不用）
+    "sign_name": "...",        # 签名（阿里云/腾讯云必填，短信宝可空）
+    "template_code": "...",    # 模板 ID（阿里云/腾讯云）或内容模板（短信宝）
     # 以下可选：
-    "endpoint": "",            # 覆盖默认 endpoint
+    "endpoint": "",            # 覆盖默认 endpoint；自定义接口必填
     "sdk_app_id": "",          # 腾讯云 SmsSdkAppId
+    # 自定义接口专用：params/headers 为 JSON 对象字符串，支持 {phone}/{code} 占位符
+    "method": "POST",         # GET | POST
+    "request_type": "json",    # json | form
+    "params": "{\"phone\":\"{phone}\",\"code\":\"{code}\"}",
+    "headers": "{}",
+    "success_field": "code",  # 可选，支持 data.code 层级路径
+    "success_value": "0"      # 与 success_field 同时填写或同时留空
   }
 
 限流策略：
@@ -24,7 +31,7 @@
   2. 登录阶段：密码正确 → 检测已绑手机 → 发送验证码 → 输入 → 登录
   3. 找回密码：邮箱找不到 → 短信重置
 
-⚠️ 本文件是接口骨架 + 三种 Provider 完整实现 + 限流。
+⚠️ 本文件包含四种 Provider 完整实现 + 限流。
    provider 对应的 HTTP 调用是真实可跑的，但需要对应的服务商账号和密钥。
 """
 import base64
@@ -70,6 +77,7 @@ class SMSProvider:
 
     def __init__(self, cfg):
         self.cfg = cfg
+        self.last_error = ''
 
     def send(self, phone, code, **kwargs):
         """子类实现。kwargs 里可传 template_param 等。"""
@@ -126,8 +134,12 @@ class AliyunProvider(SMSProvider):
         try:
             with urlopen(url, timeout=10) as resp:
                 data = json.loads(resp.read())
-                return data.get('Code') == 'OK'
+                if data.get('Code') == 'OK':
+                    return True
+                self.last_error = data.get('Message') or data.get('Code') or '服务商返回未知错误'
+                return False
         except Exception as e:
+            self.last_error = str(e)
             return False
 
     @classmethod
@@ -197,8 +209,18 @@ class TencentProvider(SMSProvider):
         try:
             with urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read())
-                return 'Response' in data and data['Response'].get('Error') is None
+                response = data.get('Response', {})
+                error = response.get('Error')
+                if 'Response' in data and not error:
+                    send_status = response.get('SendStatusSet') or []
+                    failed = next((x for x in send_status if x.get('Code') != 'Ok'), None)
+                    if not failed:
+                        return True
+                    error = failed
+                self.last_error = (error or {}).get('Message') or (error or {}).get('Code') or '服务商返回未知错误'
+                return False
         except Exception as e:
+            self.last_error = str(e)
             return False
 
     @classmethod
@@ -217,9 +239,13 @@ class DxbaoProvider(SMSProvider):
         endpoint = self.cfg.get('endpoint') or 'http://api.smsbao.com/sms'
         ak = self.cfg['access_key']  # username
         sk = self.cfg['secret']      # password（MD5 后）或明文
-        content = template_param or f'【乾明运维】您的验证码是{code}'
+        content = template_param or self.cfg.get('template_code') or '您的验证码是{code}，10分钟内有效'
+        if '{code}' in content:
+            content = content.replace('{code}', str(code))
+        elif str(code) not in content:
+            content += str(code)
         if '【' not in content:
-            content = f'【{self.cfg.get("sign_name", "乾明运维")}】{content}'
+            content = f'【{self.cfg.get("sign_name") or "乾明运维"}】{content}'
 
         # 密钥处理：短信宝允许 password 为原始密码或 MD5
         pw = sk
@@ -234,10 +260,15 @@ class DxbaoProvider(SMSProvider):
         }
         try:
             with urlopen(f'{endpoint}?{urlencode(params)}', timeout=10) as resp:
-                body = resp.read().decode()
-                # 短信宝返回纯文本 OK / 数字
-                return body.strip() == 'OK' or body.strip() == '0'
-        except Exception:
+                body = resp.read().decode().strip()
+                if body == 'OK' or body == '0':
+                    return True
+                errors = {'30': '密码错误', '40': '账号不存在', '41': '余额不足', '42': '账号过期',
+                          '43': 'IP 地址受限', '50': '内容含敏感词', '51': '手机号不正确'}
+                self.last_error = errors.get(body, '短信宝返回：' + (body or '空响应'))
+                return False
+        except Exception as e:
+            self.last_error = str(e)
             return False
 
     @classmethod
@@ -245,11 +276,109 @@ class DxbaoProvider(SMSProvider):
         return 'dxbao'
 
 
+# ── 自定义 HTTP 短信接口 ──
+class CustomProvider(SMSProvider):
+    """通过 GET、POST 表单或 POST JSON 对接自定义短信接口。"""
+
+    @staticmethod
+    def _render(value, phone, code):
+        if isinstance(value, str):
+            return value.replace('{phone}', str(phone)).replace('{code}', str(code))
+        if isinstance(value, dict):
+            return {k: CustomProvider._render(v, phone, code) for k, v in value.items()}
+        if isinstance(value, list):
+            return [CustomProvider._render(v, phone, code) for v in value]
+        return value
+
+    def send(self, phone, code, template_param=None):
+        try:
+            endpoint = self._render(self.cfg.get('endpoint', '').strip(), phone, code)
+            parsed_url = urllib.parse.urlparse(endpoint)
+            if parsed_url.scheme not in ('http', 'https') or not parsed_url.netloc:
+                return False
+            params = json.loads(self.cfg.get('params') or '{}')
+            headers = json.loads(self.cfg.get('headers') or '{}')
+            if not isinstance(params, dict) or not isinstance(headers, dict):
+                return False
+            params = self._render(params, phone, code)
+            headers = {str(k): self._render(str(v), phone, code) for k, v in headers.items()}
+            method = self.cfg.get('method', 'POST').upper()
+            data = None
+            if method == 'GET':
+                query = urllib.parse.urlencode(params, doseq=True)
+                if query:
+                    endpoint += ('&' if '?' in endpoint else '?') + query
+            elif self.cfg.get('request_type', 'json') == 'form':
+                data = urllib.parse.urlencode(params, doseq=True).encode()
+                if not any(k.lower() == 'content-type' for k in headers):
+                    headers['Content-Type'] = 'application/x-www-form-urlencoded'
+            else:
+                data = json.dumps(params, ensure_ascii=False).encode()
+                if not any(k.lower() == 'content-type' for k in headers):
+                    headers['Content-Type'] = 'application/json'
+            request = urllib.request.Request(endpoint, data=data, headers=headers, method=method)
+            with urllib.request.urlopen(request, timeout=10) as resp:
+                body = resp.read().decode('utf-8', errors='replace')
+                if not 200 <= resp.getcode() < 300:
+                    return False
+            success_field = self.cfg.get('success_field', '').strip()
+            if not success_field:
+                return True
+            result = json.loads(body)
+            current = result
+            for part in success_field.split('.'):
+                if isinstance(current, dict):
+                    current = current[part]
+                elif isinstance(current, list) and part.isdigit():
+                    current = current[int(part)]
+                else:
+                    return False
+            expected = str(self.cfg.get('success_value', '')).strip().lower()
+            if isinstance(current, bool):
+                current = 'true' if current else 'false'
+            matched = str(current).strip().lower() == expected
+            if not matched:
+                self.last_error = '接口返回的成功字段与预期值不一致'
+            return matched
+        except Exception as e:
+            self.last_error = str(e)
+            return False
+
+    @classmethod
+    def name(cls):
+        return 'custom'
+
+
 _PROVIDERS = {
     'aliyun': AliyunProvider,
     'qcloud': TencentProvider,
     'dxbao':  DxbaoProvider,
+    'custom': CustomProvider,
 }
+
+_PROVIDER_NAMES = {
+    'aliyun': '阿里云',
+    'qcloud': '腾讯云',
+    'dxbao': '短信宝',
+    'custom': '自定义短信接口',
+}
+
+
+def _config_complete(cfg):
+    """检查当前服务商的必填配置，而不是仅凭 provider 字段判定已配置。"""
+    if not isinstance(cfg, dict):
+        return False
+    provider = cfg.get('provider', '').lower()
+    if provider == 'custom':
+        return bool(cfg.get('endpoint'))
+    if provider in ('aliyun', 'qcloud'):
+        required = ['access_key', 'secret', 'sign_name', 'template_code']
+        if provider == 'qcloud':
+            required.append('sdk_app_id')
+        return all(str(cfg.get(k, '')).strip() for k in required)
+    if provider == 'dxbao':
+        return bool(str(cfg.get('access_key', '')).strip() and str(cfg.get('secret', '')).strip())
+    return False
 
 
 def _make_provider():
@@ -283,10 +412,13 @@ def _rate_limit_ok(phone, ip):
 
 def send_code(phone, ip=None):
     """生成 6 位码 + 限流 + 调 provider 发送 + 缓存到内存。"""
+    global _pending_codes
+    cfg = _load_config()
+    if not _config_complete(cfg):
+        return {'success': False, 'msg': '短信服务商尚未配置完整，请先保存必填项'}
     provider = _make_provider()
     if not provider:
-        return {'success': False,
-                'msg': '未配置短信服务商。请在 /wechat/www/config/.sms.json 里填入服务商密钥'}
+        return {'success': False, 'msg': '请选择有效的短信服务商'}
 
     ok, reason = _rate_limit_ok(phone, ip or 'unknown')
     if not ok:
@@ -295,7 +427,8 @@ def send_code(phone, ip=None):
     code = ''.join(str(secrets.randbelow(10)) for _ in range(SMS_CODE_LEN))
     sent = provider.send(phone, code)
     if not sent:
-        return {'success': False, 'msg': '短信发送失败，请检查短信服务商配置'}
+        detail = getattr(provider, 'last_error', '')
+        return {'success': False, 'msg': '短信发送失败' + ('：' + detail if detail else '，请检查服务商配置')}
 
     # 记限流 + 缓存验证码（一次有效，verify 后即删）
     _phone_cooldown[phone] = time.time()
@@ -326,15 +459,22 @@ def verify_code(phone, code):
 
 
 def status():
-    cfg = _load_config()
+    cfg = _load_config() or {}
     binding = _get_binding()
     phone_masked = ''
     if binding and binding.get('phone'):
         p = binding['phone']
         phone_masked = p[:3] + '****' + p[-4:]
+    public_config = {k: cfg.get(k, '') for k in (
+        'access_key', 'sign_name', 'template_code', 'sdk_app_id', 'endpoint',
+        'method', 'request_type', 'params', 'headers', 'success_field', 'success_value')}
+    public_config['has_secret'] = bool(cfg.get('secret'))
     return {
-        'configured': bool(cfg and cfg.get('provider')),
-        'provider': cfg.get('provider') if cfg else None,
+        'success': True,
+        'configured': _config_complete(cfg),
+        'provider': cfg.get('provider') or None,
+        'config': public_config,
+        'provider_name': _PROVIDER_NAMES.get(cfg.get('provider'), '') if cfg else '',
         'providers': list(_PROVIDERS.keys()),
         'rate_phone_seconds': SMS_PHONE_RATE_SEC,
         'rate_ip_max': SMS_IP_RATE_MAX,
@@ -376,8 +516,8 @@ def bind_phone_start(phone, ip=None):
     """向手机号发送 6 位码用于绑定。"""
     if not re.match(r'^1[3-9]\d{9}$', phone):
         return {'success': False, 'msg': '手机号格式不正确'}
-    if not _load_config() or not _make_provider():
-        return {'success': False, 'msg': '请先在安全中心配置短信服务商'}
+    if not _config_complete(_load_config()):
+        return {'success': False, 'msg': '请先在账号管理中完整配置短信服务商'}
     return send_code(phone, ip)
 
 

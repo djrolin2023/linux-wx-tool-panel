@@ -1,0 +1,33 @@
+{
+  "exclude": [
+    "www/memotrace/data",
+    "www/memotrace/decrypted_cache",
+    "www/memotrace/media_cache",
+    "www/memotrace/log",
+    "www/memotrace/exports",
+    "www/config/data",
+    "www/data",
+    "files",
+    "data",
+    "backup",
+    "logs",
+    "package",
+    "program",
+    "vm-images",
+    "ssl",
+    "**/node_modules",
+    "**/__pycache__",
+    "**/.git"
+  ],
+  "ignore": [
+    "www/memotrace/data",
+    "files",
+    "backup",
+    "program",
+    "**/*.db",
+    "**/*.db-shm",
+    "**/*.db-wal"
+  ],
+  "reportMissingImports": false,
+  "reportMissingModuleSource": false
+}

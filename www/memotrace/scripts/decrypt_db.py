@@ -5,7 +5,7 @@
 流程:
   1. 从运行中的微信(xwechat)进程内存提取各库 raw enc_key  -> all_keys.json / db_key.txt
   2. 用 app.decrypt.decrypt 按 salt 匹配 per-db 密钥解密 db_storage 下全部 .db
-     (4.x 每个库独立密钥; 3.x 为单 passphrase 密钥, 自动兼容)
+     (4.x 每个库独立密钥, 按 salt 匹配)
 
 用法:
   python3 decrypt_db.py                  # 提取+解密到 ./decrypted/ (相对工作目录)
@@ -81,7 +81,7 @@ def extract_keys(pid=None, db_dir=None):
     return _load_salt_to_key(), key
 
 
-def decrypt_all(db_dir, out_dir, salt_to_key, fallback_key=None):
+def decrypt_all(db_dir, out_dir, salt_to_key):
     """解密 db_dir 下所有 .db 到 out_dir (保持子目录结构)。返回处理文件数。"""
     from app.decrypt.decrypt import decrypt
     if not db_dir or not os.path.isdir(db_dir):
@@ -108,13 +108,6 @@ def decrypt_all(db_dir, out_dir, salt_to_key, fallback_key=None):
                     continue
                 except Exception:
                     ek = None
-            if fallback_key:
-                try:
-                    decrypt(fallback_key, src, dst)
-                    count += 1
-                    continue
-                except Exception:
-                    pass
             # 非 SQLCipher 库 (如 fts 索引) -> 复制原文
             # 安全护栏：仅当源本身是可读的明文 SQLite 时才复制，
             # 避免把解密失败的“加密源”覆盖进 dst、破坏已有的好解密库
@@ -147,19 +140,17 @@ def main():
         print('[错误] 未找到 db_storage 目录: %s' % DATA_ROOT)
         sys.exit(1)
 
-    salt_to_key, fallback = {}, None
+    salt_to_key = {}
     if args.no_extract:
         salt_to_key = _load_salt_to_key()
         if not salt_to_key:
             print('[错误] 未找到 %s, 请先不带 --no-extract 运行以提取密钥' % ALL_KEYS_JSON)
             sys.exit(1)
-        # 取一个有效密钥作为 3.x 回退
-        fallback = next(iter(salt_to_key.values()))
         print('[离线] 使用已有 all_keys.json (%d 个库)' % len(salt_to_key))
     else:
-        salt_to_key, fallback = extract_keys(args.pid, db_dir)
+        salt_to_key, _ = extract_keys(args.pid, db_dir)
 
-    n = decrypt_all(db_dir, args.out, salt_to_key, fallback)
+    n = decrypt_all(db_dir, args.out, salt_to_key)
     print('[解密] 完成, 共处理 %d 个库 -> %s' % (n, args.out))
 
 

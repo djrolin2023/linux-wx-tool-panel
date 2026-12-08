@@ -791,10 +791,6 @@ function initDecryptUI(){
     if(elX) elX.addEventListener('click', hideModal);
     if(elMin) elMin.addEventListener('click', minimize);
     if(floatEl) floatEl.addEventListener('click', restore);
-    if(mask) mask.addEventListener('click', function(e){ if(e.target === mask) hideModal(); });
-    document.addEventListener('keydown', function(e){
-        if(e.key === 'Escape' && mask.classList.contains('show')) hideModal();
-    });
     btn.addEventListener('click', function(){
         if(btn.disabled) return;
         openModal();
@@ -855,9 +851,6 @@ function showModal(title, content) {
 function closeModal() {
     document.getElementById('modOverlay').classList.add('hidden');
 }
-document.getElementById('modOverlay').addEventListener('click', function(e) {
-    if (e.target === this) closeModal();
-});
 
 function fetchDetail(params, titlePrefix) {
     showModal(titlePrefix + ' — 详情', '<div style="text-align:center;padding:40px;color:var(--mt-muted)">加载中…</div>');

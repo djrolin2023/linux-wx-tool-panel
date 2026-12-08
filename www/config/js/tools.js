@@ -260,7 +260,6 @@ function mtModal(title, message, onOk, opts){
   box.style.cssText='max-width:680px;width:92%;max-height:86vh;overflow:auto';
   box.onclick=function(e){e.stopPropagation()};
   function close(){ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); }
-  overlay.onclick=function(e){ if(e.target===overlay) close(); };
   var head=document.createElement('div');
   head.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:12px';
   var h=document.createElement('h4'); h.style.margin='0'; h.textContent=title;
@@ -297,7 +296,8 @@ function mtNotice(msg,type){
    pollUrl 返回 task_progress 状态；done 后自动切换为结果视图并回调 onDone。
    样式内联，避免依赖页面 CSS；不提供关闭按钮（执行中不允许中断后台任务）。
 */
-function mtProgressModal(title, pollUrl, onDone){
+function mtProgressModal(title, pollUrl, onDone, opts){
+  opts=opts||{};
   var overlay=document.createElement('div');
   overlay.className='modal-overlay show';
   overlay.style.zIndex='320';
@@ -309,7 +309,7 @@ function mtProgressModal(title, pollUrl, onDone){
   h.textContent=title;
   var stage=document.createElement('div');
   stage.style.cssText='font-size:.82rem;color:var(--text,#333);margin-bottom:10px;min-height:1.4em';
-  stage.textContent='准备中...';
+  stage.textContent=opts.preparing||'准备中...';
   var track=document.createElement('div');
   track.className='prog-track';
   var bar=document.createElement('div');
@@ -341,12 +341,16 @@ function mtProgressModal(title, pollUrl, onDone){
   var _d=function(s){if(!s)return '';try{return decodeURIComponent(s)}catch(e){return s}};
   function done(data){
     if(timer)clearInterval(timer);
-    var ok=data && data.success!==false && !data.error;
-    stage.textContent=ok?'清理完成':'清理未完成';
+    var result=(data&&data.result)||{};
+    var error=(data&&data.error)||result.error||'';
+    var ok=data && data.success!==false && !error;
+    stage.textContent=ok?(opts.successStage||'清理完成'):(opts.failureStage||'清理未完成');
     track.classList.add('done');
     bar.style.background=ok?'linear-gradient(90deg,#07C160,#52c41a)':'linear-gradient(90deg,#ff9800,#f5222d)';
-    if(data&&data.error){
-      detail.textContent=data.error;
+    if(error){
+      detail.textContent=error;
+    }else if(ok&&opts.successDetail){
+      detail.textContent=opts.successDetail;
     }else if(ok){
       var lastPath=_d(data&&data.stage)||_d(data&&data.detail);
       detail.textContent=lastPath?'路径：'+lastPath:'';
@@ -955,7 +959,6 @@ function bkCloudModal(t){
   box.className='modal-box';box.style.cssText='max-width:620px;width:92%;max-height:86vh;overflow:auto';
   box.onclick=function(e){e.stopPropagation()};
   function close(){if(overlay.parentNode)overlay.parentNode.removeChild(overlay)}
-  overlay.onclick=function(e){if(e.target===overlay)close()};
   var head=document.createElement('div');
   head.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:12px';
   var h=document.createElement('h4');h.style.margin='0';h.textContent=name+' 安装与授权';
@@ -1148,7 +1151,6 @@ function remoteDirBrowse(){
   var box=document.createElement('div');box.className='modal-box';box.style.cssText='max-width:620px;width:92%;max-height:86vh;overflow:auto';
   box.onclick=function(e){e.stopPropagation()};
   function close(){if(overlay.parentNode)overlay.parentNode.removeChild(overlay)}
-  overlay.onclick=function(e){if(e.target===overlay)close()};
   var head=document.createElement('div');head.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:12px';
   var h=document.createElement('h4');h.style.margin='0';h.textContent='远程目录浏览';
   var x=document.createElement('button');x.className='btn btn-sm btn-default';x.textContent='✕';x.onclick=close;

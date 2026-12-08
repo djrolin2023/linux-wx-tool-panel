@@ -8,11 +8,20 @@
    ============================================================ */
 
 var memotraceLoaded = false;
+var memotraceStarting = false;
+var memotraceStopped = false;
 
 // ---- 标签切换：分析 / 导出 / 工具 ----
 function switchMemotraceTab(tab){
   var frame = document.getElementById('memotraceFrame');
   if(!frame) return;
+
+  // 服务被手动停止后，切换标签时自动重新拉起
+  if(memotraceStopped){
+    memotraceStopped = false;
+    ensureMemotraceStarted(function(ok){ if(ok) switchMemotraceTab(tab); });
+    return;
+  }
 
   // 更新菜单项高亮（active 类）
   document.querySelectorAll('#memotraceTabs [data-mtab]').forEach(function(btn){
@@ -45,18 +54,82 @@ function setMemotraceFrame(src){
   if(frame.src !== src){ frame.src = src; }
 }
 
-function loadMemotrace(){
-  if(!memotraceLoaded){
-    memotraceLoaded = true;
-    var frame = document.getElementById('memotraceFrame');
-    if(frame && !frame.src){
-      frame.src = '/memotrace/';
+// ---- 留痕服务按需启动 / 停止 ----
+function memotraceServiceUp(){
+  return fetch('/memotrace/api/status', {cache:'no-store'}).then(function(r){
+    return r.ok;
+  }).catch(function(){ return false; });
+}
+
+function memotraceServiceCmd(cmd){
+  return fetch('/api/' + cmd, {method:'POST', cache:'no-store'}).then(function(r){
+    return r.text();
+  }).catch(function(){ return ''; });
+}
+
+function ensureMemotraceStarted(cb){
+  memotraceServiceUp().then(function(up){
+    if(up){ memotraceStopped = false; cb(true); return; }
+    if(memotraceStarting){
+      // 已有启动流程在进行，等待其结束后回调
+      var wait = setInterval(function(){
+        if(!memotraceStarting){
+          clearInterval(wait);
+          memotraceServiceUp().then(cb);
+        }
+      }, 500);
+      return;
     }
-  }
-  // 每次进入留痕页面都刷新微信信息（并启动 30s 定时刷新）
-  startMemotraceInfoTimer();
-  // 默认激活总览标签
-  switchMemotraceTab('overview');
+    memotraceStarting = true;
+    var st = document.getElementById('memotraceActionStatus');
+    if(st) st.textContent = '正在启动留痕服务…';
+    memotraceServiceCmd('svc_start_memotrace').then(function(){
+      var tries = 0;
+      var timer = setInterval(function(){
+        memotraceServiceUp().then(function(ok){
+          tries++;
+          if(ok || tries > 30){
+            clearInterval(timer);
+            memotraceStarting = false;
+            if(st) st.textContent = ok ? '' : '留痕服务启动超时，请稍后重试';
+            if(ok) memotraceStopped = false;
+            cb(ok);
+          }
+        });
+      }, 1000);
+    });
+  });
+}
+
+function memotraceStopService(){
+  if(!confirm('停止留痕服务后页面将不可用，再次进入本页会自动启动。确定停止吗？')) return;
+  memotraceServiceCmd('svc_stop_memotrace').then(function(){
+    memotraceLoaded = false;
+    memotraceStopped = true;
+    stopMemotraceInfoTimer();
+    var frame = document.getElementById('memotraceFrame');
+    if(frame){ frame.removeAttribute('src'); }
+    var st = document.getElementById('memotraceActionStatus');
+    if(st) st.textContent = '留痕服务已停止，重新进入本页会自动启动';
+  });
+}
+
+function loadMemotrace(){
+  // 按需启动：进入留痕页时检查服务，未运行则自动拉起
+  ensureMemotraceStarted(function(ok){
+    if(!ok) return;
+    if(!memotraceLoaded){
+      memotraceLoaded = true;
+      var frame = document.getElementById('memotraceFrame');
+      if(frame && !frame.src){
+        frame.src = '/memotrace/';
+      }
+    }
+    // 每次进入留痕页面都刷新微信信息（并启动 30s 定时刷新）
+    startMemotraceInfoTimer();
+    // 默认激活总览标签
+    switchMemotraceTab('overview');
+  });
 }
 
 // ── 刷新留痕 iframe ──

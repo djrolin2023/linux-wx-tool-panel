@@ -714,9 +714,7 @@
   function bindDetail() {
     if (detailBound) return; detailBound = true;
     var mask = $('detailMask'), close = $('detailClose');
-    if (mask) mask.addEventListener('click', function (e) { if (e.target === mask) closeDetail(); });
     if (close) close.addEventListener('click', closeDetail);
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDetail(); });
   }
   /* ---------------- 服务操作模态框 ---------------- */
   var svcModalBound = false;
@@ -735,14 +733,8 @@
     if (mask) mask.addEventListener('click', function (e) {
       var btn = e.target && e.target.closest ? e.target.closest('.svc-btn') : null;
       if (btn && _curSvcKey) { runSvcAction(_curSvcKey, btn.getAttribute('data-act') || ''); return; }
-      if (e.target === mask) closeSvcModal();
     });
     if (close) close.addEventListener('click', closeSvcModal);
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape') return;
-      var m = $('svcMask');
-      if (m && m.style.display !== 'none') closeSvcModal();
-    });
   }
   function openSvcModal(k) {
     if (!k) return;
@@ -810,9 +802,6 @@
         openChanModal(it.getAttribute('data-id') || '');
       }
     });
-    if (mask) mask.addEventListener('click', function (e) {
-      if (e.target === mask) closeChanModal();
-    });
     if (close) close.addEventListener('click', closeChanModal);
     var goto = $('chanGoto');
     if (goto) goto.addEventListener('click', function () {
@@ -820,11 +809,6 @@
       try { history.replaceState(null, '', '/services#notify'); } catch (e) {}
       if (typeof window.switchSection === 'function') window.switchSection('services');
       else location.href = '/services#notify';
-    });
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape') return;
-      var m = $('chanMask');
-      if (m && m.style.display !== 'none') closeChanModal();
     });
   }
   function openChanModal(id) {

@@ -311,7 +311,6 @@ function exModal(title, message, onOk, opts){
     box.style.cssText = 'max-width:680px;width:92%;max-height:86vh;overflow:auto';
     box.onclick = function(e){ e.stopPropagation(); };
     function close(){ if(overlay.parentNode) overlay.parentNode.removeChild(overlay); }
-    overlay.onclick = function(e){ if(e.target===overlay) close(); };
     var head = document.createElement('div');
     head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:12px';
     var h = document.createElement('h4'); h.style.margin='0'; h.textContent = title;

@@ -524,13 +524,20 @@ def _send_openclaw(cfg, title, content, event_id=None, struct=None):
         out = (result.stdout or "") + (result.stderr or "")
         if result.returncode == 0 or "Sent via" in out or "delivered" in out.lower():
             return True, "已发送"
-        # 错误（如 Unknown target、未加好友）打到 stdout，需一并检查
-        err = out.strip().replace("\n", " ")
-        if not err:
-            err = "openclaw 返回空结果"
-        if "Unknown target" in err:
-            return False, "接收人微信 ID 无法识别（必须是 @im.wechat 结尾、且 ClawBot 已与其有过对话的 ID）"
-        return False, err[:120]
+        # CLI 的 Config warnings 只是配置提示，不能当作真实错误展示给用户。
+        clean = re.sub(r'\x1b\[[0-9;]*m', '', out)
+        if "prepare failed" in clean or "sendMessage ret=-2" in clean or "contextToken missing" in clean:
+            return False, "微信暂时无法主动发消息。请先在微信里给 ClawBot 发送任意一条消息，再重新扫码。"
+        if "Unknown target" in clean:
+            return False, "接收人微信 ID 无法识别，请检查通知配置中的接收人。"
+        error_lines = []
+        for line in clean.splitlines():
+            text = line.strip().strip('│').strip()
+            if re.search(r'OutboundDeliveryError|sendMessage|Unknown target|failed|timeout', text, re.I):
+                error_lines.append(text)
+        if error_lines:
+            return False, error_lines[-1][:240]
+        return False, "微信消息发送失败，请检查微信连接后重试。"
     except subprocess.TimeoutExpired:
         return False, "发送超时（openclaw 命令无响应，请检查 openclaw-gateway 服务与网络）"
     except Exception as e:
@@ -1301,6 +1308,13 @@ def send_notification_v2(event_id, is_test=False, **kwargs):
     tpl = templates.get(event_id)
     if not tpl or not tpl.get('enabled', True):
         return False, f'模板 {event_id} 未启用'
+
+    # 阈值告警必须携带触发时的指标值，禁止回退到实时快照，
+    # 否则会出现“阈值设为 90% 但正文显示 60%/85%”的数值不一致。
+    _threshold_metric = {'cpu_high': 'cpu_percent', 'memory_high': 'memory_percent',
+                         'disk_high': 'disk_percent'}.get(event_id)
+    if _threshold_metric and kwargs.get(_threshold_metric) in (None, ''):
+        return False, f'缺少触发指标 {_threshold_metric}，已阻止发送以避免数值不一致'
 
     throttle_min = tpl.get('throttle_minutes', 10)
     if not is_test and not check_throttle(event_id, throttle_min):

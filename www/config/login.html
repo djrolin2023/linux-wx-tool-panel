@@ -22,16 +22,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 .intro-head h1{font-size:1.5rem;font-weight:800;letter-spacing:-.5px}
 .intro-head p{margin-top:8px;font-size:.84rem;opacity:.9;line-height:1.6}
 .login-panel{align-items:center;justify-content:center;padding:40px;background:rgba(8,26,18,.42);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-left:1px solid rgba(255,255,255,.10)}
-.login-side{flex:0 0 auto;width:100%;max-width:360px}
-.login-card{position:relative;background:transparent;border:none;border-radius:0;padding:0;box-shadow:none}
+.login-side{flex:0 0 auto;width:100%;max-width:400px}
+.login-card{position:relative;display:flex;flex-direction:column;background:transparent;border:none;border-radius:0;padding:0;box-shadow:none}
 .login-logo{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:10px}
 .login-logo img{width:44px;height:44px}
 .login-logo span{font-size:1.3rem;font-weight:800;color:#1a202c;letter-spacing:-.3px}
 .login-desc{display:none}
-.login-head{text-align:center;margin-bottom:26px}
-.login-head img{width:54px;height:54px}
-.login-head h2{font-size:1.55rem;font-weight:800;color:#fff;letter-spacing:-.3px;margin-top:10px}
-.login-head p{font-size:.85rem;color:rgba(255,255,255,.72);margin-top:6px}
+.login-head{display:flex;align-items:center;justify-content:center;gap:12px;text-align:left;margin-bottom:22px}
+.login-head img{width:46px;height:46px;flex:0 0 auto}
+.login-head h2{font-size:1.35rem;font-weight:800;color:#fff;letter-spacing:-.3px;margin:0;line-height:1.3}
+.login-head p{font-size:.78rem;color:rgba(255,255,255,.72);margin:5px 0 0;line-height:1.4}
 .form-group{position:relative;margin-bottom:8px}
 .form-group .icon{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:#07C160;opacity:.9}
 .form-group input{width:100%;padding:14px 46px 14px 46px;border:1px solid rgba(255,255,255,.22);border-radius:12px;font-size:.95rem;transition:all .25s;background:rgba(255,255,255,.10);color:#fff}
@@ -45,6 +45,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 .remember input{width:15px;height:15px;accent-color:#07C160;cursor:pointer}
 .forgot{color:#4ade80;text-decoration:none;font-weight:600;cursor:pointer}
 .forgot:hover{text-decoration:underline}
+.caps-tip{color:#fbbf24;font-size:.76rem;line-height:1.5;text-align:left}
 .login-btn{width:100%;padding:14px;background:linear-gradient(90deg,#07C160,#06AD56);color:#fff;border:none;border-radius:12px;font-size:1rem;font-weight:700;cursor:pointer;transition:all .3s;letter-spacing:2px;position:relative;overflow:hidden;box-shadow:0 8px 22px rgba(7,193,96,.30)}
 .login-btn:hover{box-shadow:0 10px 28px rgba(7,193,96,.45);transform:translateY(-1px)}
 .login-btn:active{transform:scale(.98)}
@@ -52,6 +53,31 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 .login-btn.loading::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent);animation:shimmer 1.2s infinite}
 @keyframes shimmer{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
 .error-msg{text-align:center;color:#fa5151;font-size:.82rem;margin-top:10px;display:none;animation:fadeIn .2s}
+/* ===== 底部等宽登录方式导航 ===== */
+.login-tabs{order:2;display:flex;flex-direction:row;gap:4px;width:100%;padding:4px;background:rgba(255,255,255,.08);border:1px solid rgba(7,193,96,.4);border-top:0;border-radius:0 0 12px 12px}
+.login-tabs .tab{flex:1 1 0;min-width:0;min-height:46px;padding:0;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:9px;color:rgba(255,255,255,.65);cursor:pointer;transition:background .15s ease,color .15s ease;-webkit-tap-highlight-color:transparent}
+.login-tabs .tab svg{width:23px;height:23px;display:block;pointer-events:none;transform:scale(1);opacity:1;transition:transform .14s ease,opacity .14s ease}
+.login-tabs .tab:active svg{transform:scale(.78);opacity:.7}
+.login-tabs .tab:active{background:rgba(255,255,255,.14)}
+.login-tabs .tab.active:active{background:#06AD56}
+.login-tabs .tab:hover{color:#fff;background:rgba(255,255,255,.08)}
+.login-tabs .tab.active{background:#07C160;color:#fff;box-shadow:none}
+.login-tabs .tab:focus-visible{outline:2px solid #7ef0b0;outline-offset:2px}
+.login-pane{order:1;width:100%;min-width:0;height:310px;padding:16px;overflow-y:auto;scrollbar-width:thin;background:rgba(255,255,255,.025);border:1px solid rgba(7,193,96,.4);border-radius:12px 12px 0 0}
+#panePwd form{height:100%;display:flex;flex-direction:column;justify-content:space-evenly}
+.login-tip{text-align:center;font-size:.76rem;color:rgba(255,255,255,.6);margin-top:12px;line-height:1.6}
+.qr-wrap{position:relative;display:flex;align-items:center;justify-content:center;margin:0 0 12px}
+.qr-box{width:200px;height:200px;background:#fff;border-radius:14px;padding:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.qr-box canvas,.qr-box img{width:176px!important;height:176px!important}
+.qr-overlay{position:absolute;left:50%;top:0;transform:translateX(-50%);width:200px;height:200px;border:0;border-radius:14px;background:rgba(4,25,16,.90);color:#fff;font-size:.9rem;font-weight:650;line-height:1.8;white-space:pre-line;cursor:pointer;backdrop-filter:blur(5px)}
+.qr-overlay:disabled{cursor:default;opacity:1}
+.qr-overlay[hidden]{display:none}
+.mini-btn{padding:9px 14px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:10px;font-size:.82rem;font-weight:600;cursor:pointer;transition:.2s}
+.mini-btn:hover{background:rgba(7,193,96,.15);border-color:rgba(7,193,96,.5)}
+.mini-btn:disabled{opacity:.5;cursor:not-allowed}
+.sms-code-group{display:flex;gap:8px;align-items:stretch}
+.sms-code-group input{flex:1;min-width:0}
+.sms-code-group .mini-btn{flex:0 0 auto;min-width:104px;text-align:center;white-space:nowrap}
 /* ===== 介绍区/卡片 ===== */
 .cards{transition:transform .25s ease-out}
 .fcard{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-align:center;color:#fff;
@@ -85,11 +111,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 .dots{display:flex;gap:8px;margin-top:24px;z-index:2}
 .dot{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.35);cursor:pointer;transition:all .3s;border:none;padding:0}
 .dot.active{background:#fff;width:28px;border-radius:5px}
-@media(max-width:820px){.split{flex-direction:column;width:min(440px,94vw);min-height:auto}
-  .intro-panel{padding:36px 30px}
-  .login-panel{padding:34px}
-  .carousel{min-height:230px}
-  .slides{height:230px}}
+@media(max-width:820px){body{overflow:auto}.split{width:min(440px,94vw);min-height:auto}
+  .intro-panel{display:none}
+  .login-panel{padding:28px 22px;border-left:0}}
 .login-card{animation:fadeIn .6s ease}
 /* ===== 忘记密码弹窗 ===== */
 .modal-mask{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -101,14 +125,25 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
 .modal-head .x{background:none;border:none;color:#fff;font-size:1.6rem;line-height:1;cursor:pointer;opacity:.9}
 .modal-head .x:hover{opacity:1}
 .modal-body{padding:22px;color:#334155;font-size:.88rem;line-height:1.7}
-.modal-body code{background:#f1f5f9;padding:2px 6px;border-radius:6px;color:#0f766e;font-size:.8rem}
-.method{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-top:14px}
-.m-title{font-weight:700;color:#0f172a;margin-bottom:8px}
-.method pre{background:#0f172a;color:#7ef0b0;padding:12px 14px;border-radius:10px;overflow:auto;font-size:.8rem;line-height:1.5}
-.m-tip{margin-top:8px;color:#64748b;font-size:.82rem}
-.modal-foot{padding:0 22px 22px;text-align:right}
+.recovery-tip{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px;color:#166534;margin-bottom:16px}
+.recovery-label{display:block;color:#475569;font-size:.8rem;font-weight:600;margin:12px 0 6px}
+.recovery-input{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#0f172a;caret-color:#07C160;font-size:.9rem}
+.recovery-input:focus{outline:none;border-color:#07C160;box-shadow:0 0 0 3px rgba(7,193,96,.15)}
+.recovery-code-row{display:flex;gap:8px}
+.recovery-code-row .recovery-input{flex:1;min-width:0}
+.recovery-send{flex:0 0 auto;padding:0 14px;border:1px solid #07C160;border-radius:9px;background:#f0fdf4;color:#059669;font-weight:600;cursor:pointer;white-space:nowrap}
+.recovery-send:disabled{opacity:.5;cursor:not-allowed}
+.recovery-msg{min-height:22px;margin-top:10px;color:#dc2626;font-size:.8rem}
+.recovery-channels{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.fch-btn{padding:8px 16px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#475569;font-weight:600;font-size:.85rem;cursor:pointer;transition:all .15s}
+.fch-btn:hover{border-color:#07C160;color:#059669}
+.fch-btn.active{background:linear-gradient(90deg,#07C160,#06AD56);color:#fff;border-color:transparent}
+.recovery-sent-hint{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:9px;padding:8px 12px;color:#166534;font-size:.82rem;margin:8px 0}
+.modal-foot{padding:0 22px 22px;display:flex;justify-content:flex-end;gap:8px}
+.btn-cancel{padding:9px 22px;background:#fff;color:#475569;border:1px solid #cbd5e1;border-radius:10px;font-weight:600;cursor:pointer}
 .btn-ok{padding:9px 22px;background:linear-gradient(90deg,#07C160,#06AD56);color:#fff;border:none;border-radius:10px;font-weight:600;cursor:pointer;transition:opacity .2s}
 .btn-ok:hover{opacity:.92}
+.btn-ok:disabled{opacity:.55;cursor:not-allowed}
 </style></head><body>
 <div class="bg">
   <div class="bubble"></div><div class="bubble"></div><div class="bubble"></div><div class="bubble"></div>
@@ -130,43 +165,101 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micr
       <div class="login-card">
         <div class="login-head">
           <img src="/logo.svg" alt="Logo">
-          <h2>管理面板登录</h2>
-          <p>欢迎使用 Linux 微信运维管理面板</p>
+          <div class="login-head-text">
+            <h2>管理面板登录</h2>
+            <p>欢迎使用 Linux 微信运维管理面板</p>
+          </div>
         </div>
+        <div class="login-tabs" id="loginTabs">
+          <button type="button" class="tab active" data-tab="pwd" onclick="switchTab('pwd')" aria-label="密码登录" title="密码登录"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></button>
+          <button type="button" class="tab" data-tab="sms" style="display:none" onclick="switchTab('sms')" aria-label="手机登录" title="手机登录"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M10 5h4M11 18h2"/></svg></button>
+          <button type="button" class="tab" data-tab="scan" style="display:none" onclick="switchTab('scan')" aria-label="扫码登录" title="扫码登录"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14h1M14 20v1h7v-4"/></svg></button>
+          <button type="button" class="tab" data-tab="passkey" style="display:none" onclick="switchTab('passkey')" aria-label="Passkey 直接登录" title="Passkey 直接登录"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m11 12 9-9m-3 3 3 3m-6 0 3 3"/></svg></button>
+        </div>
+
+        <!-- 密码登录 -->
+        <div class="login-pane" id="panePwd">
         <form onsubmit="login(event)" novalidate>
           <div class="form-group">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-            <input type="password" id="pwd" placeholder="请输入面板管理密码" autofocus aria-label="面板管理密码" autocomplete="current-password">
+            <input type="password" id="pwd" placeholder="请输入面板管理密码" autofocus aria-label="面板管理密码" autocomplete="current-password" onkeydown="checkCapsLock(event)" onkeyup="checkCapsLock(event)" onfocus="checkCapsLock(event)" onblur="document.getElementById('pwdCaps').style.display='none'">
             <button type="button" class="eye" onclick="togglePwd()" aria-label="显示/隐藏密码"><svg id="eyeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg></button>
           </div>
+          <div class="caps-tip" id="pwdCaps" style="display:none">大写锁定已开启，请检查输入法。</div>
           <div class="login-extra">
             <label class="remember"><input type="checkbox" id="remember"> 记住我</label>
-            <a class="forgot" onclick="openForgot()">忘记密码？</a>
+            <a class="forgot" id="forgotLink" onclick="openForgot()" style="display:none">忘记密码？</a>
           </div>
           <button type="submit" class="login-btn" id="loginBtn">登  录</button>
           <div class="error-msg" id="error"></div>
         </form>
+        </div>
+
+        <!-- 短信登录（无密码，仅已绑定手机号） -->
+        <div class="login-pane" id="paneSms" style="display:none">
+          <p class="login-tip" style="margin:4px 0 14px" id="smsLoginTip">请输入已绑定的手机号，验证一致后才会发送验证码</p>
+          <div class="form-group">
+            <input type="tel" id="smsLoginPhone" inputmode="numeric" maxlength="11" placeholder="请输入绑定的手机号" autocomplete="off" style="caret-color:#07C160">
+          </div>
+          <div class="form-group sms-code-group">
+            <input type="text" id="smsLoginCode" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code" style="letter-spacing:8px;text-align:center;font-size:1.25rem;caret-color:#07C160">
+            <button type="button" class="mini-btn" id="smsSendBtn" onclick="smsLoginSend()">获取验证码</button>
+          </div>
+          <button type="button" class="login-btn" id="smsLoginBtn" style="padding:9px" onclick="smsLoginSubmit()">登 录</button>
+          <div class="error-msg" id="smsError"></div>
+          <p class="login-tip">手机登录仅对已在账号管理中绑定手机号的用户开放。</p>
+        </div>
+
+        <!-- Passkey 独立登录 -->
+        <div class="login-pane" id="panePasskey" style="display:none">
+          <div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;text-align:center;padding:0">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="#7ef0b0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m11 12 9-9m-3 3 3 3m-6 0 3 3"/></svg>
+            <h3 style="color:#fff;font-size:1.05rem;margin:0">Passkey 直接登录</h3>
+            <p class="login-tip" style="margin:0">使用设备指纹、面容或 PIN 验证身份，无需输入密码。</p>
+            <button type="button" class="login-btn" id="waStandalone" onclick="webauthnStandaloneLogin()" style="display:flex;align-items:center;justify-content:center;gap:7px"></button>
+            <div class="error-msg" id="passkeyError"></div>
+          </div>
+        </div>
+
+        <!-- 扫码登录 -->
+        <div class="login-pane" id="paneScan" style="display:none">
+          <div class="qr-wrap"><div class="qr-box" id="qrBox" title="请用微信扫码登录"><div style="font-size:.78rem;color:#94a3b8;text-align:center">点击下方按钮<br>获取登录二维码</div></div><button type="button" class="qr-overlay" id="qrOverlay" onclick="scanStart()" hidden></button></div>
+          <p class="login-tip" id="scanStatus">使用手机微信或相机扫码，在手机页面确认后即可登录</p>
+          <button type="button" class="mini-btn" id="scanStartBtn" style="width:100%" onclick="scanStart()">获取 / 刷新二维码</button>
+          <div class="error-msg" id="scanError"></div>
+        </div>
       </div>
     </div>
   </div>
 </div>
-<div id="forgotModal" class="modal-mask" hidden onclick="if(event.target===this)closeForgot()">
-  <div class="modal">
-    <div class="modal-head"><h3>忘记密码？</h3><button class="x" onclick="closeForgot()" aria-label="关闭">×</button></div>
+<div id="forgotModal" class="modal-mask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="forgotTitle">
+    <div class="modal-head"><h3 id="forgotTitle">找回登录密码</h3><button class="x" onclick="closeForgot()" aria-label="关闭">×</button></div>
     <div class="modal-body">
-      <p>管理面板密码以明文保存在服务器 <code>/wechat/www/config/.panel_passwd</code>，可通过以下任一方式重置：</p>
-      <div class="method">
-        <div class="m-title">① SSH 登录服务器后重置</div>
-        <pre>ssh root@你的服务器IP
-echo '你的新密码' &gt; /wechat/www/config/.panel_passwd</pre>
-        <p class="m-tip">保存后立即生效，刷新页面即可用新密码登录。</p>
+      <div class="recovery-tip" id="forgotPhone">正在检查可用的找回方式...</div>
+      <div id="forgotChannels" class="recovery-channels" style="display:none"></div>
+      <div id="forgotFields" style="display:none">
+        <label class="recovery-label" for="forgotIdentifier" id="forgotIdentifierLabel">手机号</label>
+        <div class="recovery-code-row">
+          <input class="recovery-input" id="forgotIdentifier" type="text" autocomplete="off" placeholder="请输入与账号绑定一致的信息">
+          <button type="button" class="recovery-send" id="forgotSendBtn" onclick="forgotSend()">获取验证码</button>
+        </div>
+        <div class="recovery-sent-hint" id="forgotSentHint" style="display:none"></div>
+        <label class="recovery-label" for="forgotCode">验证码</label>
+        <div class="recovery-code-row">
+          <input class="recovery-input" id="forgotCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="请输入 6 位验证码">
+        </div>
+        <label class="recovery-label" for="forgotNewPassword">新密码</label>
+        <input class="recovery-input" id="forgotNewPassword" type="password" autocomplete="new-password" placeholder="至少 8 位">
+        <label class="recovery-label" for="forgotConfirmPassword">确认新密码</label>
+        <input class="recovery-input" id="forgotConfirmPassword" type="password" autocomplete="new-password" placeholder="再次输入新密码">
       </div>
-      <div class="method">
-        <div class="m-title">② 让小龙虾（OpenClaw）帮你改</div>
-        <p class="m-tip">在微信 / QQ 里直接对小龙虾说：<b>“把面板管理密码改成 XXX”</b>，它会调用工具写入上面的密码文件。</p>
-      </div>
+      <div class="recovery-msg" id="forgotMsg"></div>
     </div>
-    <div class="modal-foot"><button class="btn-ok" onclick="closeForgot()">知道了</button></div>
+    <div class="modal-foot">
+      <button type="button" class="btn-cancel" onclick="closeForgot()">取消</button>
+      <button type="button" class="btn-ok" id="forgotResetBtn" onclick="forgotReset()" style="display:none">确认重置</button>
+    </div>
   </div>
 </div>
 <script>
@@ -174,9 +267,27 @@ var _phase1Token='';
 var _factors=null;    // phase=1 返回的因子列表
 var _authChallenge='';// WebAuthn challenge（MFA 阶段用）
 var _smsSent=false;   // SMS 是否已发过
+var _loginCooldownTimer=null;
 
+function checkCapsLock(e){
+  var hint=document.getElementById('pwdCaps');
+  hint.style.display=e.getModifierState&&e.getModifierState('CapsLock')?'block':'none';
+}
+function startLoginCooldown(seconds){
+  clearInterval(_loginCooldownTimer);
+  var remaining=Math.max(1,parseInt(seconds,10)||1);
+  var b=document.getElementById('loginBtn');b.disabled=true;
+  function tick(){
+    var err=document.getElementById('error');
+    if(remaining<=0){clearInterval(_loginCooldownTimer);_loginCooldownTimer=null;b.disabled=false;err.style.display='none';return;}
+    var min=Math.floor(remaining/60),sec=remaining%60;
+    err.textContent='尝试次数过多，请在 '+(min?min+' 分 ':'')+sec+' 秒后再试';err.style.display='block';
+    remaining--;
+  }
+  tick();_loginCooldownTimer=setInterval(tick,1000);
+}
 // ── 入口：form onsubmit 统一走 login() ──
-function login(e){e.preventDefault();
+function login(e){e.preventDefault();if(_loginCooldownTimer)return;
 var err=document.getElementById('error');err.style.display='none';
 if(_phase1Token){_phase2Or3Submit();return;}
 var p=document.getElementById('pwd').value;
@@ -192,14 +303,17 @@ if(d.success){
   if(Object.keys(_factors).length===0){
     // 没绑任何 2FA → 直接登录
     b.textContent='登录成功 ✓';
-    setTimeout(function(){location.href='/'},350);return;
+    _afterLogin();return;
   }
   // 有 2FA
   _phase1Token=d.phase1_token;
   _enterFactorPicker();
 }else{
   b.textContent='登  录';
-  err.textContent=d.error||'密码错误，请重试';err.style.display='block';
+  if(d.retry_after){startLoginCooldown(d.retry_after);return;}
+  var msg=d.error||'密码错误，请重试';
+  if(d.fail_count)msg+='（连续第 '+d.fail_count+' 次）';
+  err.textContent=msg;err.style.display='block';
   document.getElementById('pwd').focus();document.getElementById('pwd').select();
 }
 }).catch(function(){
@@ -223,7 +337,7 @@ function _enterFactorPicker(){
     btns.push('<button type="button" class="ftr-btn" onclick="_enterTotp()"><span class="ftr-ico">📱</span>TOTP 验证码<small>Google/Microsoft Authenticator</small></button>');
   }
   if(_factors.webauthn){
-    btns.push('<button type="button" class="ftr-btn" onclick="_enterWebAuthnMfa()"><span class="ftr-ico">🔑</span>Passkey / 指纹<small>FIDO2 / Touch ID / Face ID</small></button>');
+    btns.push('<button type="button" class="ftr-btn" onclick="_enterWebAuthnMfa()"><span class="ftr-ico"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m11 12 9-9m-3 3 3 3m-6 0 3 3"/></svg></span>Passkey / 指纹<small>FIDO2 / Touch ID / Face ID</small></button>');
   }
   if(_factors.sms){
     btns.push('<button type="button" class="ftr-btn" onclick="_enterSms()"><span class="ftr-ico">📧</span>手机验证码<small>'+(_factors.sms.phone_masked||'')+'</small></button>');
@@ -299,7 +413,7 @@ function _enterWebAuthnMfa(){
     if(!d.success){_showFatalError(d.msg||'Passkey 不可用');return;}
     _authChallenge=d.challenge;
     // 用 credentials.get 让浏览器弹原生 Passkey 选择
-    var opts=d.options;
+    var opts=_webauthnRequestOptions(d.options);
     return navigator.credentials.get({publicKey:opts});
   }).then(function(cred){
     if(!cred)return Promise.reject({__cancel:true});
@@ -328,7 +442,7 @@ function _smsStageSend(){
   document.querySelector('.login-head p').textContent='验证码将发送到 '+phone;
   document.getElementById('loginBtn').textContent='发送中...';
   document.getElementById('loginBtn').disabled=true;
-  fetch('/api/sms_login_send',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''})
+  fetch('/api/sms_login_send',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'phone='+encodeURIComponent(_factors.sms.phone||'')})
   .then(function(r){return r.json()}).then(function(d){
     var err=document.getElementById('error');
     if(!d.success){
@@ -373,7 +487,7 @@ function _afterFactorVerify(d,inputElId,btnText){
   var err=document.getElementById('error');
   if(d.success){
     var b=document.getElementById('loginBtn');b.textContent='登录成功 ✓';
-    setTimeout(function(){location.href='/'},350);return;
+    _afterLogin();return;
   }
   if(d.error&&d.error.indexOf('已过期')>=0){_backToPassword(true,d.error);return;}
   err.textContent=d.error||d.msg||'验证失败';err.style.display='block';
@@ -388,7 +502,6 @@ function _showFatalError(msg){
 
 // ── 返回密码阶段 ──
 function _backToPassword(force,msg){
-  if(!force&&_phase1Token){if(!confirm('返回密码阶段？当前验证进度将失效'))return;}
   _phase1Token='';_factors=null;_smsSent=false;
   ['totpGroup','smsGroup','factorPicker'].forEach(function(id){var x=document.getElementById(id);if(x)x.remove();});
   var pwdGroup=document.querySelector('#pwd').closest('.form-group');pwdGroup.style.display='';
@@ -403,29 +516,39 @@ function _backToPassword(force,msg){
 }
 
 // ── Passkey 独立登录入口（无需密码） ──
+function setPasskeyButton(btn,state){
+  if(state==='loading'){btn.textContent='正在获取 Passkey...';return;}
+  if(state==='success'){btn.textContent='Passkey 登录成功';return;}
+  btn.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m11 12 9-9m-3 3 3 3m-6 0 3 3"/></svg><span>用 Passkey 直接登录</span>';
+}
+function setPasskeyError(msg){
+  var err=document.getElementById('passkeyError');
+  err.textContent=msg||'';err.style.display=msg?'block':'none';
+}
 function webauthnStandaloneLogin(){
   if(!navigator.credentials){
-    showAlert('当前浏览器不支持 Passkey / WebAuthn','error');return;
+    setPasskeyError('当前浏览器不支持 Passkey，请使用其他登录方式');return;
   }
-  var btn=document.getElementById('waStandalone');btn.disabled=true;btn.textContent='⏳ 获取 Passkey...';
+  setPasskeyError('');
+  var btn=document.getElementById('waStandalone');btn.disabled=true;setPasskeyButton(btn,'loading');
   fetch('/api/webauthn_login_options?_t='+Date.now())
   .then(function(r){return r.json()}).then(function(d){
-    if(!d.success){btn.disabled=false;btn.textContent='🔑 用 Passkey 直接登录';alert(d.msg||'Passkey 不可用');return;}
-    return navigator.credentials.get({publicKey:d.options}).then(function(cred){
+    if(!d.success){btn.disabled=false;setPasskeyButton(btn);setPasskeyError(d.msg||d.error||'Passkey 暂不可用');return;}
+    return navigator.credentials.get({publicKey:_webauthnRequestOptions(d.options)}).then(function(cred){
       if(!cred)return Promise.reject({__cancel:true});
       var credObj={type:cred.type,id:cred.id,rawId:_bufToB64(cred.rawId),response:{authenticatorData:_bufToB64(cred.response.authenticatorData),clientDataJSON:_bufToB64(cred.response.clientDataJSON),signature:_bufToB64(cred.response.signature),userHandle:_bufToB64(cred.response.userHandle)}};
       return fetch('/api/webauthn_login_verify',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
         body:'challenge='+encodeURIComponent(d.challenge)+'&credential='+encodeURIComponent(JSON.stringify(credObj))}).then(function(r){return r.json();});
     }).then(function(d){
       btn.disabled=false;
-      if(d.success){btn.textContent='✅ Passkey 登录成功';setTimeout(function(){location.href='/'},350);}
-      else alert(d.error||d.msg||'Passkey 登录失败');
+      if(d.success){setPasskeyButton(btn,'success');_afterLogin();}
+      else{setPasskeyButton(btn);setPasskeyError(d.error||d.msg||'Passkey 登录失败');}
     });
   }).catch(function(e){
-    btn.disabled=false;btn.textContent='🔑 用 Passkey 直接登录';
+    btn.disabled=false;setPasskeyButton(btn);
     if(e&&e.__cancel)return;
     if(e&&e.name==='NotAllowedError')return;  // 用户取消，静默
-    alert('Passkey 登录失败: '+(e.message||e));
+    setPasskeyError('Passkey 登录失败：'+(e.message||e));
   });
 }
 
@@ -434,23 +557,332 @@ function _bufToB64(buf){
   var bin='';for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
   return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
+function _b64ToBuf(value){
+  if(typeof value!=='string')return value;
+  var base64=value.replace(/-/g,'+').replace(/_/g,'/');
+  while(base64.length%4)base64+='=';
+  var binary=atob(base64);
+  var bytes=new Uint8Array(binary.length);
+  for(var i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  return bytes;
+}
+function _webauthnRequestOptions(options){
+  if(!options||typeof options!=='object')throw new Error('Passkey 登录参数无效');
+  var converted=Object.assign({},options);
+  converted.challenge=_b64ToBuf(options.challenge);
+  converted.allowCredentials=(options.allowCredentials||[]).map(function(credential){
+    return Object.assign({},credential,{id:_b64ToBuf(credential.id)});
+  });
+  return converted;
+}
 
 function togglePwd(){var i=document.getElementById('pwd'),e=document.getElementById('eyeIcon');if(i.type==='password'){i.type='text';e.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L14.12 5.636m-4.242 0a3 3 0 114.243 4.243M5.636 5.636a9.97 9.97 0 00-1.563 3.03A9.97 9.97 0 005.636 18.36m9.72-9.72A9.97 9.97 0 0018.36 5.636m-9.72 9.72L5.636 5.636"/>'}else{i.type='password';e.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>'}}
-function openForgot(){document.getElementById('forgotModal').hidden=false;document.body.style.overflow='hidden'}
-function closeForgot(){document.getElementById('forgotModal').hidden=true;document.body.style.overflow=''}
+var _forgotTimer=null;
+var RECOVERY_CHANNELS={
+  phone:  {label:'手机验证码', placeholder:'请输入与账号绑定一致的手机号'},
+  email:  {label:'邮箱',       placeholder:'请输入接收通知的邮箱地址'},
+  wechat: {label:'微信',       placeholder:'请输入接收通知的微信 ID（@im.wechat 结尾）'}
+};
+var _forgotChannel='phone';
+var _forgotChannels=[];
+function _forgotMessage(text,isSuccess){
+  var msg=document.getElementById('forgotMsg');
+  msg.textContent=text||'';msg.style.color=isSuccess?'#059669':'#dc2626';
+}
+function _renderForgotChannels(){
+  var box=document.getElementById('forgotChannels');box.innerHTML='';
+  _forgotChannels.forEach(function(ch){
+    var meta=RECOVERY_CHANNELS[ch];if(!meta)return;
+    var b=document.createElement('button');
+    b.type='button';b.className='fch-btn'+(ch===_forgotChannel?' active':'');
+    b.textContent=meta.label;
+    b.onclick=function(){_forgotChannel=ch;_renderForgotChannels();_forgotSelectChannel();};
+    box.appendChild(b);
+  });
+  box.style.display='flex';
+}
+function _forgotSelectChannel(){
+  var meta=RECOVERY_CHANNELS[_forgotChannel]||{};
+  document.getElementById('forgotIdentifierLabel').textContent=meta.label||'身份信息';
+  var inp=document.getElementById('forgotIdentifier');
+  inp.placeholder=meta.placeholder||'';inp.value='';
+  document.getElementById('forgotSentHint').style.display='none';
+  document.getElementById('forgotCode').value='';
+  document.getElementById('forgotFields').style.display='';
+  document.getElementById('forgotResetBtn').style.display='none';
+}
+function openForgot(){
+  if(_forgotTimer){clearInterval(_forgotTimer);_forgotTimer=null;}
+  document.getElementById('forgotModal').hidden=false;document.body.style.overflow='hidden';
+  document.getElementById('forgotFields').style.display='none';
+  document.getElementById('forgotChannels').style.display='none';
+  document.getElementById('forgotSentHint').style.display='none';
+  var resetBtn=document.getElementById('forgotResetBtn');
+  resetBtn.style.display='none';resetBtn.textContent='确认重置';resetBtn.disabled=false;resetBtn.onclick=forgotReset;
+  document.getElementById('forgotPhone').textContent='正在检查可用的找回方式...';
+  ['forgotIdentifier','forgotCode','forgotNewPassword','forgotConfirmPassword'].forEach(function(id){var e=document.getElementById(id);if(e)e.value='';});
+  _forgotMessage('');
+  var sendBtn=document.getElementById('forgotSendBtn');sendBtn.disabled=false;sendBtn.textContent='获取验证码';
+  fetch('/api/login_security',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+    _forgotChannels=(d&&d.success&&d.recovery_channels)||[];
+    if(!_forgotChannels.length){
+      document.getElementById('forgotPhone').textContent='暂无可用于找回密码的方式，请联系管理员处理';
+      return;
+    }
+    if(_forgotChannels.indexOf(_forgotChannel)<0)_forgotChannel=_forgotChannels[0];
+    document.getElementById('forgotPhone').textContent='请选择找回方式，并输入与账号绑定一致的信息，验证通过后才会发送验证码';
+    _renderForgotChannels();
+    _forgotSelectChannel();
+  }).catch(function(){document.getElementById('forgotPhone').textContent='无法检查找回方式，请检查网络后重试';});
+}
+function closeForgot(){
+  if(_forgotTimer){clearInterval(_forgotTimer);_forgotTimer=null;}
+  document.getElementById('forgotModal').hidden=true;document.body.style.overflow='';
+}
+function forgotSend(){
+  var identifier=document.getElementById('forgotIdentifier').value.trim();
+  var label=(RECOVERY_CHANNELS[_forgotChannel]||{}).label||'身份信息';
+  if(!identifier){_forgotMessage('请输入'+label);return;}
+  var btn=document.getElementById('forgotSendBtn');btn.disabled=true;btn.textContent='发送中...';_forgotMessage('');
+  var body='channel='+encodeURIComponent(_forgotChannel)+'&identifier='+encodeURIComponent(identifier);
+  fetch('/api/recovery_send',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
+  .then(function(r){return r.json()}).then(function(d){
+    if(d.success){
+      _forgotMessage('验证码已发送，10 分钟内有效',true);
+      var hint=document.getElementById('forgotSentHint');
+      hint.textContent='验证码已发送至 '+(d.masked||'');hint.style.display='block';
+      document.getElementById('forgotResetBtn').style.display='';
+      document.getElementById('forgotCode').focus();
+      var cd=60;
+      _forgotTimer=setInterval(function(){
+        cd--;
+        if(cd<=0){clearInterval(_forgotTimer);_forgotTimer=null;btn.disabled=false;btn.textContent='获取验证码';}
+        else btn.textContent=cd+'s 后重发';
+      },1000);btn.textContent=cd+'s 后重发';
+    }else{btn.disabled=false;btn.textContent='获取验证码';_forgotMessage(d.error||d.msg||'验证码发送失败');}
+  }).catch(function(){btn.disabled=false;btn.textContent='获取验证码';_forgotMessage('网络连接失败，请稍后重试');});
+}
+function forgotReset(){
+  var identifier=document.getElementById('forgotIdentifier').value.trim();
+  var code=document.getElementById('forgotCode').value.trim();
+  var next=document.getElementById('forgotNewPassword').value;
+  var confirm=document.getElementById('forgotConfirmPassword').value;
+  if(!/^\d{6}$/.test(code)){_forgotMessage('请输入 6 位数字验证码');return;}
+  if(next.length<8){_forgotMessage('新密码至少需要 8 位');return;}
+  if(next!==confirm){_forgotMessage('两次输入的新密码不一致');return;}
+  var btn=document.getElementById('forgotResetBtn');btn.disabled=true;btn.textContent='重置中...';_forgotMessage('');
+  var body='channel='+encodeURIComponent(_forgotChannel)+'&identifier='+encodeURIComponent(identifier)+
+           '&code='+encodeURIComponent(code)+'&new_password='+encodeURIComponent(next)+'&confirm_password='+encodeURIComponent(confirm);
+  fetch('/api/recovery_reset',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
+  .then(function(r){return r.json()}).then(function(d){
+    if(d.success){
+      if(_forgotTimer){clearInterval(_forgotTimer);_forgotTimer=null;}
+      document.getElementById('forgotFields').style.display='none';
+      document.getElementById('forgotChannels').style.display='none';
+      document.getElementById('forgotPhone').textContent='登录密码已重置';
+      _forgotMessage('请使用新密码重新登录',true);
+      btn.disabled=false;btn.textContent='完成';btn.onclick=closeForgot;
+    }else{btn.disabled=false;btn.textContent='确认重置';_forgotMessage(d.error||d.msg||'密码重置失败');}
+  }).catch(function(){btn.disabled=false;btn.textContent='确认重置';_forgotMessage('网络连接失败，请稍后重试');});
+}
+
+// ═══════════════════════════════════════════════════════════
+//  登录方式切换（密码 / 短信 / 扫码）
+// ═══════════════════════════════════════════════════════════
+var _scanToken='';
+var _scanTimer=null;
+
+// 切走密码 tab 时清理 MFA 中间态（因子选择器 / 各阶段输入框）
+function _resetPwdMfaState(){
+  _phase1Token='';_factors=null;_smsSent=false;
+  ['totpGroup','smsGroup','factorPicker'].forEach(function(id){var x=document.getElementById(id);if(x)x.remove();});
+  var pwdGroup=document.querySelector('#pwd').closest('.form-group');if(pwdGroup)pwdGroup.style.display='';
+  var le=document.querySelector('.login-extra');if(le)le.style.display='';
+  var pwd=document.getElementById('pwd');if(pwd)pwd.disabled=false;
+  var lb=document.getElementById('loginBtn');
+  if(lb){lb.disabled=!!_loginCooldownTimer;lb.style.opacity='';lb.onclick=null;lb.textContent='登  录';lb.classList.remove('loading');}
+  var h=document.querySelector('.login-head h2');if(h)h.textContent='管理面板登录';
+  var p=document.querySelector('.login-head p');if(p)p.textContent='欢迎使用 Linux 微信运维管理面板';
+  var e=document.getElementById('error');if(e)e.style.display='none';
+}
+function _loginDestination(){
+  try{
+    var next=new URLSearchParams(location.search).get('next')||'/';
+    if(next.charAt(0)==='/'&&next.charAt(1)!=='/'&&next.indexOf('://')<0&&next.indexOf('\\')<0)return next;
+  }catch(e){}
+  return '/';
+}
+function _afterLogin(){setTimeout(function(){location.href=_loginDestination();},350);}
+function initTabs(){
+  var tabs=Array.prototype.slice.call(document.querySelectorAll('.login-tabs .tab'));
+  var list=document.getElementById('loginTabs');
+  if(list)list.setAttribute('aria-orientation','horizontal');
+  tabs.forEach(function(tab){
+    tab.setAttribute('role','tab');
+    tab.setAttribute('aria-selected',tab.classList.contains('active')?'true':'false');
+  });
+}
+function switchTab(tab){
+  ['pwd','sms','scan','passkey'].forEach(function(t){
+    var pane=document.getElementById('pane'+t.charAt(0).toUpperCase()+t.slice(1));
+    if(pane)pane.style.display=(t===tab?'':'none');
+    var btn=document.querySelector('.login-tabs .tab[data-tab="'+t+'"]');
+    if(btn){btn.classList.toggle('active',t===tab);btn.setAttribute('aria-selected',t===tab?'true':'false');}
+  });
+  if(tab!=='pwd')_resetPwdMfaState();
+  ['smsError','scanError'].forEach(function(id){var x=document.getElementById(id);if(x)x.style.display='none';});
+  if(tab==='scan'&&!_scanToken){scanStart();}
+}
+
+// ── 短信登录（无密码，仅已绑定手机号）──
+function smsLoginSend(){
+  var btn=document.getElementById('smsSendBtn');var err=document.getElementById('smsError');
+  var phone=document.getElementById('smsLoginPhone').value.trim();
+  if(!/^1[3-9]\d{9}$/.test(phone)){err.style.color='';err.textContent='请输入正确的 11 位手机号';err.style.display='block';return;}
+  err.style.display='none';btn.disabled=true;btn.textContent='发送中...';
+  fetch('/api/sms_login_send',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'phone='+encodeURIComponent(phone)})
+  .then(function(r){return r.json()}).then(function(d){
+    if(d.success){
+      var cd=60;btn.textContent=cd+'s 后重发';
+      var t=setInterval(function(){
+        cd--;
+        if(cd<=0){clearInterval(t);btn.disabled=false;btn.textContent='获取验证码';}
+        else btn.textContent=cd+'s 后重发';
+      },1000);
+      err.style.color='#22c55e';err.textContent='验证码已发送至 '+(d.masked||'')+'，10 分钟内有效';err.style.display='block';
+      var tip=document.getElementById('smsLoginTip');if(tip&&d.masked)tip.textContent='验证码已发送至 '+d.masked;
+      document.getElementById('smsLoginCode').focus();
+    } else {
+      btn.disabled=false;btn.textContent='获取验证码';
+      err.style.color='';err.textContent=d.msg||d.error||'发送失败';err.style.display='block';
+    }
+  }).catch(function(){btn.disabled=false;btn.textContent='获取验证码';err.style.color='';err.textContent='网络连接失败';err.style.display='block';});
+}
+function smsLoginSubmit(){
+  var code=document.getElementById('smsLoginCode').value.trim();
+  var err=document.getElementById('smsError');
+  if(!/^\d{6}$/.test(code)){err.style.color='';err.textContent='请输入 6 位数字验证码';err.style.display='block';return;}
+  var b=document.getElementById('smsLoginBtn');
+  b.classList.add('loading');b.textContent='验证中...';err.style.display='none';
+  fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'phase=sms_login&sms_code='+encodeURIComponent(code)})
+  .then(function(r){return r.json()}).then(function(d){
+    b.classList.remove('loading');
+    if(d.success){b.textContent='登录成功 ✓';_afterLogin();}
+    else{b.textContent='登 录';err.style.color='';err.textContent=d.error||d.msg||'验证失败';err.style.display='block';}
+  }).catch(function(){b.classList.remove('loading');b.textContent='登 录';err.style.color='';err.textContent='网络连接失败';err.style.display='block';});
+}
+
+// ── 扫码登录 ──
+function _loadQRCode(cb){
+  if(window.QRCode){cb();return;}
+  var s=document.createElement('script');
+  s.src='https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js';
+  s.onload=function(){cb();};
+  s.onerror=function(){cb(new Error('二维码库加载失败'));};
+  document.head.appendChild(s);
+}
+function _renderQR(text){
+  var box=document.getElementById('qrBox');if(!box)return;
+  box.innerHTML='';box.title='请用微信扫码登录';
+  try{
+    new QRCode(box,{text:text,width:176,height:176,colorDark:'#0a5232',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.H});
+    box.querySelectorAll('img,canvas').forEach(function(el){el.title='请用微信扫码登录';el.removeAttribute('href');});
+  }catch(e){
+    box.innerHTML='<div style="font-size:.78rem;color:#94a3b8">二维码生成失败</div>';
+  }
+}
+function setQrOverlay(text,clickable){
+  var overlay=document.getElementById('qrOverlay');
+  overlay.hidden=!text;overlay.textContent=text||'';overlay.disabled=!clickable;
+}
+function scanStart(){
+  if(_scanTimer){clearInterval(_scanTimer);_scanTimer=null;}
+  _scanToken='';
+  var err=document.getElementById('scanError');var st=document.getElementById('scanStatus');var btn=document.getElementById('scanStartBtn');
+  err.style.display='none';btn.disabled=true;btn.textContent='生成中...';
+  st.textContent='正在生成二维码...';setQrOverlay('正在生成二维码...',false);
+  _loadQRCode(function(e){
+    if(e){st.textContent='二维码库加载失败';err.textContent='请检查网络后重试';err.style.display='block';setQrOverlay('加载失败\n点击重试',true);btn.disabled=false;btn.textContent='获取 / 刷新二维码';return;}
+    fetch('/api/scan_start',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''})
+    .then(function(r){return r.json()}).then(function(d){
+      if(d.success){
+        _scanToken=d.token;
+        _renderQR(d.scan_url);setQrOverlay('',false);
+        st.textContent='使用手机微信或相机扫码，在手机页面确认后登录';
+        btn.disabled=false;btn.textContent='刷新二维码';
+        scanPoll();
+      } else {
+        st.textContent='生成失败';setQrOverlay('生成失败\n点击重试',true);
+        err.textContent=d.error||d.msg||'生成二维码失败';err.style.display='block';
+        btn.disabled=false;btn.textContent='获取 / 刷新二维码';
+      }
+    }).catch(function(){st.textContent='网络连接失败';setQrOverlay('网络连接失败\n点击重试',true);btn.disabled=false;btn.textContent='获取 / 刷新二维码';});
+  });
+}
+function scanPoll(){
+  if(!_scanToken)return;
+  if(_scanTimer)clearInterval(_scanTimer);
+  _scanTimer=setInterval(function(){
+    if(!_scanToken)return;
+    fetch('/api/scan_status?token='+encodeURIComponent(_scanToken)+'&_t='+Date.now(),{cache:'no-store'})
+    .then(function(r){return r.json()}).then(function(d){
+      var st=document.getElementById('scanStatus');
+      if(!d||!d.success)return;
+      if(d.status==='pending'){setQrOverlay('',false);st.textContent='二维码有效期 '+(d.expires_in||'?')+' 秒 · 等待扫码...';}
+      else if(d.status==='notified'){st.textContent='已扫码 ✓ 请在手机页面点击「确认登录」';}
+      else if(d.status==='confirmed'){
+        clearInterval(_scanTimer);_scanTimer=null;
+        st.textContent='已确认 ✓ 正在登录...';setQrOverlay('已确认\n正在登录...',false);
+        fetch('/api/scan_login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+          body:'token='+encodeURIComponent(_scanToken)})
+        .then(function(r){return r.json()}).then(function(dd){
+          if(dd.success){st.textContent='登录成功 ✓';setQrOverlay('登录成功',false);_afterLogin();}
+          else{st.textContent='登录失败';setQrOverlay('登录失败\n点击刷新重试',true);var e=document.getElementById('scanError');e.textContent=dd.error||dd.msg||'登录失败';e.style.display='block';}
+        }).catch(function(){st.textContent='网络连接失败';setQrOverlay('网络连接失败\n点击重试',true);});
+      }
+      else if(d.status==='used'||d.status==='expired'){
+        clearInterval(_scanTimer);_scanTimer=null;_scanToken='';
+        var label=d.status==='expired'?'二维码已过期':'二维码已使用';
+        st.textContent=label+'，请点击二维码刷新';setQrOverlay(label+'\n点击刷新',true);
+      }
+    }).catch(function(){});
+  },2000);
+}
+
+// 页面加载：根据 /api/login_security 显示短信 / 扫码 tab
+function initLoginTabs(){
+  fetch('/api/login_security',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+    if(!d||!d.success)return;
+    var smsTab=document.querySelector('.login-tabs .tab[data-tab="sms"]');
+    if(smsTab&&d.enable_sms_login&&d.recovery_channels&&d.recovery_channels.indexOf('phone')>=0){
+      smsTab.style.display='';
+    }
+    var forgotLink=document.getElementById('forgotLink');
+    if(forgotLink){forgotLink.style.display=(d.recovery_channels&&d.recovery_channels.length)?'':'none';}
+    var scanTab=document.querySelector('.login-tabs .tab[data-tab="scan"]');
+    if(scanTab&&d.enable_scan_login){
+      scanTab.style.display='';
+      if(!d.scan_available){
+        scanTab.disabled=true;scanTab.style.opacity='.45';scanTab.style.cursor='not-allowed';
+        scanTab.title=d.scan_reason||'扫码登录暂不可用';
+      }
+    }
+  }).catch(function(){});
+  var sc=document.getElementById('smsLoginCode');
+  if(sc)sc.addEventListener('input',function(){if(this.value.length===6)smsLoginSubmit();});
+}
 
 // 页面加载：探测是否有已绑 WebAuthn（如果有就显示独立登录入口）
 (function(){
+  initTabs();
+  initLoginTabs();
+  try{if(new URLSearchParams(location.search).get('next'))document.querySelector('.login-head p').textContent='验证身份后返回扫码确认';}catch(e){}
   fetch('/api/webauthn_login_options').then(function(r){return r.json()}).then(function(d){
     if(d.success){
-      // WebAuthn 已可用 → 在登录表单下方插一个独立 Passkey 登录按钮
-      var btn=document.createElement('button');
-      btn.type='button';
-      btn.id='waStandalone';
-      btn.onclick=webauthnStandaloneLogin;
-      btn.style.cssText='width:100%;padding:10px;background:rgba(7,193,96,.08);border:1px dashed rgba(7,193,96,.5);color:#07C160;border-radius:8px;font-size:.85rem;font-weight:600;cursor:pointer;margin-top:10px;transition:.15s';
-      btn.innerHTML='🔑 用 Passkey 直接登录';
-      document.querySelector('.login-box form').insertAdjacentElement('beforeend',btn);
+      var tab=document.querySelector('.login-tabs .tab[data-tab="passkey"]');
+      if(tab)tab.style.display='';
+      setPasskeyButton(document.getElementById('waStandalone'));
     }
   }).catch(function(){});
 })();
@@ -469,7 +901,13 @@ function closeForgot(){document.getElementById('forgotModal').hidden=true;docume
      ['🛠️','一键运维工具','进程 / 端口 / 日志 / 清理等常用运维操作集于一处']],
     [['⚖️','维权助手','劳动纠纷自测向导，依《法律援助法》自动判定仲裁与法援资格，指引投诉渠道与欠薪线索反映平台'],
      ['📝','文书一键生成','自动生成仲裁申请书、被迫解除通知书、监察投诉书、法援申请表等法律文书'],
-     ['💡','AI 证据梳理','接入小龙虾 AI，从微信聊天记录中智能提炼劳动维权关键证据']]
+     ['💡','AI 证据梳理','接入小龙虾 AI，从微信聊天记录中智能提炼劳动维权关键证据']],
+    [['🔔','多渠道通知','服务离线、备份结果与配置变更，可通过已启用的通知渠道及时提醒'],
+     ['👤','账号集中管理','集中修改登录密码、绑定手机号和邮箱，统一管理登录与找回方式'],
+     ['☁️','网盘远程备份','备份文件可上传至已配置网盘并记录结果，便于异地保存']],
+    [['🩺','运行状态诊断','集中检查服务、端口与网络状态，辅助定位常见运行异常'],
+     ['🗒️','运维备忘','随手记录运维事项与临时信息，在面板中随时查阅'],
+     ['🛡️','多方式登录','密码、手机验证码、扫码与 Passkey，配合自适应二次验证']]
   ];
   var slidesBox=document.getElementById('slides'),dotsBox=document.getElementById('dots');
   if(!slidesBox||!dotsBox)return;

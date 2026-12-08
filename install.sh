@@ -797,7 +797,8 @@ start_all_services() {
     systemctl enable wechat-heart.service 2>/dev/null || true
     systemctl enable wechat-api.service 2>/dev/null || true
     systemctl enable wechat-novnc.service 2>/dev/null || true
-    systemctl enable wechat-memotrace.service 2>/dev/null || true
+    # 留痕服务按需启动（进入留痕页自动拉起），不随开机自启
+    systemctl disable wechat-memotrace.service 2>/dev/null || true
     systemctl start wechat-api 2>/dev/null || true
 
     # 启动心跳

@@ -17,6 +17,7 @@ TEMPLATE_FILE = f"{CONFIG_DIR}/notify_templates.json"
 NOTIFY_TAGS_FILE = f"{CONFIG_DIR}/notify_tags.json"
 THROTTLE_FILE = f"{CONFIG_DIR}/.notify_throttle.json"
 CHANNELS_FILE = f"{CONFIG_DIR}/notify_channels.json"
+LOGIN_SECURITY_FILE = f"{CONFIG_DIR}/login_security.json"
 MONITOR_FILE = f"{LOG_DIR}/monitor.json"
 PROXY_FILE = f"{CONFIG_DIR}/proxy.json"
 BACKUP_DIR = f"{CONFIG_DIR}/backups"
@@ -235,6 +236,55 @@ def save_ui_theme(theme):
         return True
     except Exception:
         return False
+
+
+# ── 登录安全策略（MFA 触发阈值 / 短信登录 / 扫码登录开关）──
+_LOGIN_SECURITY_DEFAULTS = {
+    'mfa_fail_threshold': 3,   # 0=每次登录都验证；N>0=同一 IP 连续输错密码 N 次后才强制二次验证
+    'enable_sms_login': True,  # 是否允许「短信登录」（无密码，仅绑定手机可用）
+    'enable_scan_login': True, # 是否允许「扫码登录」（微信消息确认）
+}
+
+def load_login_security():
+    """读取登录安全策略，缺失字段用默认值兜底，永远返回 dict。"""
+    try:
+        if os.path.exists(LOGIN_SECURITY_FILE):
+            with open(LOGIN_SECURITY_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                merged = dict(_LOGIN_SECURITY_DEFAULTS)
+                merged.update(data)
+                return _normalize_login_security(merged)
+    except Exception:
+        pass
+    return dict(_LOGIN_SECURITY_DEFAULTS)
+
+def _normalize_login_security(data):
+    out = dict(_LOGIN_SECURITY_DEFAULTS)
+    try:
+        out['mfa_fail_threshold'] = max(0, min(5, int(data.get('mfa_fail_threshold', 3))))
+    except Exception:
+        out['mfa_fail_threshold'] = 3
+    out['enable_sms_login'] = bool(data.get('enable_sms_login', True))
+    out['enable_scan_login'] = bool(data.get('enable_scan_login', True))
+    return out
+
+def save_login_security(data):
+    """保存登录安全策略（只接受已知字段），返回归一化后的完整配置。"""
+    if not isinstance(data, dict):
+        return load_login_security()
+    merged = load_login_security()
+    for k in _LOGIN_SECURITY_DEFAULTS:
+        if k in data:
+            merged[k] = data[k]
+    merged = _normalize_login_security(merged)
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(LOGIN_SECURITY_FILE, 'w', encoding='utf-8') as f:
+            json.dump(merged, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+    return merged
 
 
 import subprocess

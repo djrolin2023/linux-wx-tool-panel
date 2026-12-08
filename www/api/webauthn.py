@@ -22,7 +22,7 @@ try:
         generate_authentication_options, verify_authentication_response,
         options_to_json,
     )
-    from webauthn.helpers import base64url_to_bytes as _b64d
+    from webauthn.helpers import base64url_to_bytes as _b64d, bytes_to_base64url as _b64e
     _WA_OK = True
 except ImportError:
     _WA_OK = False
@@ -112,7 +112,7 @@ def registration_options(rp_id=None, user_name='admin', user_display='面板管�
     return {'success': True, 'options': opts_dict, 'challenge': token}
 
 
-def verify_registration(credential, challenge_token, nickname='', rp_id=None):
+def verify_registration(credential, challenge_token, nickname='', rp_id=None, expected_origin=None):
     if not _WA_OK:
         return {'success': False, 'msg': 'webauthn 包未安装'}
 
@@ -124,17 +124,20 @@ def verify_registration(credential, challenge_token, nickname='', rp_id=None):
             credential=credential,           # handler 已 json.loads 成 dict 或直接传 str
             expected_challenge=_b64d(challenge_token),
             expected_rp_id=_rp_id(rp_id),
-            expected_origin=None,
+            expected_origin=expected_origin or ('https://' + _rp_id(rp_id)),
             require_user_verification=False,
         )
     except Exception as e:
         return {'success': False, 'msg': f'验证失败: {e}'}
 
+    from webauthn.helpers import decode_credential_public_key
+    public_key = verification.credential_public_key
+    alg = int(decode_credential_public_key(public_key).alg)
     items = _load()
     items.append({
-        'credential_id': verification.credential_id,
-        'public_key': verification.public_key,
-        'alg': int(verification.credential_type),
+        'credential_id': _b64e(verification.credential_id),
+        'public_key': _b64e(public_key),
+        'alg': alg,
         'counter': verification.sign_count,
         'aaguid': verification.aaguid,
         'nickname': nickname or 'Passkey',
@@ -157,8 +160,9 @@ def authentication_options(rp_id=None):
     challenge_bytes = _b64d(token)
 
     items = _load()
-    from webauthn.helpers.structs import PublicKeyCredentialDescriptor
-    allowed = [PublicKeyCredentialDescriptor(id=_b64d(it['credential_id']), type='public-key')
+    from webauthn.helpers.structs import PublicKeyCredentialDescriptor, PublicKeyCredentialType
+    allowed = [PublicKeyCredentialDescriptor(
+        id=_b64d(it['credential_id']), type=PublicKeyCredentialType.PUBLIC_KEY)
                for it in items]
 
     opts = generate_authentication_options(
@@ -172,7 +176,7 @@ def authentication_options(rp_id=None):
     return {'success': True, 'options': opts_dict, 'challenge': token}
 
 
-def verify_authentication(credential, challenge_token, rp_id=None):
+def verify_authentication(credential, challenge_token, rp_id=None, expected_origin=None):
     if not _WA_OK:
         return {'success': False, 'msg': 'webauthn 包未安装'}
 
@@ -194,8 +198,8 @@ def verify_authentication(credential, challenge_token, rp_id=None):
             credential=credential,
             expected_challenge=_b64d(challenge_token),
             expected_rp_id=_rp_id(rp_id),
-            expected_origin=None,
-            credential_public_key=found['public_key'],
+            expected_origin=expected_origin or ('https://' + _rp_id(rp_id)),
+            credential_public_key=_b64d(found['public_key']),
             credential_current_sign_count=int(found.get('counter', 0)),
             require_user_verification=False,
         )

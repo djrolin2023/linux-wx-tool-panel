@@ -44,7 +44,9 @@ def _monitor_collector():
             _monitor.save_monitor_history(_monitor.get_system_monitor())
         except Exception:
             pass
-        time.sleep(10)
+        # 历史曲线按分钟聚合（save_monitor_history 同分钟覆盖），30 秒采样足够，
+        # 无需每 10 秒重复 spawn df/uptime/ps 子进程。
+        time.sleep(30)
 
 
 class PanelHTTPServer(http.server.ThreadingHTTPServer):

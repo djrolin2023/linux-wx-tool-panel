@@ -38,7 +38,7 @@ api_bp = Blueprint('api', __name__)
 
 # /api/status 会在仪表盘被高频轮询，且内部要跑多次全表 COUNT；加短 TTL 缓存防止 CPU 打满。
 _STATUS_CACHE = {'data': None, 'time': 0, 'ttl': 60}
-_OVERVIEW_CACHE = {'data': None, 'time': 0, 'ttl': 120}
+_OVERVIEW_CACHE = {'data': None, 'time': 0, 'ttl': 300}
 
 
 # =========================== 服务状态 ===========================

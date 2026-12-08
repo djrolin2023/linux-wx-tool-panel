@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "es2020",
+    "module": "esnext",
+    "checkJs": false,
+    "allowJs": true
+  },
+  "include": [
+    "www/config/**/*.js",
+    "www/config/**/*.html",
+    "www/api/**/*.js",
+    "www/memotrace/app/**/*.js",
+    "www/memotrace/scripts/**/*.js",
+    "lib/**/*.js",
+    "tools/**/*.js"
+  ],
+  "exclude": [
+    "www/memotrace/data",
+    "www/memotrace/decrypted_cache",
+    "www/memotrace/media_cache",
+    "www/memotrace/log",
+    "www/memotrace/exports",
+    "files",
+    "backup",
+    "program",
+    "package",
+    "vm-images",
+    "node_modules",
+    "**/__pycache__"
+  ]
+}

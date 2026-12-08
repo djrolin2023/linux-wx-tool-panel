@@ -212,10 +212,10 @@ def status():
 #   典型流程：registration_options → navigator.credentials.create → verify_registration
 #            authentication_options → navigator.credentials.get → verify_authentication
 #
-# SMS Provider（抽象 + 三种实现）：
+# SMS Provider（抽象 + 四种实现）：
 #   统一接口：SMSProvider.send(phone, code) → bool
 #   config key  ~/.config/linux-wx-panel/sms.json:
-#     {"provider": "aliyun|qcloud|dxbao", "access_key": "...", "secret": "...",
+#     {"provider": "aliyun|qcloud|dxbao|custom", "access_key": "...", "secret": "...",
 #      "sign_name": "...", "template_code": "..."}
 #   限流：同手机号 60 秒 1 条 / 同 IP 10 分钟 5 条
 #

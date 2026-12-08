@@ -255,7 +255,7 @@ def _raw_source_db(subdir, filename):
 
 def _verify_key(key):
     """用 HMAC 校验 master key 是否能解开源加密库(等价于 SQLCipher 校验)。
-    兼容 WeChat 4.x (SHA512/reserve=80, key 为 raw enc_key) 与 3.x (SHA1/reserve=48)。"""
+    仅支持 WeChat 4.x (SHA512/reserve=80, key 为 raw enc_key)。"""
     import hashlib
     import hmac
     import struct
@@ -281,17 +281,7 @@ def _verify_key(key):
         h.update(struct.pack('<I', 1))
         if h.digest() == blist[4032:4096]:
             return True
-    # 3.x: passphrase -> PBKDF2(sha1,64000)
-    try:
-        byteKey = hashlib.pbkdf2_hmac('sha1', enc, salt, 64000, 32)
-    except Exception:
-        return False
-    first = blist[16:4096]
-    mac_salt = bytes((salt[i] ^ 58) for i in range(16))
-    mac_key = hashlib.pbkdf2_hmac('sha1', byteKey, mac_salt, 2, 32)
-    h = hmac.new(mac_key, first[:-32], hashlib.sha1)
-    h.update(b'\x01\x00\x00\x00')
-    return h.digest() == first[-32:-12]
+    return False
 
 
 def _do_decrypt(key):
@@ -299,7 +289,7 @@ def _do_decrypt(key):
     (保持与 bootstrap 一致的子目录结构, 覆盖明文库)。
 
     WeChat 4.x 每个库有独立 enc_key, 因此优先从 all_keys.json 按 salt 查表;
-    查不到的(如 fts 索引)直接复制原文。key 参数作为兜底(用于 3.x 单密钥)。"""
+    查不到的(如 fts 索引)直接复制原文。key 参数作为兜底。"""
     from app.decrypt.decrypt import decrypt
     import shutil
     wx_dir = gv.SOURCE_DB_PATHS.get('wx_dir') or getattr(gv, 'MEDIA_ROOT', '')

@@ -24,19 +24,14 @@ ReadProcessMemory = ctypes.windll.kernel32.ReadProcessMemory
 void_p = ctypes.c_void_p
 KEY_SIZE = 32
 DEFAULT_PAGESIZE = 4096
-DEFAULT_ITER = 64000
 
 
 def validate_key(key, salt, first, mac_salt):
-    byteKey = hashlib.pbkdf2_hmac("sha1", key, salt, DEFAULT_ITER, KEY_SIZE)
-    mac_key = hashlib.pbkdf2_hmac("sha1", byteKey, mac_salt, 2, KEY_SIZE)
-    hash_mac = hmac.new(mac_key, first[:-32], hashlib.sha1)
+    # WeChat 4.x: raw key + SHA512 + reserve=80
+    mac_key = hashlib.pbkdf2_hmac("sha512", key, mac_salt, 2, KEY_SIZE)
+    hash_mac = hmac.new(mac_key, first[:4016], hashlib.sha512)
     hash_mac.update(b'\x01\x00\x00\x00')
-
-    if hash_mac.digest() == first[-32:-12]:
-        return True
-    else:
-        return False
+    return hash_mac.digest() == first[4016:4080]
 
 
 def get_exe_bit(file_path):
@@ -191,23 +186,17 @@ class BiasAddr:
             return key_bytes
 
         def verify_key(key, wx_db_path):
-            KEY_SIZE = 32
-            DEFAULT_PAGESIZE = 4096
-            DEFAULT_ITER = 64000
+            # WeChat 4.x: raw key + SHA512 + reserve=80
             with open(wx_db_path, "rb") as file:
                 blist = file.read(5000)
-            salt = blist[:16]
-            byteKey = hashlib.pbkdf2_hmac("sha1", key, salt, DEFAULT_ITER, KEY_SIZE)
-            first = blist[16:DEFAULT_PAGESIZE]
-
-            mac_salt = bytes([(salt[i] ^ 58) for i in range(16)])
-            mac_key = hashlib.pbkdf2_hmac("sha1", byteKey, mac_salt, 2, KEY_SIZE)
-            hash_mac = hmac.new(mac_key, first[:-32], hashlib.sha1)
-            hash_mac.update(b'\x01\x00\x00\x00')
-
-            if hash_mac.digest() != first[-32:-12]:
+            if len(blist) < DEFAULT_PAGESIZE:
                 return False
-            return True
+            salt = blist[:16]
+            mac_salt = bytes([(salt[i] ^ 0x3a) for i in range(16)])
+            mac_key = hashlib.pbkdf2_hmac("sha512", key, mac_salt, 2, KEY_SIZE)
+            hash_mac = hmac.new(mac_key, blist[16:4032], hashlib.sha512)
+            hash_mac.update(b'\x01\x00\x00\x00')
+            return hash_mac.digest() == blist[4032:4096]
 
         phone_type1 = "iphone\x00"
         phone_type2 = "android\x00"

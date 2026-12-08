@@ -1,0 +1,161 @@
+<!-- ====== 账号管理：密码、手机号、邮箱 ====== -->
+<div class="mfa-grid">
+
+  <div class="mfa-card">
+    <div class="mfa-card-header">
+      <span class="mfa-ico">🔑</span>
+      <span class="mfa-title">修改登录密码</span>
+    </div>
+    <div class="mfa-desc">修改后，所有已登录设备都需要使用新密码重新登录。</div>
+    <div class="mfa-form-row">
+      <label for="panelCurrentPassword">当前密码</label>
+      <input id="panelCurrentPassword" type="password" autocomplete="current-password" placeholder="请输入当前登录密码">
+    </div>
+    <div class="mfa-form-row">
+      <label for="panelNewPassword">新密码</label>
+      <input id="panelNewPassword" type="password" autocomplete="new-password" placeholder="至少 8 位">
+    </div>
+    <div class="mfa-form-row">
+      <label for="panelConfirmPassword">确认新密码</label>
+      <input id="panelConfirmPassword" type="password" autocomplete="new-password" placeholder="再次输入新密码">
+    </div>
+    <div style="display:flex;justify-content:flex-end">
+      <button type="button" class="btn btn-primary btn-sm" id="panelPasswordBtn" onclick="panelPasswordChange()">确认修改</button>
+    </div>
+  </div>
+
+  <div class="mfa-card" id="card-sms">
+    <div class="mfa-card-header">
+      <span class="mfa-ico">📱</span>
+      <span class="mfa-title">手机号</span>
+      <span id="smsBadge" class="mfa-badge need">待配置</span>
+    </div>
+    <div class="mfa-desc">绑定后可用于短信登录、二次验证和找回密码。</div>
+    <div class="mfa-actions" style="margin-bottom:12px">
+      <button type="button" class="btn btn-default btn-sm" onclick="smsOpen()">配置短信服务商</button>
+    </div>
+    <div id="accountPhoneBound" style="display:none">
+      <div class="mfa-list-item"><span id="accountPhoneText"></span></div>
+      <div class="mfa-actions">
+        <button type="button" class="btn btn-default btn-sm" onclick="accountPhoneChange()">更换手机号</button>
+        <button type="button" class="btn btn-default btn-sm" id="smsUnbindBtn" onclick="smsUnbindPhone()">解绑</button>
+      </div>
+    </div>
+    <div id="accountPhoneForm">
+      <div class="mfa-form-row">
+        <label for="accountPhone">手机号</label>
+        <input id="accountPhone" type="tel" inputmode="numeric" maxlength="11" autocomplete="tel" placeholder="请输入 11 位手机号">
+      </div>
+      <div class="mfa-form-row">
+        <label for="accountPhoneCode">短信验证码</label>
+        <div style="display:flex;gap:8px">
+          <input id="accountPhoneCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码" style="flex:1;min-width:0">
+          <button type="button" class="btn btn-default btn-sm" id="accountPhoneSendBtn" onclick="smsBindPhone()">获取验证码</button>
+        </div>
+      </div>
+      <div id="accountPhoneMsg" style="min-height:20px;margin-bottom:8px;font-size:.75rem;color:var(--text-muted)"></div>
+      <div style="display:flex;justify-content:flex-end">
+        <button type="button" class="btn btn-primary btn-sm" id="accountPhoneBindBtn" onclick="smsBindConfirm()">确认绑定</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="mfa-card" id="card-email">
+    <div class="mfa-card-header">
+      <span class="mfa-ico">📧</span>
+      <span class="mfa-title">邮箱</span>
+      <span id="emailBadge" class="mfa-badge need">未绑定</span>
+    </div>
+    <div class="mfa-desc">作为账号的备用联系方式，绑定需通过邮件验证码确认。发送服务在「通知配置」中设置。</div>
+    <div id="accountEmailBound" style="display:none">
+      <div class="mfa-list-item"><span id="accountEmailText"></span></div>
+      <div class="mfa-actions">
+        <button type="button" class="btn btn-default btn-sm" onclick="accountEmailChange()">更换邮箱</button>
+        <button type="button" class="btn btn-default btn-sm" onclick="emailUnbind()">解绑</button>
+      </div>
+    </div>
+    <div id="accountEmailForm">
+      <div class="mfa-form-row">
+        <label for="accountEmail">邮箱地址</label>
+        <input id="accountEmail" type="email" autocomplete="email" placeholder="name@example.com">
+      </div>
+      <div class="mfa-form-row">
+        <label for="accountEmailCode">邮箱验证码</label>
+        <div style="display:flex;gap:8px">
+          <input id="accountEmailCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码" style="flex:1;min-width:0">
+          <button type="button" class="btn btn-default btn-sm" id="accountEmailSendBtn" onclick="emailBindStart()">获取验证码</button>
+        </div>
+      </div>
+      <div id="accountEmailMsg" style="min-height:20px;margin-bottom:8px;font-size:.75rem;color:var(--text-muted)"></div>
+      <div style="display:flex;justify-content:flex-end">
+        <button type="button" class="btn btn-primary btn-sm" onclick="emailBindConfirm()">确认绑定</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 短信服务商配置 -->
+<div id="smsConfig" class="sms-config mfa-modal-overlay">
+  <div class="mfa-modal-box mfa-sms-modal" role="dialog" aria-modal="true" aria-labelledby="smsModalTitle">
+    <div class="mfa-modal-header">
+      <div class="mfa-modal-title" id="smsModalTitle">配置短信服务商</div>
+      <button type="button" class="mfa-modal-close" onclick="smsClose()" aria-label="关闭">&times;</button>
+    </div>
+    <div class="form-row" style="grid-template-columns:1fr;margin-bottom:8px">
+      <div><label for="smsProvider">服务商</label>
+        <select id="smsProvider" onchange="smsProviderOnChange()">
+          <option value="aliyun">阿里云短信</option>
+          <option value="qcloud">腾讯云短信</option>
+          <option value="dxbao">短信宝</option>
+          <option value="custom">自定义短信接口</option>
+        </select>
+      </div>
+    </div>
+    <div id="smsBuiltinFields">
+      <div class="form-row">
+        <div><label id="smsAKLabel" for="smsAK">AccessKey ID（必填）</label><input id="smsAK" placeholder="如：LTAI..." autocomplete="off"></div>
+        <div><label id="smsSKLabel" for="smsSK">AccessKey Secret</label><input id="smsSK" type="password" placeholder="请输入 AccessKey Secret" autocomplete="new-password"></div>
+      </div>
+      <div class="form-row" style="margin-top:8px">
+        <div><label id="smsSignLabel" for="smsSign">短信签名（必填）</label><input id="smsSign" placeholder="已审核通过的短信签名"></div>
+        <div><label id="smsTplLabel" for="smsTpl">模板 CODE（必填）</label><input id="smsTpl" placeholder="如：SMS_1234567"></div>
+      </div>
+      <div class="form-row" id="smsTencentRow" style="display:none;margin-top:8px;grid-template-columns:1fr">
+        <div><label for="smsSdkApp">SmsSdkAppId（必填）</label><input id="smsSdkApp" placeholder="如：1400006666"></div>
+      </div>
+    </div>
+    <div id="smsCustomFields" style="display:none">
+      <div class="form-row" style="grid-template-columns:1fr">
+        <div><label for="smsCustomEndpoint">接口地址（必填）</label><input id="smsCustomEndpoint" type="url" placeholder="https://sms.example.com/send"></div>
+      </div>
+      <div class="form-row" style="margin-top:8px;grid-template-columns:1fr">
+        <div><label for="smsCustomMethod">请求方式</label>
+          <select id="smsCustomMethod">
+            <option value="POST_JSON">POST（JSON）</option>
+            <option value="POST_FORM">POST（表单）</option>
+            <option value="GET">GET</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row" style="margin-top:8px;grid-template-columns:1fr">
+        <div><label for="smsCustomParams">请求参数（JSON）</label><textarea id="smsCustomParams" rows="3" spellcheck="false">{"phone":"{phone}","code":"{code}"}</textarea></div>
+      </div>
+      <div class="form-row" style="margin-top:8px;grid-template-columns:1fr">
+        <div><label for="smsCustomHeaders">请求头（JSON，可选）</label><textarea id="smsCustomHeaders" rows="2" spellcheck="false" placeholder='{"Authorization":"Bearer 你的密钥"}'></textarea></div>
+      </div>
+      <div class="form-row" style="margin-top:8px">
+        <div><label for="smsCustomSuccessField">成功字段（可选）</label><input id="smsCustomSuccessField" placeholder="如：code 或 data.code"></div>
+        <div><label for="smsCustomSuccessValue">成功值（可选）</label><input id="smsCustomSuccessValue" placeholder="如：0 或 OK"></div>
+      </div>
+    </div>
+    <div id="smsProviderHelp" class="sms-provider-help">填写阿里云短信服务的 AccessKey、已审核签名和模板 CODE。</div>
+    <div class="form-row" style="grid-template-columns:1fr;margin-top:8px">
+      <div><label for="smsTestPhone">测试接收手机号</label><input id="smsTestPhone" type="tel" inputmode="numeric" maxlength="11" placeholder="发送测试前，请先保存配置"></div>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end">
+      <span id="smsMsg" style="font-size:.75rem;margin-right:auto;color:var(--text-muted)"></span>
+      <button type="button" class="btn btn-default btn-sm" id="smsTestBtn" onclick="smsTest()">发送测试</button>
+      <button type="button" class="btn btn-primary btn-sm" id="smsSaveBtn" onclick="smsSave()">保存配置</button>
+    </div>
+  </div>
+</div>

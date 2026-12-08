@@ -338,7 +338,6 @@ function openSearchModal(prefill){
     inp.value = prefill || '';
     setTimeout(function(){ inp.focus(); }, 30);
     inp.onkeydown = function(e){ if(e.key === 'Enter'){ runSearch(); } };
-    m.onclick = function(e){ if(e.target === m) closeSearchModal(); };
 }
 function closeSearchModal(){
     document.getElementById('searchModal').style.display = 'none';

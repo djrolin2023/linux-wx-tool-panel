@@ -462,6 +462,12 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 return self._handle_login_post()
             return self.send_json({'error': 'Method not allowed'}, 405)
 
+        # 扫码登录：手机打开 /scan，未登录时复用完整登录流程；确认必须已登录且通过 POST 提交。
+        if path == '/scan' and method == 'GET':
+            return self._handle_scan_page(path, params)
+        if path == '/scan_confirm' and method in ('GET', 'POST'):
+            return self._handle_scan_page(path, params)
+
         # 退出登录
         if path == '/logout':
             self.send_response(302)
@@ -482,14 +488,25 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         public_api_endpoints = {
             'webauthn_login_options',    # Passkey 独立登录：先拿 challenge
             'webauthn_login_verify',     # Passkey 独立登录：验签
-            'sms_login_send',             # 密码通过后给绑手机发码
+            'sms_login_send',             # 短信登录发码（需输入与绑定一致的手机号）
+            'recovery_send',              # 找回密码：身份匹配后发码（手机/邮箱/微信）
+            'recovery_reset',             # 找回密码：验证码通过后重置密码
+            'password_recovery_send',     # 兼容旧名 → recovery_send
+            'password_recovery_reset',    # 兼容旧名 → recovery_reset
+            'scan_start',                 # 扫码登录：生成二维码 token
+            'scan_status',                # 扫码登录：浏览器轮询确认状态
+            'scan_login',                 # 扫码登录：确认后换取登录 cookie
         }
-        endpoint = (params.get('action', [''])[0] or '').strip()
+        endpoint = path[5:] if path.startswith('/api/') else (params.get('action', [''])[0] or '').strip()
 
         # 登录页面 /login 路径不走 check_auth，已在上面处理
         # 公开 API 白名单：先跳过 check_auth
         if path.startswith('/api/'):
-            if endpoint in public_api_endpoints:
+            # login_security：GET 公开（登录页探测可用登录方式），POST 需登录后保存
+            _is_public = endpoint in public_api_endpoints
+            if endpoint == 'login_security' and method == 'GET':
+                _is_public = True
+            if _is_public:
                 pass  # 放行，继续往下跑 endpoint 分发
             else:
                 # 非公开 API：必须已登录
@@ -575,6 +592,10 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
     _LOGIN_BAN_SECONDS = 300
     _phase1_sessions = {}  # 一次性 phase1 token → 时间戳，5 分钟过期
     _phase1_MAX_AGE = 300
+    _scan_sessions = {}    # 扫码登录 token → {status, created, ip}，5 分钟过期
+    _SCAN_MAX_AGE = 300
+    _SCAN_RATE = 3         # 单 IP 每分钟最多发起 3 次扫码登录
+    _scan_rate_log = {}    # ip → [ts,...] 频控
 
     def _make_phase1_token(self):
         """密码正确但还需要 TOTP → 生成一次性 phase1 token（签名 + 5 分钟过期）。"""
@@ -613,8 +634,8 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             return False
 
-    def _finish_login(self, remember):
-        """发送登录 cookie + CSRF cookie。"""
+    def _finish_login(self, remember, warn=None):
+        """发送登录 cookie + CSRF cookie。warn 为可选的登录后提醒文案。"""
         now = datetime.now().timestamp()
         timeout = cfg.SESSION_LONG_TIMEOUT if remember else cfg.SESSION_TIMEOUT
         stored = cfg.load_panel_password()
@@ -630,7 +651,10 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         self.send_header('Set-Cookie',
                          f'csrf_token={_secrets.token_urlsafe(32)}; Path=/; SameSite=Strict')
         self.end_headers()
-        self.wfile.write(json.dumps({'success': True, 'msg': '登录成功'}).encode())
+        resp = {'success': True, 'msg': '登录成功'}
+        if warn:
+            resp['warn'] = warn
+        self.wfile.write(json.dumps(resp).encode())
 
     def _handle_login_post(self):
         body = self.read_body().decode('utf-8', 'ignore')
@@ -645,15 +669,21 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         rec = APIHandler._login_fail.get(client_ip)
         if rec and rec[0] >= APIHandler._LOGIN_MAX_FAIL:
             if now_ts - rec[1] < APIHandler._LOGIN_BAN_SECONDS:
-                self.send_json({'success': False, 'error': '尝试过于频繁，请稍后再试'}, 429)
+                remaining = max(1, int(APIHandler._LOGIN_BAN_SECONDS - (now_ts - rec[1])))
+                self.send_json({'success': False, 'error': '尝试过于频繁，请稍后再试', 'retry_after': remaining}, 429)
                 return
             APIHandler._login_fail.pop(client_ip, None)
 
         phase = post_data.get('phase', '1')
 
-        # ── Phase 1：密码阶段 → 返回所有已绑定的因子 ──
+        # ── Phase 1：密码阶段 → 自适应 MFA 触发 ──
+        # mfa_fail_threshold: 0=每次登录都验证；N>0=同一 IP 连续输错 N 次后才强制验证
         if phase == '1':
             password = post_data.get('password', '')
+            # 先记录本次尝试前已累计的失败次数（注意：限流段已在 rec[0]>=MAX 时 return）
+            pre_fail = APIHandler._login_fail.get(client_ip, [0, 0])[0]
+            ls = cfg.load_login_security()
+            threshold = int(ls.get('mfa_fail_threshold', 3) or 0)
             if cfg.verify_panel_password(password):
                 APIHandler._login_fail.pop(client_ip, None)
                 # 探测所有已绑定因子
@@ -673,7 +703,6 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 try:
                     from . import sms as _sms
                     if _sms.is_phone_bound():
-                        # 返回脱敏手机号 + 让 login 发验证码
                         binding = _sms._get_binding()
                         factors['sms'] = {
                             'phone': (binding or {}).get('phone', ''),
@@ -682,27 +711,70 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
-                # 没绑任何 2FA → 直接登录
-                if not factors:
+                # 判断是否需要强制二次验证
+                need_mfa = False
+                if threshold == 0:
+                    # 0 = 每次登录都验证（最高安全）
+                    need_mfa = bool(factors)
+                elif pre_fail >= threshold:
+                    # 连续输错已达阈值 → 触发 MFA
+                    need_mfa = True
+
+                if not need_mfa:
+                    # 未达阈值或无因子 → 直接登录（即使已绑因子也跳过，降低日常打扰）
                     return self._finish_login(
                         post_data.get('remember', '') in ('1', 'on', 'true'))
 
-                # 有 2FA：发一次性 phase1_token + 因子列表
-                token = self._make_phase1_token()
-                return self.send_json({
-                    'success': True,
-                    'phase1_token': token,
-                    'factors': factors,
-                    # 旧字段兼容：need_totp
-                    'need_totp': factors.get('totp', False),
-                    # 如果 SMS 已绑，同时先发一条验证码省一步交互
-                    'need_sms_send': bool(factors.get('sms')),
-                })
+                # 需要验证：有因子 → 下发因子列表
+                if factors:
+                    token = self._make_phase1_token()
+                    return self.send_json({
+                        'success': True,
+                        'phase1_token': token,
+                        'factors': factors,
+                        'need_totp': factors.get('totp', False),
+                        'need_sms_send': bool(factors.get('sms')),
+                        'mfa_triggered': True,
+                    })
+
+                # 触发了 MFA 但未绑定任何因子：拒绝登录，要求先绑定
+                # 防锁死：仅当存在兜底登录入口（短信已绑且开启 / 扫码可用）时才拒绝，
+                # 否则放行并强提醒，避免把管理员关在外面。
+                fallback = False
+                try:
+                    from . import sms as _sms2
+                    if ls.get('enable_sms_login') and _sms2.is_phone_bound():
+                        fallback = True
+                except Exception:
+                    pass
+                if not fallback:
+                    sc = self._scan_capabilities()
+                    if sc.get('available') and ls.get('enable_scan_login'):
+                        fallback = True
+                if fallback:
+                    return self.send_json({
+                        'success': False,
+                        'error': '已触发安全验证，但尚未绑定任何验证因子。'
+                                 '请使用短信登录或扫码登录进入后台后，在安全中心绑定验证方式。',
+                        'need_bind_mfa': True,
+                    }, 403)
+                # 无任何兜底入口 → 放行 + 强提醒（防锁死）
+                return self._finish_login(
+                    post_data.get('remember', '') in ('1', 'on', 'true'),
+                    warn='检测到连续密码错误，但未绑定验证因子且无其他登录入口，已放行。'
+                         '强烈建议尽快在安全中心绑定二次验证。')
+
+            # 密码错误
             rec = APIHandler._login_fail.get(client_ip, [0, 0])
             rec[0] += 1
             rec[1] = now_ts
             APIHandler._login_fail[client_ip] = rec
-            self.send_json({'success': False, 'error': '密码错误，请重试'}, 401)
+            self.send_json({
+                'success': False,
+                'error': '密码错误，请重试',
+                'fail_count': rec[0],
+                'mfa_threshold': threshold,
+            }, 401)
             return
 
         # ── Phase 2：TOTP ──
@@ -716,6 +788,10 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         # ── Phase webauthn：Passkey 作为第二因子 ──
         if phase == 'webauthn_mfa':
             return self._phase_webauthn_mfa(post_data, client_ip, now_ts)
+
+        # ── Phase sms_login：短信登录（无密码，仅绑定手机可用） ──
+        if phase == 'sms_login':
+            return self._phase_sms_login(post_data, client_ip, now_ts)
 
         self.send_json({'success': False, 'error': '非法的登录阶段'}, 400)
 
@@ -760,6 +836,282 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         APIHandler._login_fail.pop(client_ip, None)
         return self._finish_login(post_data.get('remember', '') in ('1', 'on', 'true'))
 
+    # ── Phase sms_login：短信登录（无密码，仅绑定手机可用） ──
+    def _phase_sms_login(self, post_data, client_ip, now_ts):
+        ls = cfg.load_login_security()
+        if not ls.get('enable_sms_login'):
+            return self.send_json({'success': False, 'error': '短信登录未启用'}, 403)
+        code = post_data.get('sms_code', '').strip()
+        if not code:
+            return self.send_json({'success': False, 'error': '请输入验证码'}, 400)
+        try:
+            from . import sms as _sms
+            binding = _sms._get_binding()
+            if not binding or not binding.get('phone'):
+                return self.send_json({'success': False, 'error': '尚未绑定手机号，无法使用短信登录'}, 400)
+            r = _sms.verify_code(binding['phone'], code)
+        except Exception as e:
+            return self.send_json({'success': False, 'error': f'短信验证服务异常: {e}'}, 500)
+        if not r.get('success'):
+            rec = APIHandler._login_fail.get(client_ip, [0, 0])
+            rec[0] += 1; rec[1] = now_ts
+            APIHandler._login_fail[client_ip] = rec
+            return self.send_json({'success': False, 'error': r.get('msg', '验证码错误，请重试')}, 401)
+        APIHandler._login_fail.pop(client_ip, None)
+        return self._finish_login(post_data.get('remember', '') in ('1', 'on', 'true'))
+
+    # ───────────────── 扫码登录（微信消息确认） ─────────────────
+    def _scan_prune(self):
+        now = datetime.now().timestamp()
+        dead = [t for t, s in APIHandler._scan_sessions.items()
+                if now - s.get('created', 0) > APIHandler._SCAN_MAX_AGE]
+        for t in dead:
+            APIHandler._scan_sessions.pop(t, None)
+
+    def _scan_get(self, token):
+        if not token:
+            return None
+        self._scan_prune()
+        s = APIHandler._scan_sessions.get(token)
+        if not s:
+            return None
+        if datetime.now().timestamp() - s.get('created', 0) > APIHandler._SCAN_MAX_AGE:
+            APIHandler._scan_sessions.pop(token, None)
+            return None
+        return s
+
+    def _scan_panel_domain(self):
+        try:
+            env = cfg.load_env()
+            if env.get('DOMAIN_ENABLED') == 'true' and env.get('DOMAIN_NAME'):
+                return env['DOMAIN_NAME']
+        except Exception:
+            pass
+        return self.headers.get('Host', '') or ''
+
+    def _webauthn_request_origin(self):
+        """返回 WebAuthn 所需的 RP 域名和完整来源（含协议及非默认端口）。"""
+        host = self.headers.get('Host', '') or 'localhost'
+        hostname = urllib.parse.urlsplit('//' + host).hostname or 'localhost'
+        forwarded = self.headers.get('X-Forwarded-Proto', '').split(',')[0].strip().lower()
+        scheme = forwarded if forwarded in ('http', 'https') else (
+            'http' if hostname in ('localhost', '127.0.0.1') else 'https')
+        return hostname, f'{scheme}://{host}'
+
+    def _scan_capabilities(self):
+        """扫码登录只依赖手机可访问的公网域名，确认时复用面板登录态。"""
+        domain = self._scan_panel_domain()
+        if not domain:
+            return {'available': False, 'reason': '未配置面板域名，手机无法访问确认页'}
+        return {'available': True, 'reason': ''}
+
+    def _handle_scan_page(self, path, params):
+        """手机扫码后复用面板登录态；只有已登录手机的 POST 请求才能确认。"""
+        token = (params.get('token', [''])[0] or '').strip()
+        s = self._scan_get(token)
+        now = datetime.now().timestamp()
+        if not s:
+            return self._scan_html_page('二维码已失效', '该登录二维码已过期或不存在，请在电脑端重新获取。')
+        if s.get('status') == 'confirmed':
+            return self._scan_html_page('已确认', '本次登录已确认，请在电脑端继续。')
+        if s.get('status') == 'used':
+            return self._scan_html_page('已失效', '该二维码已使用，请重新获取。')
+
+        scan_target = '/scan?token=' + urllib.parse.quote(token)
+        if not self.check_auth():
+            login_url = '/login?next=' + urllib.parse.quote(scan_target, safe='')
+            return self._scan_html_page(
+                '手机验证身份',
+                '首次使用请先登录面板。勾选「记住我」后，30 天内扫码只需点击确认，无需给 ClawBot 发消息。',
+                login_url, '登录并继续')
+
+        if path == '/scan' or self.command != 'POST':
+            ip = s.get('ip', '未知')
+            ts = datetime.fromtimestamp(s.get('created', now)).strftime('%Y-%m-%d %H:%M:%S')
+            confirm_url = '/scan_confirm?token=' + urllib.parse.quote(token)
+            return self._scan_html_page(
+                '确认本次登录？',
+                f'请求来源：{ip}；时间：{ts}。请确认这是你本人的操作。',
+                confirm_url, '确认登录', 'POST')
+
+        s['status'] = 'confirmed'
+        s['confirmed_at'] = now
+        return self._scan_html_page(
+            '登录已确认',
+            '已确认本次登录，请返回电脑端，页面将自动进入系统。')
+
+    def _scan_html_page(self, title, msg, action_url='', action_text='', action_method='GET'):
+        import html as _html
+        safe_title = _html.escape(title)
+        safe_msg = _html.escape(msg)
+        action_html = ''
+        if action_url:
+            url = _html.escape(action_url, quote=True)
+            label = _html.escape(action_text)
+            if action_method == 'POST':
+                action_html = f'<form method="post" action="{url}"><button class="action" type="submit">{label}</button></form>'
+            else:
+                action_html = f'<a class="action" href="{url}">{label}</a>'
+        page = ('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                f'<title>{safe_title}</title>'
+                '<style>body{font-family:-apple-system,system-ui,sans-serif;margin:0;'
+                'display:flex;align-items:center;justify-content:center;min-height:100vh;'
+                'background:#f5f6f8}.card{background:#fff;border-radius:14px;padding:28px 24px;'
+                'max-width:340px;width:86%;box-shadow:0 8px 28px rgba(0,0,0,.12);text-align:center}'
+                'h2{margin:0 0 12px;font-size:18px;color:#111}p{margin:0;font-size:14px;'
+                'color:#555;line-height:1.7}.action{display:block;width:100%;margin-top:22px;padding:13px;'
+                'border:0;border-radius:10px;background:#07c160;color:#fff;font-size:16px;font-weight:700;'
+                'text-decoration:none;cursor:pointer}</style></head><body>'
+                f'<div class="card"><h2>{safe_title}</h2><p>{safe_msg}</p>{action_html}</div></body></html>')
+        try:
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(page.encode())
+        except (BrokenPipeError, ConnectionError):
+            pass
+
+    # ── 登录安全配置读取：GET 公开（登录页探测），已登录返回完整含阈值 ──
+    def _api_login_security_get(self):
+        ls = cfg.load_login_security()
+        authed = self.check_auth()
+        if ls.get('enable_scan_login'):
+            sc = self._scan_capabilities()
+        else:
+            sc = {'available': False, 'reason': '扫码登录未启用'}
+        # 匿名：只暴露功能开关 + 可用找回渠道列表，绝不返回任何绑定身份值（防泄漏/枚举）
+        data = {
+            'success': True,
+            'enable_sms_login': bool(ls.get('enable_sms_login')),
+            'enable_scan_login': bool(ls.get('enable_scan_login')),
+            'scan_available': bool(sc.get('available')),
+            'scan_reason': sc.get('reason', ''),
+        }
+        try:
+            from . import recovery as _rec
+            avail = _rec.available_channels()
+            data['recovery_channels'] = [ch for ch in ('phone', 'email', 'wechat') if avail.get(ch)]
+        except Exception:
+            data['recovery_channels'] = []
+        if authed:
+            # 已登录：返回完整信息（后台展示用）
+            try:
+                from . import sms as _sms
+                sms_status = _sms.status()
+                sms_bound = bool(sms_status.get('phone_bound'))
+                data['sms_phone_bound'] = sms_bound
+                data['sms_phone_masked'] = sms_status.get('phone_masked', '') if sms_bound else ''
+                data['password_recovery_available'] = bool(data['recovery_channels'])
+            except Exception:
+                pass
+            data['mfa_fail_threshold'] = ls.get('mfa_fail_threshold', 3)
+        return self.send_json(data)
+
+    # ── 登录安全配置保存（需登录，路由层已鉴权） ──
+    def _api_login_security_save(self, post_data):
+        data = {
+            'mfa_fail_threshold': post_data.get('mfa_fail_threshold'),
+            'enable_sms_login': post_data.get('enable_sms_login'),
+            'enable_scan_login': post_data.get('enable_scan_login'),
+        }
+        for k in ('enable_sms_login', 'enable_scan_login'):
+            if isinstance(data[k], str):
+                data[k] = data[k].lower() in ('1', 'true', 'on', 'yes')
+        merged = cfg.save_login_security(data)
+        return self.send_json({'success': True, 'config': merged})
+
+    # ── 登录密码修改：已登录 + 当前密码校验 ──
+    def _api_panel_password_change(self, post_data):
+        current = post_data.get('current_password', '')
+        new_password = post_data.get('new_password', '')
+        confirm = post_data.get('confirm_password', '')
+        if not current or not cfg.verify_panel_password(current):
+            return self.send_json({'success': False, 'error': '当前密码不正确'}, 400)
+        if len(new_password) < 8:
+            return self.send_json({'success': False, 'error': '新密码至少需要 8 位'}, 400)
+        if new_password != confirm:
+            return self.send_json({'success': False, 'error': '两次输入的新密码不一致'}, 400)
+        cfg.set_panel_password(new_password)
+        APIHandler._phase1_sessions.clear()
+        APIHandler._scan_sessions.clear()
+        APIHandler._login_fail.pop(self._rate_client_ip(), None)
+        threading.Thread(target=notification.send_notification_v2,
+                         args=('password_change',), daemon=True).start()
+        return self.send_json({'success': True, 'msg': '登录密码已修改，请重新登录', 'relogin': True})
+
+    # ── 找回密码：身份匹配后才发码，支持手机/邮箱/微信 ──
+    def _api_recovery_send(self, post_data):
+        channel = (post_data.get('channel', '') or '').strip() or 'phone'
+        identifier = (post_data.get('identifier', '') or '').strip()
+        try:
+            from . import recovery as _rec
+            return self.send_json(_rec.send(channel, identifier, self._rate_client_ip()))
+        except Exception as e:
+            return self.send_json({'success': False, 'msg': str(e)[:120]}, 500)
+
+    def _api_recovery_reset(self, post_data):
+        channel = (post_data.get('channel', '') or '').strip() or 'phone'
+        identifier = (post_data.get('identifier', '') or '').strip()
+        code = post_data.get('code', '').strip()
+        new_password = post_data.get('new_password', '')
+        confirm = post_data.get('confirm_password', '')
+        if not re.fullmatch(r'\d{6}', code):
+            return self.send_json({'success': False, 'msg': '请输入 6 位数字验证码'}, 400)
+        if len(new_password) < 8:
+            return self.send_json({'success': False, 'msg': '新密码至少需要 8 位'}, 400)
+        if new_password != confirm:
+            return self.send_json({'success': False, 'msg': '两次输入的新密码不一致'}, 400)
+        try:
+            from . import recovery as _rec
+            result = _rec.verify(channel, identifier, code)
+            if not result.get('success'):
+                return self.send_json({'success': False, 'msg': result.get('msg', '验证失败')}, 400)
+        except Exception as e:
+            return self.send_json({'success': False, 'msg': str(e)[:120]}, 500)
+        cfg.set_panel_password(new_password)
+        APIHandler._phase1_sessions.clear()
+        APIHandler._scan_sessions.clear()
+        APIHandler._login_fail.pop(self._rate_client_ip(), None)
+        threading.Thread(target=notification.send_notification_v2,
+                         args=('password_change',), daemon=True).start()
+        return self.send_json({'success': True, 'msg': '密码已重置，请使用新密码登录'})
+
+    # ── 扫码登录：生成二维码 token ──
+    def _api_scan_start(self, post_data):
+        ls = cfg.load_login_security()
+        if not ls.get('enable_scan_login'):
+            return self.send_json({'success': False, 'error': '扫码登录未启用'}, 403)
+        sc = self._scan_capabilities()
+        if not sc.get('available'):
+            return self.send_json({'success': False, 'error': sc.get('reason') or '扫码登录暂不可用'}, 403)
+        ip = self._rate_client_ip()
+        now = datetime.now().timestamp()
+        log = [t for t in APIHandler._scan_rate_log.get(ip, []) if now - t < 60]
+        if len(log) >= APIHandler._SCAN_RATE:
+            return self.send_json({'success': False, 'error': '操作过于频繁，请稍后再试'}, 429)
+        log.append(now)
+        APIHandler._scan_rate_log[ip] = log
+        import secrets as _secrets
+        token = _secrets.token_urlsafe(24)
+        APIHandler._scan_sessions[token] = {'status': 'pending', 'created': now, 'ip': ip}
+        domain = self._scan_panel_domain()
+        scan_url = f'https://{domain}/scan?token={token}'
+        return self.send_json({'success': True, 'token': token, 'scan_url': scan_url})
+
+    # ── 扫码登录：确认后换取登录 cookie ──
+    def _api_scan_login(self, post_data):
+        token = (post_data.get('token', '') or '').strip()
+        s = self._scan_get(token)
+        if not s:
+            return self.send_json({'success': False, 'error': '二维码已过期，请重新获取'}, 401)
+        if s.get('status') != 'confirmed':
+            return self.send_json({'success': False, 'error': '尚未确认，请在手机页面点击确认登录'}, 401)
+        s['status'] = 'used'  # 防重放：确认链接/二维码一次性
+        APIHandler._login_fail.pop(self._rate_client_ip(), None)
+        return self._finish_login(False)
+
     def _phase_webauthn_mfa(self, post_data, client_ip, now_ts):
         """Passkey 作为第二因子：phase1_token 已过密码阶段，再用 WebAuthn 认证。"""
         p1token = post_data.get('phase1_token', '')
@@ -769,9 +1121,9 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                                    'error': '登录会话已过期（超过 5 分钟），请重新输入密码'}, 401)
         try:
             from . import webauthn as _wa
-            _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+            _host, _origin = self._webauthn_request_origin()
             cred = json.loads(post_data.get('credential', 'null') or 'null')
-            r = _wa.verify_authentication(cred, challenge, rp_id=_host)
+            r = _wa.verify_authentication(cred, challenge, rp_id=_host, expected_origin=_origin)
         except Exception as e:
             return self.send_json({'success': False, 'error': f'Passkey 验证异常: {e}'}, 500)
         if not r.get('success'):
@@ -878,6 +1230,22 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
     _module_resp_cache = {}
 
     def handle_api_get(self, endpoint, params):
+        # MFA 的 GET/POST 端点集中实现于 handle_api_post，按 self.command 判断方法
+        if endpoint in ('webauthn_login_options', 'totp_status', 'mfa_capabilities',
+                        'webauthn_status', 'sms_status', 'email_status'):
+            return self.handle_api_post(endpoint, params)
+        # 扫码登录：浏览器轮询确认状态（公开）
+        if endpoint == 'scan_status':
+            token = (params.get('token', [''])[0] or '').strip()
+            s = self._scan_get(token)
+            if not s:
+                return self.send_json({'success': True, 'status': 'expired'})
+            _age = datetime.now().timestamp() - s.get('created', 0)
+            return self.send_json({'success': True, 'status': s.get('status', 'pending'),
+                                   'expires_in': max(0, int(APIHandler._SCAN_MAX_AGE - _age))})
+        # 登录安全配置：GET 公开（登录页探测可用登录方式），已登录返回含阈值的完整配置
+        if endpoint == 'login_security':
+            return self._api_login_security_get()
         if endpoint == 'dashboard_snapshot':
             # 统一仪表盘快照（数据库为主、JSON为辅）；所有页面状态读取型数据统一来源
             force = params.get('refresh', ['0'])[0] in ('1', 'true', 'yes')
@@ -1497,6 +1865,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
 
     # ========== API POST 处理 ==========
     def handle_api_post(self, endpoint, params):
+        method = self.command
         content_type = self.headers.get('Content-Type', '')
         post_data = {}
         file_data = None
@@ -1532,7 +1901,31 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 for pair in body.split('&'):
                     if '=' in pair:
                         k, v = pair.split('=', 1)
-                        post_data[urllib.parse.unquote(k)] = urllib.parse.unquote(v)
+                        post_data[urllib.parse.unquote_plus(k)] = urllib.parse.unquote_plus(v)
+
+        # ── 扫码登录 / 登录安全配置 ──
+        if endpoint == 'scan_start':
+            return self._api_scan_start(post_data)
+        if endpoint == 'scan_login':
+            return self._api_scan_login(post_data)
+        if endpoint == 'login_security':
+            return self._api_login_security_save(post_data)
+        if endpoint == 'panel_password_change':
+            return self._api_panel_password_change(post_data)
+        if endpoint in ('recovery_send', 'password_recovery_send'):
+            return self._api_recovery_send(post_data)
+        if endpoint in ('recovery_reset', 'password_recovery_reset'):
+            return self._api_recovery_reset(post_data)
+        if endpoint in ('email_bind_start', 'email_bind_confirm', 'email_unbind'):
+            try:
+                from . import account
+                if endpoint == 'email_bind_start':
+                    return self.send_json(account.bind_start(post_data.get('email', ''), self._rate_client_ip()))
+                if endpoint == 'email_bind_confirm':
+                    return self.send_json(account.bind_confirm(post_data.get('email', ''), post_data.get('code', '')))
+                return self.send_json(account.unbind())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
 
         # /api/notify_preview —— 预览消息（可带未保存的勾选与顺序，不落盘）
         if endpoint == 'notify_preview':
@@ -1815,6 +2208,9 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
 
         # /api/save - 保存配置
         if endpoint == 'save' or (endpoint == '' and post_data):
+            if post_data.get('panel_password'):
+                return self.send_json({'success': False, 'error': '请前往安全中心验证当前密码后修改登录密码'}, 400)
+            post_data.pop('panel_password', None)
             if 'DOMAIN_NAME' in post_data:
                 post_data['DOMAIN_NAME'] = re.sub(r'^https?://', '', post_data['DOMAIN_NAME']).strip()
 
@@ -1849,11 +2245,6 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             # 保存前的 env 快照：用于计算本次真正改动的字段（必须在 save_env_batch 之前读取）
             _prev_env = cfg.load_env()
 
-            password_changed = False
-            if 'panel_password' in post_data and post_data['panel_password']:
-                # 提交了新的面板密码字段即视为变更（已哈希存储，无需与明文比对）
-                password_changed = True
-
             cfg.save_env_batch(post_data)
 
             # VNC / RDP 密码设置（两者独立）
@@ -1882,9 +2273,6 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 if ok:
                     del post_data['RDP_USER']  # 已由 set_rdp_user 写入 env.sh
 
-            if 'panel_password' in post_data and post_data['panel_password']:
-                cfg.set_panel_password(post_data['panel_password'])
-
             domain_msg = ''
             config = cfg.load_env()
             if config.get('DOMAIN_ENABLED', 'false') == 'true':
@@ -1909,11 +2297,8 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             if rdp_user_ok:
                 _saved_parts.append('RDP 用户')
                 _changes['change_rdp_user'] = '已修改'
-            if password_changed:
-                _saved_parts.append('面板密码')
-                _changes['change_panel_password'] = '已修改'
             # 其余业务字段（域名/开关/端口等）：与保存前快照对比，值真正变化的才计入
-            _special_keys = {'proxy_data', 'VNC_PASSWORD', 'RDP_PASSWORD', 'RDP_USER', 'panel_password'}
+            _special_keys = {'proxy_data', 'VNC_PASSWORD', 'RDP_PASSWORD', 'RDP_USER'}
             _biz_cn = {
                 'DOMAIN_NAME': '域名', 'DOMAIN_ENABLED': '域名开关', 'SSL_ENABLED': 'SSL',
                 'DDNS_ENABLED': 'DDNS', 'NOTIFY_ENABLED': '通知', 'SHURUFA_ENABLED': '输入法',
@@ -1962,8 +2347,6 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                     # 注：域名列表不再由通用保存同步覆盖，避免冲掉用户在「DDNS 配置」页填写的域名。
                     # DDNS 域名以专用 /api/ddns_config 保存为准（单一数据源）。
                     # 微信掉线通知统一由 heartbeat.sh 的状态机基于真实进程判定发出。
-                if password_changed:
-                    notification.send_notification_v2('password_change')
                 if vnc_ok:
                     notification.send_notification_v2('rdp_vnc_password_change', pwd_type='VNC 直连')
                 if rdp_ok:
@@ -2046,7 +2429,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             """登录页「🔑 Passkey 直接登录」按钮 → 先拿 challenge。"""
             try:
                 from . import webauthn as _wa
-                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+                _host, _origin = self._webauthn_request_origin()
                 return self.send_json(_wa.authentication_options(rp_id=_host))
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 500)
@@ -2056,9 +2439,9 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             try:
                 from . import webauthn as _wa
                 challenge = post_data.get('challenge', '')
-                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+                _host, _origin = self._webauthn_request_origin()
                 cred = json.loads(post_data.get('credential', 'null') or 'null')
-                r = _wa.verify_authentication(cred, challenge, rp_id=_host)
+                r = _wa.verify_authentication(cred, challenge, rp_id=_host, expected_origin=_origin)
                 if not r.get('success'):
                     return self.send_json(r, 401)
                 return self._finish_login(
@@ -2067,17 +2450,13 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({'success': False, 'error': str(e)}, 500)
 
         if endpoint == 'sms_login_send' and method == 'POST':
-            """密码阶段通过后 → 自动给绑定手机发一条验证码（省一步手动点）。"""
+            """短信登录 / 密码后二次验证：必须输入与绑定一致的手机号才发码，防匿名轰炸。"""
+            phone = (post_data.get('phone', '') or '').strip()
             try:
-                from . import sms as _sms
-                # 发码前必须有已绑手机号（任何人不能随便发）
-                binding = _sms._get_binding()
-                if not binding or not binding.get('phone'):
-                    return self.send_json({'success': False, 'msg': '未绑定手机号'}, 400)
-                client_ip = self._rate_client_ip()
-                return self.send_json(_sms.send_code(binding['phone'], client_ip))
+                from . import recovery as _rec
+                return self.send_json(_rec.send('phone', phone, self._rate_client_ip()))
             except Exception as e:
-                return self.send_json({'success': False, 'error': str(e)}, 500)
+                return self.send_json({'success': False, 'error': str(e)[:120]}, 500)
 
         # ── 已登录：手机号绑定管理 ──
         if endpoint == 'sms_bind_start' and method == 'POST':
@@ -2142,42 +2521,75 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
 
         # ── WebAuthn / Passkey ──
         if endpoint == 'install_webauthn' and method == 'POST':
-            """一键安装 WebAuthn Python 依赖（pip install --break-system-packages "webauthn[cryptography]"）。"""
+            """后台安装 WebAuthn 依赖，前端轮询真实阶段与安装输出。"""
             import subprocess as _sp
-            try:
-                # 先测一下是不是已经装了
+            import importlib as _importlib
+            import uuid as _uuid
+            from . import webauthn as _wa
+            if _wa._WA_OK:
+                return self.send_json({'success': True, 'already': True,
+                                       'msg': 'Passkey 依赖已安装'})
+            task_id = 'webauthn_%s' % _uuid.uuid4().hex[:12]
+            if not task_progress.start(task_id, '安装 Passkey 依赖', 3,
+                                       stage='准备安装...', detail='正在检查安装环境'):
+                return self.send_json({'success': False, 'msg': '无法创建安装进度任务'}, 500)
+
+            def _install_worker():
+                output_lines = []
                 try:
-                    import webauthn  # noqa: F401
-                    return self.send_json({'success': True, 'already': True,
-                                           'msg': 'WebAuthn 依赖已安装 ✓'})
-                except ImportError:
-                    pass
-                result = _sp.run(
-                    ['pip', 'install', '--break-system-packages',
-                     'webauthn[cryptography]'],
-                    capture_output=True, text=True, timeout=120)
-                if result.returncode == 0:
-                    # 再 import 验证
+                    task_progress.update(task_id, 1, '正在下载并安装依赖', '正在连接软件源...')
+                    proc = _sp.Popen(
+                        ['pip', 'install', '--break-system-packages', 'webauthn[cryptography]'],
+                        stdout=_sp.PIPE, stderr=_sp.STDOUT, text=True, bufsize=1)
+                    timed_out = [False]
+
+                    def _kill_on_timeout():
+                        timed_out[0] = True
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
+
+                    timer = threading.Timer(120, _kill_on_timeout)
+                    timer.start()
                     try:
-                        import webauthn  # noqa: F401
-                        return self.send_json({'success': True,
-                                               'msg': 'WebAuthn 依赖安装成功 ✓'})
-                    except ImportError as e:
-                        return self.send_json({'success': False,
-                                               'msg': f'安装成功但 import 失败: {e}'})
-                # 失败 → 返回 stdout+stderr 让用户看见
-                tail = (result.stdout or '')[-800:] + (result.stderr or '')[-800:]
-                return self.send_json({
-                    'success': False,
-                    'msg': f'pip 返回码 {result.returncode}，手动执行：pip install --break-system-packages "webauthn[cryptography]"',
-                    'tail': tail[-600:],
-                })
-            except _sp.TimeoutExpired:
-                return self.send_json({'success': False,
-                                       'msg': '安装超时（>120s），请手动执行 pip install --break-system-packages "webauthn[cryptography]"',
-                                       'tail': ''})
-            except Exception as e:
-                return self.send_json({'success': False, 'msg': f'安装异常: {e}'}, 500)
+                        for raw_line in proc.stdout:
+                            line = raw_line.strip()
+                            if line:
+                                output_lines.append(line)
+                                output_lines[:] = output_lines[-12:]
+                                task_progress.update(task_id, 1, '正在下载并安装依赖', line[-180:])
+                        return_code = proc.wait()
+                    finally:
+                        timer.cancel()
+                        proc.stdout.close()
+                    if timed_out[0]:
+                        task_progress.finish(task_id, False, {
+                            'error': '安装超时，请检查网络后重试',
+                            'tail': '\n'.join(output_lines)[-600:]}, stage='安装失败')
+                        return
+                    if return_code != 0:
+                        task_progress.finish(task_id, False, {
+                            'error': '依赖安装失败，请检查网络或软件源后重试',
+                            'tail': '\n'.join(output_lines)[-600:]}, stage='安装失败')
+                        return
+                    task_progress.update(task_id, 2, '正在验证安装', '依赖已安装，正在检查是否可用')
+                    _importlib.invalidate_caches()
+                    _importlib.reload(_wa)
+                    if not _wa._WA_OK:
+                        task_progress.finish(task_id, False, {
+                            'error': '依赖已下载，但仍无法加载，请重启面板后重试',
+                            'tail': '\n'.join(output_lines)[-600:]}, stage='安装失败')
+                        return
+                    task_progress.finish(task_id, True, {
+                        'msg': 'Passkey 依赖安装成功'}, stage='安装完成')
+                except Exception as exc:
+                    task_progress.finish(task_id, False, {
+                        'error': '安装异常：%s' % exc,
+                        'tail': '\n'.join(output_lines)[-600:]}, stage='安装失败')
+
+            threading.Thread(target=_install_worker, daemon=True).start()
+            return self.send_json({'success': True, 'task': task_id, 'async': True})
 
         if endpoint == 'webauthn_status' and method == 'GET':
             try:
@@ -2189,7 +2601,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         if endpoint == 'webauthn_reg_options' and method == 'POST':
             try:
                 from . import webauthn as _wa
-                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+                _host, _origin = self._webauthn_request_origin()
                 return self.send_json(_wa.registration_options(rp_id=_host))
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 500)
@@ -2199,16 +2611,16 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 from . import webauthn as _wa
                 nickname = post_data.get('nickname', '').strip() or 'Passkey'
                 challenge = post_data.get('challenge', '')
-                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+                _host, _origin = self._webauthn_request_origin()
                 credential = json.loads(post_data.get('credential', 'null') or 'null')
-                return self.send_json(_wa.verify_registration(credential, challenge, nickname, rp_id=_host))
+                return self.send_json(_wa.verify_registration(credential, challenge, nickname, rp_id=_host, expected_origin=_origin))
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 400)
 
         if endpoint == 'webauthn_auth_options' and method == 'POST':
             try:
                 from . import webauthn as _wa
-                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+                _host, _origin = self._webauthn_request_origin()
                 return self.send_json(_wa.authentication_options(rp_id=_host))
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 500)
@@ -2216,10 +2628,10 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         if endpoint == 'webauthn_auth_verify' and method == 'POST':
             try:
                 from . import webauthn as _wa
-                _host = (self.headers.get('Host', '') or 'localhost').split(':')[0]
+                _host, _origin = self._webauthn_request_origin()
                 challenge = post_data.get('challenge', '')
                 credential = json.loads(post_data.get('credential', 'null') or 'null')
-                return self.send_json(_wa.verify_authentication(credential, challenge, rp_id=_host))
+                return self.send_json(_wa.verify_authentication(credential, challenge, rp_id=_host, expected_origin=_origin))
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 400)
 
@@ -2232,7 +2644,14 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 500)
 
-        # ── SMS 短信验证码 ──
+        # ── 账号绑定与短信验证码 ──
+        if endpoint == 'email_status' and method == 'GET':
+            try:
+                from . import account
+                return self.send_json(account.status())
+            except Exception as e:
+                return self.send_json({'success': False, 'error': str(e)}, 500)
+
         if endpoint == 'sms_status' and method == 'GET':
             try:
                 from . import sms as _sms
@@ -2261,34 +2680,55 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                 return self.send_json({'success': False, 'error': str(e)}, 500)
 
         if endpoint == 'sms_save' and method == 'POST':
-            """保存 SMS Provider 配置到 /wechat/www/config/.sms.json（chmod 600）。"""
+            """保存短信服务商配置；密钥留空时保留原值，不回传密钥明文。"""
             try:
                 from pathlib import Path
+                from . import sms as _sms
                 _file = Path('/wechat/www/config/.sms.json')
-                cfg = {k: v for k, v in post_data.items()
-                       if k in ('provider', 'access_key', 'secret', 'sign_name',
-                                'template_code', 'sdk_app_id', 'endpoint', 'password_is_md5')
-                       and v}
-                if not cfg.get('provider'):
-                    return self.send_json({'success': False, 'msg': 'provider 必填'}, 400)
-                if cfg['provider'] not in ('aliyun', 'qcloud', 'dxbao'):
-                    return self.send_json({'success': False, 'msg': 'provider 必须是 aliyun/qcloud/dxbao 之一'}, 400)
-                if not cfg.get('access_key') or not cfg.get('secret'):
-                    return self.send_json({'success': False, 'msg': 'Access Key 和 Secret 必填'}, 400)
-                # 读旧配置合并（避免 endpoint / password_is_md5 等可选字段丢失）
+                sms_cfg = {k: v.strip() if isinstance(v, str) else v for k, v in post_data.items()
+                           if k in ('provider', 'access_key', 'secret', 'sign_name',
+                                    'template_code', 'sdk_app_id', 'endpoint', 'password_is_md5',
+                                    'method', 'request_type', 'params', 'headers',
+                                    'success_field', 'success_value') and v is not None}
+                provider = sms_cfg.get('provider', '')
+                if provider not in ('aliyun', 'qcloud', 'dxbao', 'custom'):
+                    return self.send_json({'success': False, 'msg': '请选择有效的短信服务商'}, 400)
                 old = {}
                 if _file.exists():
                     try:
-                        old = json.loads(_file.read_text())
+                        old = json.loads(_file.read_text(encoding='utf-8'))
                     except Exception:
                         pass
-                merged = {**old, **cfg}
-                _file.write_text(json.dumps(merged, indent=2))
-                try:
-                    os.chmod(str(_file), 0o600)
-                except Exception:
-                    pass
-                return self.send_json({'success': True, 'msg': 'SMS 配置已保存'})
+                if old.get('provider') == provider:
+                    for key in ('access_key', 'secret'):
+                        if key in sms_cfg and not sms_cfg[key] and old.get(key):
+                            sms_cfg[key] = old[key]
+                merged = {**old, **sms_cfg}
+                if provider == 'custom':
+                    parsed_url = urllib.parse.urlparse(merged.get('endpoint', ''))
+                    if parsed_url.scheme not in ('http', 'https') or not parsed_url.netloc:
+                        return self.send_json({'success': False, 'msg': '自定义接口地址必须是有效的 HTTP/HTTPS URL'}, 400)
+                    if merged.get('method', 'POST') not in ('GET', 'POST'):
+                        return self.send_json({'success': False, 'msg': '请求方式仅支持 GET 或 POST'}, 400)
+                    if merged.get('request_type', 'json') not in ('json', 'form'):
+                        return self.send_json({'success': False, 'msg': '请求数据格式仅支持 JSON 或表单'}, 400)
+                    for field, label in (('params', '请求参数'), ('headers', '请求头')):
+                        raw = merged.get(field, '')
+                        if not raw:
+                            continue
+                        try:
+                            parsed = json.loads(raw)
+                        except (TypeError, ValueError):
+                            return self.send_json({'success': False, 'msg': f'{label}必须是有效的 JSON 对象'}, 400)
+                        if not isinstance(parsed, dict):
+                            return self.send_json({'success': False, 'msg': f'{label}必须是 JSON 对象'}, 400)
+                    if bool(merged.get('success_field')) != bool(merged.get('success_value')):
+                        return self.send_json({'success': False, 'msg': '成功字段和成功值需同时填写，或同时留空'}, 400)
+                elif not _sms._config_complete(merged):
+                    return self.send_json({'success': False, 'msg': '请完整填写当前服务商的必填项'}, 400)
+                _file.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding='utf-8')
+                os.chmod(str(_file), 0o600)
+                return self.send_json({'success': True, 'msg': '短信服务商配置已保存'})
             except Exception as e:
                 return self.send_json({'success': False, 'error': str(e)}, 500)
 

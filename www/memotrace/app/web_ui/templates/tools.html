@@ -165,7 +165,7 @@
 </div>
 
 <!-- 页内模态框：可承载 iframe(报告/词云) 或 文本(搜索/状态) -->
-<div id="toolModal" style="display:none;position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.55)" onclick="if(event.target===this)closeToolModal()">
+<div id="toolModal" style="display:none;position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.55)">
     <div id="toolModalBox" style="position:absolute;top:5%;left:5%;right:5%;bottom:5%;display:flex;flex-direction:column;background:var(--mt-card);border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.25)">
         <div id="toolModalHeader">
             <span id="toolModalTitle">工具</span>
@@ -264,9 +264,7 @@ document.addEventListener('keydown', function(e){
         if(m && m.style.display === 'block'){
             var box = document.getElementById('toolModalBox');
             if(box && box.classList.contains('fullscreen')){
-                exitFullscreen();   // ESC: 退出全屏但保留弹窗
-            } else {
-                closeToolModal();   // 再次 ESC: 关闭弹窗
+                exitFullscreen();   // ESC 仅退出全屏，不关闭弹窗
             }
         }
     }

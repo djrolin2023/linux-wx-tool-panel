@@ -4,7 +4,6 @@
 # 通知渠道：小龙虾(OpenClaw) → 微信消息
 
 LOG_FILE="/wechat/logs/heartbeat.log"
-MONITOR_FILE="/wechat/logs/monitor.json"
 THROTTLE_FILE="/wechat/config/.notify_throttle.json"
 WECHAT_BIN="/wechat/program/wechat/wechat"
 
@@ -23,14 +22,27 @@ send_notify() {
     send_openclaw_alert "$EVENT_ID" "$TITLE" "$CONTENT" "$THROTTLE_MIN" "$KWARGS_JSON"
 }
 
+# CPU 采样基准（跨循环累计，用于计算本周期真实使用率）
+PREV_CPU_TOTAL=0
+PREV_CPU_IDLE=0
+
 # 获取系统资源
 get_sysinfo() {
     local CPU=0 MEM=0 DISK=0 MEM_TOTAL="" MEM_USED="" MEM_AVAIL=""
-    local DISK_TOTAL="" DISK_USED="" DISK_AVAIL="" DISK_MOUNT="/" PROC_COUNT=0
-    local LOAD="" UPTIME=""
+    local DISK_TOTAL="" DISK_USED="" DISK_AVAIL="" DISK_MOUNT="/"
+    local _u _n _s _idle _iowait _irq _softirq _steal _rest
+    local t i
 
-    # CPU
-    CPU=$(top -bn1 2>/dev/null | head -5 | grep -oP '\d+\.?\d*\s*id' | head -1 | awk '{print 100-$1}')
+    # CPU：读取 /proc/stat，以上一次采样为基准计算本周期真实使用率。
+    # 不再使用 top -bn1（其首帧为开机以来平均值，既虚高又每次消耗约 1 秒 CPU）。
+    read -r _ _u _n _s _idle _iowait _irq _softirq _steal _rest < /proc/stat 2>/dev/null
+    t=$(( ${_u:-0} + ${_n:-0} + ${_s:-0} + ${_idle:-0} + ${_iowait:-0} + ${_irq:-0} + ${_softirq:-0} + ${_steal:-0} ))
+    i=$(( ${_idle:-0} + ${_iowait:-0} ))
+    if [ "$PREV_CPU_TOTAL" -gt 0 ] && [ "$t" -gt "$PREV_CPU_TOTAL" ]; then
+        CPU=$(( ((t - PREV_CPU_TOTAL) - (i - PREV_CPU_IDLE)) * 100 / (t - PREV_CPU_TOTAL) ))
+    fi
+    PREV_CPU_TOTAL=$t
+    PREV_CPU_IDLE=$i
     CPU=${CPU:-0}
 
     # 内存
@@ -45,47 +57,18 @@ get_sysinfo() {
     DISK=${DISK:-0}
     read DISK_TOTAL DISK_USED DISK_AVAIL _ DISK_MOUNT <<< $(df -h / 2>/dev/null | tail -1 | awk '{print $2,$3,$4,$5,$6}')
 
-    # 进程数
-    PROC_COUNT=$(ps aux 2>/dev/null | wc -l)
-    PROC_COUNT=$((PROC_COUNT - 1))
-
-    # 负载
-    LOAD=$(uptime 2>/dev/null | grep -oP 'load average:\s*\K.*' | head -1)
-    UPTIME=$(uptime 2>/dev/null | head -1)
-
-    echo "CPU=${CPU}|MEM=${MEM}|DISK=${DISK}|MEM_TOTAL=${MEM_TOTAL}|MEM_USED=${MEM_USED}|MEM_AVAIL=${MEM_AVAIL}|DISK_TOTAL=${DISK_TOTAL}|DISK_USED=${DISK_USED}|DISK_AVAIL=${DISK_AVAIL}|PROC=${PROC_COUNT}|LOAD=${LOAD}"
-}
-
-# 写入监控历史
-write_monitor_history() {
-    local DATA="$1"
-    local CPU=$(echo "$DATA" | grep -oP 'CPU=\K[^|]+')
-    local MEM=$(echo "$DATA" | grep -oP 'MEM=\K[^|]+')
-    local DISK=$(echo "$DATA" | grep -oP 'DISK=\K[^|]+')
-    local LOAD=$(echo "$DATA" | grep -oP 'LOAD=\K.*')
-    local NOW=$(date '+%H:%M')
-
-    python3 -c "
-import json,os
-h=[]
-f='$MONITOR_FILE'
-if os.path.exists(f):
-    try:
-        with open(f) as fp: h=json.load(fp)
-    except: h=[]
-h.append({'time':'$NOW','cpu':float($CPU or 0),'mem':float($MEM or 0),'disk':float($DISK or 0),'load':'$LOAD'})
-if len(h)>288: h=h[-288:]
-with open(f,'w') as fp: json.dump(h,fp,ensure_ascii=False)
-" 2>/dev/null
+    echo "CPU=${CPU}|MEM=${MEM}|DISK=${DISK}|MEM_TOTAL=${MEM_TOTAL}|MEM_USED=${MEM_USED}|MEM_AVAIL=${MEM_AVAIL}|DISK_TOTAL=${DISK_TOTAL}|DISK_USED=${DISK_USED}|DISK_AVAIL=${DISK_AVAIL}"
 }
 
 # 构造资源告警的 kwargs JSON（CPU/内存/磁盘三处共用）
 build_metric_kwargs() {
-    python3 -c "import json;print(json.dumps({
-        'cpu_percent':'${CPU}','memory_percent':'${MEM}',
-        'memory_total':'${MEM_TOTAL}','memory_used':'${MEM_USED}',
-        'disk_percent':'${DISK}','disk_total':'${DISK_TOTAL}',
-        'disk_used':'${DISK_USED}','disk_available':'${DISK_AVAIL}'}))"
+    # 用 argv 传参，避免数值中的特殊字符破坏内联 Python 代码导致 kwargs 为空，
+    # 否则通知正文会回退到实时快照，出现“阈值 90 却显示 60/85”的数值不一致。
+    python3 -c 'import json,sys
+keys=["cpu_percent","memory_percent","memory_total","memory_used",
+      "disk_percent","disk_total","disk_used","disk_available"]
+print(json.dumps(dict(zip(keys, sys.argv[1:]))))' \
+        "$CPU" "$MEM" "$MEM_TOTAL" "$MEM_USED" "$DISK" "$DISK_TOTAL" "$DISK_USED" "$DISK_AVAIL"
 }
 
 # 主循环
@@ -134,11 +117,11 @@ while true; do
         DISK_TOTAL=$(echo "$SYSINFO" | grep -oP 'DISK_TOTAL=\K[^|]+')
         DISK_USED=$(echo "$SYSINFO" | grep -oP 'DISK_USED=\K[^|]+')
         DISK_AVAIL=$(echo "$SYSINFO" | grep -oP 'DISK_AVAIL=\K[^|]+')
-        PROC_COUNT=$(echo "$SYSINFO" | grep -oP 'PROC=\K[^|]+')
 
         # CPU告警 (>90%)
         CPU_THRESHOLD="${NOTIFY_CPU_THRESHOLD:-90}"
         if [ "${CPU%%.*}" -ge "$CPU_THRESHOLD" ] 2>/dev/null; then
+            echo "$NOW [CPU_ALERT] cpu=${CPU}% threshold=${CPU_THRESHOLD}%" >> "$LOG_FILE"
             KW=$(build_metric_kwargs)
             send_notify "cpu_high" \
                 "${HOSTNAME}CPU使用率告警" \
@@ -218,8 +201,8 @@ while true; do
         fi
     fi
 
-    # 4. 留痕(MemoTrace) 服务监控
-    if [ "${NOTIFY_ENABLED:-false}" = "true" ]; then
+    # 4. 留痕(MemoTrace) 服务监控（按需启动模式下不发送掉线/恢复告警）
+    if [ "${NOTIFY_ENABLED:-false}" = "true" ] && [ "$(systemctl is-enabled wechat-memotrace 2>/dev/null)" != "disabled" ]; then
         MEMOTRACE_PORT="${MEMOTRACE_PORT:-8091}"
         if curl -s -o /dev/null -w "%{http_code}" --connect-timeout 2 "http://127.0.0.1:${MEMOTRACE_PORT}/api/status" 2>/dev/null | grep -q "200"; then
             if [ "${LAST_MEMOTRACE_STATUS:-online}" = "offline" ]; then
@@ -268,9 +251,7 @@ while true; do
         fi
     fi
 
-    # 6. 写入监控历史(始终写入，供仪表盘使用)
-    SYSINFO=$(get_sysinfo)
-    write_monitor_history "$SYSINFO"
+    # 6. 监控历史由面板 API 服务统一采集写入（本脚本不再重复写 monitor.json，避免双写冲突）
 
     # 7. SSL证书检查(每天一次) —— 证书由 Caddy 自动管理，检查当前生效证书
     if [ "$(date '+%H:%M')" = "08:00" ] || [ "$(date '+%H:%M')" = "20:00" ]; then

@@ -7,6 +7,7 @@
   // 每个面板激活时按需触发对应子页面的数据加载
   var panelLoaders = {
     basic: function(){}, // 静态表单，loadConfig 已在初始化时回填
+    account: function(){ if(typeof loadAccount==='function') loadAccount(); },
     security: function(){ if(typeof loadMfa==='function') loadMfa(); },
     network: function(){ if(typeof loadNetwork==='function') loadNetwork(); },
     domain: function(){

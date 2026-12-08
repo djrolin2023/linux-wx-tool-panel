@@ -20,11 +20,11 @@
         <h2>一、系统简介</h2>
         <div class="card about-hero">
           <div class="hero-title">乾明Linux微信运维管理面板</div>
-          <div class="hero-sub">Qmlwxp · <span data-app-version>V 26.12.02</span> · 乾明工作室</div>
+          <div class="hero-sub">Qmlwxp · <span data-app-version>V 26.12.09</span> · 乾明工作室</div>
           <div class="hero-divider"></div>
           <p>
             本系统是一套面向 Linux 服务器（含容器化部署）的<strong>一站式微信运维管理平台</strong>，集成浏览器远程桌面、域名反代、SSL 证书管理、
-            DDNS 动态域名、多渠道通知告警、AI 智能体、聊天记录分析等核心能力，为微信 7×24 小时运行提供全方位监控与运维保障。
+            DDNS 动态域名、多渠道通知告警、AI 智能体、登录安全（二次验证 / 短信 / 扫码 / Passkey）、聊天记录分析等核心能力，为微信 7×24 小时运行提供全方位监控与运维保障。
             所有服务状态集中可视、关键操作一键可达，适合对数据隐私与稳定性有要求的自建微信托管场景。
           </p>
           <div class="hero-links">
@@ -49,6 +49,8 @@
             <div class="fc-icon">📋</div><h3>系统概况</h3><p>服务运行状态</p></div>
           <div class="feature-card about-feat" data-id="basic" data-title="基础配置" data-desc="管理 VNC 显示分辨率（支持 1080P/768P/自适应）、日志保留天数、心跳检测间隔等基础参数，以及面板管理密码的修改，确保运维面板安全运行。">
             <div class="fc-icon">⚙️</div><h3>基础配置</h3><p>VNC · 日志 · 密码</p></div>
+          <div class="feature-card about-feat" data-id="security" data-title="安全中心" data-desc="集中管理登录安全：密码输错达到阈值后触发二次验证（TOTP），支持短信验证码登录、微信扫码登录与 Passkey 无密码登录；可绑定手机号 / 邮箱、修改登录密码和找回密码。登录页会按后台开关与账号绑定情况动态显示可用方式，未绑定的入口不会出现。">
+            <div class="fc-icon">🛡️</div><h3>安全中心</h3><p>登录安全与多因子</p></div>
           <div class="feature-card about-feat" data-id="network" data-title="网络端口" data-desc="配置和管理容器网络端口转发规则，支持自定义端口映射，确保 VNC 远程桌面、Web 服务等可以通过外部网络正常访问。">
             <div class="fc-icon">🌐</div><h3>网络端口</h3><p>端口转发管理</p></div>
           <div class="feature-card about-feat" data-id="domain" data-title="域名反代" data-desc="基于 Caddy 的反向代理管理模块，支持配置多个域名的代理转发规则、自定义路径映射和请求头设置，实现灵活的服务路由分发。">
@@ -63,7 +65,7 @@
             <div class="fc-icon">🦞</div><h3>小龙虾 AI</h3><p>AI 智能体</p></div>
           <div class="feature-card about-feat" data-id="tools" data-title="诊断工具" data-desc="系统运维工具箱：磁盘可视化与扩容向导（可点击磁盘图与设备表格选盘，分步引导完成分区、挂载与执行）；缓存与日志清理、留痕生成文件清理均以 Windows 风格进度条实时反馈，逐项清理、风险分级（安全/警告/危险）；另有中文输入法管理、防火墙放行、端口/进程/磁盘/内存检查、各服务日志查看与一键重启服务。">
             <div class="fc-icon">🛠️</div><h3>诊断工具</h3><p>系统诊断排查</p></div>
-          <div class="feature-card about-feat" data-id="memotrace" data-title="留痕" data-desc="微信聊天记录深度分析工具（MemoTrace），支持好友级/群聊级数据分析、年度报告生成、词云可视化、消息统计图表、数据导出等丰富的分析功能。支持一键解密微信数据，解密完成后页面自动刷新，统计与图表立即使用最新数据；生成文件可在诊断工具里按分类安全清理，绝不触碰微信原始数据库与密钥。">
+          <div class="feature-card about-feat" data-id="memotrace" data-title="留痕" data-desc="微信聊天记录深度分析工具（MemoTrace），支持好友级/群聊级数据分析、年度报告生成、词云可视化、消息统计图表、数据导出等丰富的分析功能。仅支持微信 4.x 数据库（SQLCipher 4）与图片解密；服务按需启动，进入页面自动拉起，也可一键停止释放资源。解密完成后页面自动刷新，统计与图表立即使用最新数据；生成文件可在诊断工具里按分类安全清理，绝不触碰微信原始数据库与密钥。">
             <div class="fc-icon">💬</div><h3>留痕</h3><p>聊天记录分析</p></div>
           <div class="feature-card about-feat" data-id="backup" data-title="备份管理" data-desc="系统配置全量备份与恢复，采用 AES 加密保护备份数据，支持面板配置、通知渠道、API Key、SSL 证书、AI 密钥等一键备份和还原，同时支持微信聊天记录备份。">
             <div class="fc-icon">💾</div><h3>备份管理</h3><p>配置备份恢复</p></div>
@@ -80,7 +82,7 @@
           <div class="runtime-item"><span class="rt-name">wechat-api</span><span class="rt-desc">配置面板 API 与前端（:8090）</span><code class="rt-cmd">systemctl status wechat-api</code></div>
           <div class="runtime-item"><span class="rt-name">wechat</span><span class="rt-desc">微信客户端主进程</span><code class="rt-cmd">systemctl status wechat-heart</code></div>
           <div class="runtime-item"><span class="rt-name">wechat-vnc / wechat-novnc</span><span class="rt-desc">远程桌面（:5991 / :8060）</span><code class="rt-cmd">systemctl status wechat-novnc</code></div>
-          <div class="runtime-item"><span class="rt-name">wechat-memotrace</span><span class="rt-desc">留痕分析与解密服务（:8091）</span><code class="rt-cmd">systemctl status wechat-memotrace</code></div>
+          <div class="runtime-item"><span class="rt-name">wechat-memotrace</span><span class="rt-desc">留痕分析与解密服务（:8091，按需启动）</span><code class="rt-cmd">systemctl status wechat-memotrace</code></div>
           <div class="runtime-item"><span class="rt-name">openclaw-gateway</span><span class="rt-desc">小龙虾 AI 网关与微信通道（:18789）</span><code class="rt-cmd">systemctl status openclaw-gateway</code></div>
           <div class="runtime-item"><span class="rt-name">caddy</span><span class="rt-desc">反向代理与 ACME 自动证书（:80/:443）</span><code class="rt-cmd">systemctl status caddy</code></div>
           <div class="runtime-item"><span class="rt-name">ddns-go</span><span class="rt-desc">DDNS 动态解析（:9876）</span><code class="rt-cmd">systemctl status ddns-go</code></div>
@@ -107,7 +109,7 @@
           <div class="feature-card"><div class="fc-icon">🦞</div><h3>AI</h3><p>OpenClaw 智能体</p></div>
           <div class="feature-card"><div class="fc-icon">📈</div><h3>分析</h3><p>MemoTrace + PyEcharts</p></div>
           <div class="feature-card"><div class="fc-icon">📦</div><h3>打包部署</h3><p>SquashFS + GRUB2 + xorriso</p></div>
-          <div class="feature-card"><div class="fc-icon">⚙️</div><h3>服务管理</h3><p>systemd 常驻 · 留痕服务 Flask</p></div>
+          <div class="feature-card"><div class="fc-icon">⚙️</div><h3>服务管理</h3><p>systemd 常驻 · 留痕按需启动</p></div>
         </div>
       </section>
 
@@ -148,7 +150,7 @@
   </div>
 
   <!-- ====== 功能模块介绍弹窗 ====== -->
-  <div class="modal-overlay" id="featModal" onclick="if(event.target===this)closeFeatModal()">
+  <div class="modal-overlay" id="featModal">
   <div class="modal-box feat-detail-panel" onclick="event.stopPropagation()">
     <div class="detail-header">
       <h4 id="featModalTitle">--</h4>

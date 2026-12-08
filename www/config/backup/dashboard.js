@@ -485,9 +485,6 @@
   }
   function openModal(id){ var m=document.getElementById(id); if(m) m.classList.add('show'); }
   function closeModal(id){ var m=document.getElementById(id); if(m) m.classList.remove('show'); }
-  document.addEventListener('click', function(e){
-    if(e.target.classList && e.target.classList.contains('modal')) e.target.classList.remove('show');
-  });
 
   // ── 服务管理弹窗（复用 /api/action?action=svc_<动作>_<id>）──
   var SVC_NAMES={wechat_proc:'微信主程序',memotrace:'留痕 MemoTrace',api:'面板 API',caddy:'反向代理',

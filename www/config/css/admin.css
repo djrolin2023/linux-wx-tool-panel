@@ -437,6 +437,12 @@ textarea{resize:vertical;min-height:60px;font-family:monospace}
 .modal-icon{font-size:30px;margin-bottom:4px}
 .modal-title{font-size:15px;font-weight:600;color:var(--text,#1f2937);margin-bottom:8px}
 .modal-msg{font-size:.9rem;line-height:1.6;color:var(--text,#222);word-break:break-word;white-space:pre-wrap;margin-bottom:16px}
+.modal-overlay-msg .modal-box{min-width:0;width:min(420px,calc(100vw - 40px));text-align:center}
+.modal-overlay-msg .modal-message{margin:0;color:var(--text,#1f2937);font-size:.82rem;line-height:1.7;
+  text-align:center;white-space:pre-wrap;word-break:break-word}
+.modal-overlay-msg .modal-btn-group{display:flex;justify-content:center;gap:10px;margin-top:18px}
+.modal-overlay-msg .modal-btn-group .btn{display:inline-flex;align-items:center;justify-content:center;
+  min-width:88px;width:auto;margin:0;text-align:center;font-size:.82rem}
 .modal-actions{display:flex;gap:10px;justify-content:center}
 .modal-error .modal-msg{color:#cf1322}
 .modal-success .modal-msg{color:#237804}

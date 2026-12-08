@@ -387,7 +387,7 @@ function showAlert(msg,type){
 }
 
 /* 居中模态弹层：
-   - 普通 info/success：4 秒自动关闭
+   - 普通 info/success：点击“关闭”关闭
    - error：停留需手动关闭，支持复制错误信息
    - opts.buttons 存在 → confirm 模式：用自定义按钮（支持 danger 样式），不自动关闭
    - opts.title 可设置标题栏文字（默认：confirm 时取 buttons[最后一个].text 或 icon+type）
@@ -421,7 +421,6 @@ function showPopup(msg, type, opts){
       };
       actions.appendChild(btn);
     });
-    overlay.onclick = function(e){ if (e.target === overlay) overlay.remove(); };
   } else if (isError) {
     // error 模式：复制 + 关闭
     var copyBtn = document.createElement('button');
@@ -439,14 +438,12 @@ function showPopup(msg, type, opts){
     closeBtn.onclick = function(){ overlay.remove(); };
     actions.appendChild(copyBtn);
     actions.appendChild(closeBtn);
-    overlay.onclick = function(e){ if (e.target === overlay) overlay.remove(); };
   } else {
-    // 普通 info/success：一个关闭按钮 + 自动消失
+    // 普通 info/success：仅通过关闭按钮关闭
     var closeBtn2 = document.createElement('button');
     closeBtn2.className = 'btn btn-default btn-sm'; closeBtn2.textContent = '关闭';
     closeBtn2.onclick = function(){ overlay.remove(); };
     actions.appendChild(closeBtn2);
-    setTimeout(function(){ if (overlay.parentNode) overlay.remove(); }, opts.duration || 4000);
   }
 
   card.innerHTML = '<div class="modal-icon">' + icon + '</div>';
@@ -558,14 +555,55 @@ function totpStatusRefresh(){
     }
   }).catch(function(){});
 }
+function _totpCodeInputs(){
+  return Array.prototype.slice.call(document.querySelectorAll('.totp-code-digit'));
+}
+function totpCodeClear(){
+  var inputs=_totpCodeInputs();
+  inputs.forEach(function(input){input.value='';});
+  if(inputs[0])inputs[0].focus();
+}
+function totpCodeValue(){
+  return _totpCodeInputs().map(function(input){return input.value;}).join('');
+}
+function totpCodeInput(e,index){
+  var input=e.target;
+  var digits=input.value.replace(/\D/g,'');
+  var inputs=_totpCodeInputs();
+  if(digits.length>1){
+    digits=digits.slice(0,6);
+    inputs.forEach(function(item,i){item.value=digits[i]||'';});
+    inputs[Math.min(digits.length,6)-1].focus();
+    return;
+  }
+  input.value=digits;
+  if(digits&&index<5)inputs[index+1].focus();
+}
+function totpCodeKeydown(e,index){
+  var inputs=_totpCodeInputs();
+  if(e.key==='Backspace'&&!e.target.value&&index>0){
+    inputs[index-1].value='';inputs[index-1].focus();e.preventDefault();
+  }else if(e.key==='Enter'){
+    e.preventDefault();totpConfirm();
+  }
+}
+function totpCodePaste(e){
+  var text=(e.clipboardData||window.clipboardData).getData('text');
+  var digits=text.replace(/\D/g,'').slice(0,6);
+  if(!digits)return;
+  e.preventDefault();
+  var inputs=_totpCodeInputs();
+  inputs.forEach(function(input,i){input.value=digits[i]||'';});
+  inputs[Math.min(digits.length,6)-1].focus();
+}
 function totpStartBind(){
   fetchAPI('/api/totp_bind_start',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''}).then(function(r){return r.json()}).then(function(d){
-    if(!d.success){showAlert(d.msg||'启动失败','error');return;}
+    if(!d.success){showAlert(d.msg||d.error||'启动失败','error');return;}
     var area=document.getElementById('totpBindArea');
     area.style.display='';
     document.getElementById('totpBindMsg').textContent='';
     document.getElementById('totpSecret').textContent=d.secret;
-    document.getElementById('totpVerifyCode').value='';
+    totpCodeClear();
     _ensureQRCode().then(function(){
       var qr=document.getElementById('totpQr');qr.innerHTML='';
       new QRCode(qr,{text:d.uri,width:220,height:220,correctLevel:QRCode.CorrectLevel.M});
@@ -576,8 +614,8 @@ function totpStartBind(){
   }).catch(function(e){showAlert('请求失败: '+e.message,'error');});
 }
 function totpConfirm(){
-  var code=document.getElementById('totpVerifyCode').value.trim();
-  if(!/^\d{6}$/.test(code)){showAlert('请输入 6 位数字验证码','error');return;}
+  var code=totpCodeValue();
+  if(!/^\d{6}$/.test(code)){showAlert('请输入完整的 6 位数字验证码','error');return;}
   fetchAPI('/api/totp_bind_confirm',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+code}).then(function(r){return r.json()}).then(function(d){
     var msg=document.getElementById('totpBindMsg');
     if(d.success){
@@ -587,32 +625,95 @@ function totpConfirm(){
         totpStatusRefresh();
       },1200);
     }else{
-      msg.textContent=d.msg||'验证失败';msg.style.color='var(--err)';
-      var el=document.getElementById('totpVerifyCode');
-      el.focus();el.select();
+      msg.textContent=d.msg||d.error||'验证失败';msg.style.color='var(--err)';
+      var inputs=_totpCodeInputs();if(inputs[0])inputs[0].focus();
     }
   }).catch(function(e){showAlert('请求失败','error');});
 }
 function totpUnbind(){
-  if(!confirm('确定禁用两步验证？下次登录就只需要密码了'))return;
-  fetchAPI('/api/totp_unbind',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''}).then(function(r){return r.json()}).then(function(d){
-    if(d.success){showAlert('已禁用两步验证','success');}
-    else{showAlert(d.msg||'失败','error');}
-    totpStatusRefresh();
+  confirm_('禁用后，下次登录将只需要密码。确定禁用两步验证吗？','禁用两步验证').then(function(ok){
+    if(!ok)return;
+    fetchAPI('/api/totp_unbind',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''}).then(function(r){return r.json()}).then(function(d){
+      if(d.success){showAlert('已禁用两步验证','success');}
+      else{showAlert(d.msg||d.error||'禁用失败','error');}
+      totpStatusRefresh();
+    });
   });
 }
 function totpCancel(){
   document.getElementById('totpBindArea').style.display='none';
 }
 
-// ── 安全中心：三 Provider 状态刷新 + 绑定 ──
-function loadMfa(){
-  // 1. 刷新 TOTP 状态
-  totpStatusRefresh();
-  // 2. 刷新 WebAuthn 状态
-  webauthnRefresh();
-  // 3. 刷新 SMS 状态 + 如果已配置则回填表单
+// ── 账号管理：密码、手机号、邮箱 ──
+function loadAccount(){
   smsRefresh();
+  emailRefresh();
+}
+
+// ── 安全中心：二次验证与登录策略 ──
+function loadMfa(){
+  totpStatusRefresh();
+  webauthnRefresh();
+  loginSecRefresh();
+}
+
+// ── 登录验证策略（MFA 触发阈值 / 短信登录 / 扫码登录开关）──
+function loginSecRefresh(){
+  fetchAPI('/api/login_security',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+    if(!d || !d.success) return;
+    var thr=document.getElementById('mfaFailThreshold');
+    if(thr && typeof d.mfa_fail_threshold!=='undefined') thr.value=d.mfa_fail_threshold;
+    var s=document.getElementById('enableSmsLogin'); if(s) s.checked=!!d.enable_sms_login;
+    var c=document.getElementById('enableScanLogin'); if(c) c.checked=!!d.enable_scan_login;
+  }).catch(function(){});
+}
+function loginSecSave(){
+  var msg=document.getElementById('loginSecMsg');
+  var thr=parseInt(document.getElementById('mfaFailThreshold').value,10);
+  if(isNaN(thr)||thr<0||thr>5){ showAlert('阈值需为 0~5 的整数','error'); return; }
+  var body='mfa_fail_threshold='+thr
+    +'&enable_sms_login='+(document.getElementById('enableSmsLogin').checked?'1':'0')
+    +'&enable_scan_login='+(document.getElementById('enableScanLogin').checked?'1':'0');
+  fetchAPI('/api/login_security',{method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
+    .then(function(r){return r.json()}).then(function(d){
+      if(d && d.success){
+        if(msg){msg.textContent='已保存';msg.style.color='var(--success)';}
+        showAlert('登录策略已保存','success');
+        setTimeout(function(){ if(msg){msg.textContent='';} },2500);
+      } else {
+        showAlert((d&&d.error)||'保存失败','error');
+      }
+    }).catch(function(){ showAlert('保存失败（网络错误）','error'); });
+}
+
+// ── 登录密码修改（安全中心独立入口，必须验证当前密码）──
+function panelPasswordChange(){
+  var current=document.getElementById('panelCurrentPassword').value;
+  var next=document.getElementById('panelNewPassword').value;
+  var confirm=document.getElementById('panelConfirmPassword').value;
+  if(!current){showAlert('请输入当前登录密码','error');return;}
+  if(next.length<8){showAlert('新密码至少需要 8 位','error');return;}
+  if(next!==confirm){showAlert('两次输入的新密码不一致','error');return;}
+  var btn=document.getElementById('panelPasswordBtn');
+  btn.disabled=true;btn.textContent='保存中...';
+  var body='current_password='+encodeURIComponent(current)
+    +'&new_password='+encodeURIComponent(next)
+    +'&confirm_password='+encodeURIComponent(confirm);
+  fetchAPI('/api/panel_password_change',{method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
+    .then(function(r){return r.json()}).then(function(d){
+      if(d&&d.success){
+        document.getElementById('panelCurrentPassword').value='';
+        document.getElementById('panelNewPassword').value='';
+        document.getElementById('panelConfirmPassword').value='';
+        showAlert('登录密码已修改，请使用新密码重新登录','success');
+        setTimeout(function(){window.location.href='/login';},1200);
+      }else{
+        btn.disabled=false;btn.textContent='确认修改';
+        showAlert((d&&d.error)||'密码修改失败','error');
+      }
+    }).catch(function(){btn.disabled=false;btn.textContent='确认修改';});
 }
 
 // ── WebAuthn / Passkey ──
@@ -649,23 +750,34 @@ function webauthnRefresh(){
 }
 function installWebauthn(){
   var btn=document.getElementById('webauthnBindBtn');
-  if(!confirm('将执行：pip install --break-system-packages "webauthn[cryptography]"，安装 Passkey 所需依赖。是否继续？'))return;
-  btn.disabled=true;btn.innerHTML='<span class="ico">⏳</span> 安装中（首次需下载约 2MB）...';
-  fetchAPI('/api/install_webauthn',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''}).then(function(r){return r.json()}).then(function(d){
-    btn.disabled=false;
-    if(d.success){
-      btn.innerHTML='<span class="ico">✅</span> 已安装';
-      btn.classList.remove('disabled');
-      btn.onclick=webauthnRegister;
-      setTimeout(function(){webauthnRefresh();},800);
-    }else{
-      btn.innerHTML='<span class="ico">❌</span> 安装失败（点击重试）';
-      btn.onclick=installWebauthn;
-      showAlert(d.msg||'安装失败，请手动执行：pip install --break-system-packages "webauthn[cryptography]"','error');
-    }
-  }).catch(function(e){
-    btn.disabled=false;btn.innerHTML='<span class="ico">❌</span> 请求失败';btn.onclick=installWebauthn;
-    showAlert('请求失败: '+e.message,'error');
+  confirm_('将下载并安装 Passkey 所需依赖，首次安装约需 2 MB。安装期间请保持页面打开，是否继续？','安装 Passkey 依赖').then(function(ok){
+    if(!ok)return;
+    btn.disabled=true;btn.innerHTML='<span class="ico">⏳</span> 正在准备安装...';
+    fetchAPI('/api/install_webauthn',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:''}).then(function(r){return r.json()}).then(function(d){
+      if(!d.success){
+        btn.disabled=false;btn.innerHTML='<span class="ico">❌</span> 安装失败（点击重试）';btn.onclick=installWebauthn;
+        showAlert(d.msg||d.error||'安装任务启动失败','error');return;
+      }
+      if(d.already){
+        btn.disabled=false;btn.innerHTML='<span class="ico">✅</span> 已安装';btn.onclick=webauthnRegister;
+        webauthnRefresh();return;
+      }
+      mtProgressModal('安装 Passkey 依赖','/api/task_progress?id='+encodeURIComponent(d.task),function(progress){
+        btn.disabled=false;
+        if(progress.success){
+          btn.innerHTML='<span class="ico">✅</span> 已安装';
+          btn.classList.remove('disabled');btn.onclick=webauthnRegister;
+          setTimeout(function(){webauthnRefresh();},500);
+        }else{
+          btn.innerHTML='<span class="ico">❌</span> 安装失败（点击重试）';btn.onclick=installWebauthn;
+          var result=progress.result||{};
+          showAlert(result.error||progress.error||'安装失败，请检查网络后重试','error');
+        }
+      },{successStage:'安装完成',failureStage:'安装失败',successDetail:'Passkey 依赖已安装并通过验证'});
+    }).catch(function(e){
+      btn.disabled=false;btn.innerHTML='<span class="ico">❌</span> 请求失败（点击重试）';btn.onclick=installWebauthn;
+      showAlert('请求失败: '+e.message,'error');
+    });
   });
 }
 function webauthnRegister(){
@@ -674,10 +786,8 @@ function webauthnRegister(){
   }
   fetchAPI('/api/webauthn_reg_options',{method:'POST',body:''}).then(function(r){return r.json()}).then(function(d){
     if(!d.success){showAlert(d.msg||'启动失败','error');return;}
-    var opts=d.options;
-    // webauthn 库返回 dict，浏览器 API 需要 binary 字段 → 让后端也 base64url 编码
-    // 这里简单处理：用 JSON.parse 把 opts 直接塞给 create
-    return navigator.credentials.create({publicKey: opts}).then(function(cred){
+    var opts=_webauthnCreationOptions(d.options);
+    return navigator.credentials.create({publicKey:opts}).then(function(cred){
       // credential 是浏览器对象，要手动 JSON 序列化（rawId/response 是 ArrayBuffer）
       var credObj={
         type:cred.type,id:cred.id,rawId:_bufToB64(cred.rawId),
@@ -697,9 +807,11 @@ function webauthnRegister(){
   }).catch(function(e){showAlert('请求失败','error');});
 }
 function webauthnDelete(nickname){
-  if(!confirm('确定删除这个 Passkey？删除后该设备就不能用 Passkey 登录了'))return;
-  fetchAPI('/api/webauthn_delete',{method:'POST',body:'nickname='+nickname}).then(function(r){return r.json()}).then(function(d){
-    if(d.success){showAlert('已删除','success');webauthnRefresh();}else showAlert('删除失败','error');
+  confirm_('删除后，该设备将无法继续用于 Passkey 登录。确定删除这个 Passkey 吗？','删除 Passkey').then(function(ok){
+    if(!ok)return;
+    fetchAPI('/api/webauthn_delete',{method:'POST',body:'nickname='+nickname}).then(function(r){return r.json()}).then(function(d){
+      if(d.success){showAlert('已删除','success');webauthnRefresh();}else showAlert(d.msg||d.error||'删除失败','error');
+    });
   });
 }
 function _bufToB64(buf){
@@ -707,78 +819,267 @@ function _bufToB64(buf){
   var bin='';for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
   return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
+function _b64ToBuf(value){
+  if(typeof value!=='string')return value;
+  var base64=value.replace(/-/g,'+').replace(/_/g,'/');
+  while(base64.length%4)base64+='=';
+  var binary=atob(base64);
+  var bytes=new Uint8Array(binary.length);
+  for(var i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  return bytes;
+}
+function _webauthnCreationOptions(options){
+  if(!options||typeof options!=='object')throw new Error('Passkey 注册参数无效');
+  var converted=Object.assign({},options);
+  converted.challenge=_b64ToBuf(options.challenge);
+  if(options.user)converted.user=Object.assign({},options.user,{id:_b64ToBuf(options.user.id)});
+  converted.excludeCredentials=(options.excludeCredentials||[]).map(function(credential){
+    return Object.assign({},credential,{id:_b64ToBuf(credential.id)});
+  });
+  return converted;
+}
 
 // ── SMS 短信验证码 ──
+function smsOpen(){
+  var modal=document.getElementById('smsConfig');
+  modal.classList.add('open');
+  smsRefresh();
+  smsProviderOnChange();
+  setTimeout(function(){document.getElementById('smsProvider').focus();},30);
+}
+function smsClose(){
+  document.getElementById('smsConfig').classList.remove('open');
+}
+var _smsSavedProvider='';
+var _smsHasSecret=false;
+function accountMsg(id,text,ok){
+  var el=document.getElementById(id);if(!el)return;
+  el.textContent=text||'';el.style.color=ok?'var(--success)':'var(--danger,#f85149)';
+}
 function smsRefresh(){
   fetchAPI('/api/sms_status').then(function(r){return r.json()}).then(function(d){
+    var providerSelect=document.getElementById('smsProvider');
+    if(!providerSelect||!d.success)return;
+    _smsSavedProvider=d.provider||'';
+    var c=d.config||{};_smsHasSecret=!!c.has_secret;
+    if(d.provider&&providerSelect.querySelector('option[value="'+d.provider+'"]'))providerSelect.value=d.provider;
+    smsProviderOnChange();
+    var values={smsAK:c.access_key,smsSign:c.sign_name,smsTpl:c.template_code,smsSdkApp:c.sdk_app_id,
+      smsCustomEndpoint:c.endpoint,smsCustomParams:c.params,smsCustomHeaders:c.headers,
+      smsCustomSuccessField:c.success_field,smsCustomSuccessValue:c.success_value};
+    Object.keys(values).forEach(function(id){var el=document.getElementById(id);if(el&&typeof values[id]==='string')el.value=values[id];});
+    if(c.request_type==='json')document.getElementById('smsCustomMethod').value='POST_JSON';
+    else if(c.request_type==='form')document.getElementById('smsCustomMethod').value='POST_FORM';
+    else if(c.method==='GET')document.getElementById('smsCustomMethod').value='GET';
+    var sk=document.getElementById('smsSK');sk.value='';sk.placeholder=_smsHasSecret?'已保存，留空则不修改':'请输入密钥或密码';
     var badge=document.getElementById('smsBadge');
-    var bindBtn=document.getElementById('smsBindPhoneBtn');
-    var unbindBtn=document.getElementById('smsUnbindBtn');
-    if(d.configured){
-      if(d.phone_bound){
-        badge.className='mfa-badge ok';badge.textContent='✅ 已配置 + 已绑 '+d.phone_masked;
-        if(bindBtn)bindBtn.style.display='none';
-        if(unbindBtn)unbindBtn.style.display='';
-      }else{
-        badge.className='mfa-badge need';badge.textContent='已配置：'+d.provider+'（未绑手机）';
-        if(bindBtn)bindBtn.style.display='';
-        if(unbindBtn)unbindBtn.style.display='none';
-      }
-      document.getElementById('smsMsg').textContent='限流：手机 '+d.rate_phone_seconds+'s/条 · IP '+d.rate_ip_max+'条/'+Math.round(d.rate_ip_window/60)+'min';
-    }else{
-      badge.className='mfa-badge need';badge.textContent='待配置';
-      document.getElementById('smsMsg').textContent='';
-      if(bindBtn)bindBtn.style.display='none';
-      if(unbindBtn)unbindBtn.style.display='none';
-    }
+    badge.className='mfa-badge '+(d.phone_bound?'ok':'need');
+    badge.textContent=d.phone_bound?'已绑定':(d.configured?'待绑定':'待配置');
+    document.getElementById('accountPhoneBound').style.display=d.phone_bound?'':'none';
+    document.getElementById('accountPhoneForm').style.display=d.phone_bound?'none':'';
+    document.getElementById('accountPhoneText').textContent='已绑定：'+(d.phone_masked||'');
+    document.getElementById('accountPhoneSendBtn').disabled=!d.configured;
+    document.getElementById('accountPhoneBindBtn').disabled=!d.configured;
+    document.getElementById('smsMsg').textContent=d.configured?'配置已保存，可发送测试':'请完整填写并保存服务商配置';
+    accountMsg('accountPhoneMsg',d.configured?'':'请先配置短信服务商',false);
   }).catch(function(){});
 }
+var _phoneTimer=null;
+function accountPhoneChange(){
+  document.getElementById('accountPhoneBound').style.display='none';
+  document.getElementById('accountPhoneForm').style.display='';
+  document.getElementById('accountPhone').value='';document.getElementById('accountPhoneCode').value='';
+  accountMsg('accountPhoneMsg','');document.getElementById('accountPhone').focus();
+}
 function smsBindPhone(){
-  var phone=prompt('请输入要绑定的 11 位手机号');
-  if(!phone)return;
-  if(!/^1[3-9]\d{9}$/.test(phone)){showAlert('手机号格式不正确','error');return;}
-  fetchAPI('/api/sms_bind_start',{method:'POST',body:'phone='+phone}).then(function(r){return r.json()}).then(function(d){
-    if(!d.success){showAlert(d.msg||'发送失败','error');return;}
-    var code=prompt('验证码已发送 ✓ 请输入 6 位验证码（10 分钟有效）');
-    if(!code)return;
-    fetchAPI('/api/sms_bind_confirm',{method:'POST',body:'phone='+phone+'&code='+code}).then(function(r){return r.json()}).then(function(d){
-      showAlert(d.success?'✅ 手机号已绑定 ✓':(d.msg||'绑定失败'), d.success?'success':'error');
+  var phone=document.getElementById('accountPhone').value.trim();
+  if(!/^1[3-9]\d{9}$/.test(phone)){accountMsg('accountPhoneMsg','手机号格式不正确');return;}
+  var btn=document.getElementById('accountPhoneSendBtn');btn.disabled=true;btn.textContent='发送中...';
+  fetchAPI('/api/sms_bind_start',{method:'POST',body:'phone='+encodeURIComponent(phone)}).then(function(r){return r.json()}).then(function(d){
+    if(!d.success){btn.disabled=false;btn.textContent='获取验证码';accountMsg('accountPhoneMsg',d.msg||d.error||'发送失败');return;}
+    accountMsg('accountPhoneMsg','验证码已发送，10 分钟内有效',true);document.getElementById('accountPhoneCode').focus();
+    var cd=60;if(_phoneTimer)clearInterval(_phoneTimer);
+    _phoneTimer=setInterval(function(){cd--;if(cd<=0){clearInterval(_phoneTimer);_phoneTimer=null;btn.disabled=false;btn.textContent='获取验证码';}else btn.textContent=cd+'s 后重发';},1000);
+    btn.textContent=cd+'s 后重发';
+  }).catch(function(){btn.disabled=false;btn.textContent='获取验证码';});
+}
+function smsBindConfirm(){
+  var phone=document.getElementById('accountPhone').value.trim();
+  var code=document.getElementById('accountPhoneCode').value.trim();
+  if(!/^1[3-9]\d{9}$/.test(phone)){accountMsg('accountPhoneMsg','手机号格式不正确');return;}
+  if(!/^\d{6}$/.test(code)){accountMsg('accountPhoneMsg','请输入 6 位数字验证码');return;}
+  var btn=document.getElementById('accountPhoneBindBtn');btn.disabled=true;btn.textContent='绑定中...';
+  fetchAPI('/api/sms_bind_confirm',{method:'POST',body:'phone='+encodeURIComponent(phone)+'&code='+encodeURIComponent(code)}).then(function(r){return r.json()}).then(function(d){
+    accountMsg('accountPhoneMsg',d.msg||d.error||(d.success?'绑定成功':'绑定失败'),!!d.success);
+    if(d.success){document.getElementById('accountPhoneCode').value='';smsRefresh();showAlert('手机号已绑定','success');}
+  }).catch(function(){}).finally(function(){btn.disabled=false;btn.textContent='确认绑定';});
+}
+function smsUnbindPhone(){
+  confirm_('解绑后，短信登录和短信找回密码将不可用。确定解绑手机号吗？','解绑手机号').then(function(ok){
+    if(!ok)return;
+    fetchAPI('/api/sms_unbind',{method:'POST',body:''}).then(function(r){return r.json()}).then(function(d){
+      showAlert(d.success?'已解绑':(d.msg||d.error||'解绑失败'),d.success?'success':'error');
       if(d.success)smsRefresh();
     });
   });
 }
-function smsUnbindPhone(){
-  if(!confirm('确定解绑手机号？解绑后登录流程不再需要短信验证码'))return;
-  fetchAPI('/api/sms_unbind',{method:'POST',body:''}).then(function(r){return r.json()}).then(function(d){
-    showAlert(d.success?'已解绑':'失败',d.success?'success':'error');
-    if(d.success)smsRefresh();
-  });
-}
 function smsProviderOnChange(){
-  var v=document.getElementById('smsProvider').value;
-  document.getElementById('smsTencentRow').style.display=(v==='qcloud'?'':'none');
+  var provider=document.getElementById('smsProvider').value;
+  var builtin=document.getElementById('smsBuiltinFields');
+  var custom=document.getElementById('smsCustomFields');
+  var isCustom=provider==='custom';
+  builtin.style.display=isCustom?'none':'';
+  custom.style.display=isCustom?'':'none';
+  document.getElementById('smsTencentRow').style.display=(provider==='qcloud'?'grid':'none');
+  if(isCustom){
+    document.getElementById('smsProviderHelp').textContent='接口地址和请求参数支持 {phone}、{code} 占位符。成功字段与成功值需同时填写；都不填时，HTTP 2xx 即视为发送成功。';
+    return;
+  }
+  var schemas={
+    aliyun:{
+      ak:'AccessKey ID（必填）',sk:'AccessKey Secret（必填）',sign:'短信签名（必填）',tpl:'模板 CODE（必填）',
+      akPh:'如：LTAI...',skPh:'请输入 AccessKey Secret',signPh:'已审核通过的短信签名',tplPh:'如：SMS_1234567',
+      help:'填写阿里云短信服务的 AccessKey、已审核签名和模板 CODE。模板需包含验证码变量。'
+    },
+    qcloud:{
+      ak:'SecretId（必填）',sk:'SecretKey（必填）',sign:'短信签名（必填）',tpl:'模板 ID（必填）',
+      akPh:'请输入腾讯云 SecretId',skPh:'请输入腾讯云 SecretKey',signPh:'已审核通过的短信签名',tplPh:'如：1234567',
+      help:'填写腾讯云 API 密钥、短信应用 SmsSdkAppId、已审核签名和模板 ID。模板第一个参数会填入验证码。'
+    },
+    dxbao:{
+      ak:'短信宝用户名（必填）',sk:'短信宝密码（必填）',sign:'短信签名（可选）',tpl:'短信内容模板（可选）',
+      akPh:'请输入短信宝用户名',skPh:'请输入短信宝密码',signPh:'留空使用默认签名',tplPh:'如：您的验证码是{code}，10分钟内有效',
+      help:'内容模板可使用 {code} 占位符；不写占位符时，验证码会自动追加到内容末尾。签名和内容模板均可留空。'
+    }
+  };
+  var schema=schemas[provider]||schemas.aliyun;
+  document.getElementById('smsAKLabel').textContent=schema.ak;
+  document.getElementById('smsSKLabel').textContent=schema.sk;
+  document.getElementById('smsSignLabel').textContent=schema.sign;
+  document.getElementById('smsTplLabel').textContent=schema.tpl;
+  document.getElementById('smsAK').placeholder=schema.akPh;
+  document.getElementById('smsSK').placeholder=schema.skPh;
+  document.getElementById('smsSign').placeholder=schema.signPh;
+  document.getElementById('smsTpl').placeholder=schema.tplPh;
+  document.getElementById('smsProviderHelp').textContent=schema.help;
 }
 function smsSave(){
   var provider=document.getElementById('smsProvider').value;
-  var ak=document.getElementById('smsAK').value.trim();
-  var sk=document.getElementById('smsSK').value.trim();
-  var sign=document.getElementById('smsSign').value.trim();
-  var tpl=document.getElementById('smsTpl').value.trim();
-  var sdkApp=document.getElementById('smsSdkApp').value.trim();
-  if(!ak||!sk){showAlert('Access Key 和 Secret 必填','error');return;}
-  var body='provider='+encodeURIComponent(provider)+'&access_key='+encodeURIComponent(ak)+'&secret='+encodeURIComponent(sk)+
-    '&sign_name='+encodeURIComponent(sign)+'&template_code='+encodeURIComponent(tpl);
-  if(sdkApp)body+='&sdk_app_id='+encodeURIComponent(sdkApp);
-  fetchAPI('/api/sms_save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body}).then(function(r){return r.json()}).then(function(d){
-    showAlert(d.success?'✅ SMS 配置已保存 ✓':(d.msg||'保存失败'), d.success?'success':'error');
-    if(d.success)smsRefresh();
-  });
+  var body=new URLSearchParams();
+  body.set('provider',provider);
+  if(provider==='custom'){
+    var endpoint=document.getElementById('smsCustomEndpoint').value.trim();
+    var method=document.getElementById('smsCustomMethod').value;
+    var requestParams=document.getElementById('smsCustomParams').value.trim();
+    var requestHeaders=document.getElementById('smsCustomHeaders').value.trim();
+    var successField=document.getElementById('smsCustomSuccessField').value.trim();
+    var successValue=document.getElementById('smsCustomSuccessValue').value.trim();
+    try{
+      var parsedEndpoint=new URL(endpoint);
+      if(parsedEndpoint.protocol!=='http:'&&parsedEndpoint.protocol!=='https:')throw new Error('protocol');
+    }catch(e){showAlert('请输入以 http:// 或 https:// 开头的有效接口地址','error');return;}
+    try{
+      var parsedParams=JSON.parse(requestParams||'{}');
+      if(!parsedParams||Array.isArray(parsedParams)||typeof parsedParams!=='object')throw new Error('object');
+    }catch(e){showAlert('请求参数必须是有效的 JSON 对象','error');return;}
+    if(requestHeaders){
+      try{
+        var parsedHeaders=JSON.parse(requestHeaders);
+        if(!parsedHeaders||Array.isArray(parsedHeaders)||typeof parsedHeaders!=='object')throw new Error('object');
+      }catch(e){showAlert('请求头必须是有效的 JSON 对象','error');return;}
+    }
+    if((successField&&!successValue)||(!successField&&successValue)){
+      showAlert('成功字段和成功值需同时填写，或同时留空','error');return;
+    }
+    body.set('endpoint',endpoint);
+    body.set('method',method==='GET'?'GET':'POST');
+    body.set('request_type',method==='POST_JSON'?'json':'form');
+    body.set('params',requestParams||'{}');
+    body.set('headers',requestHeaders);
+    body.set('success_field',successField);
+    body.set('success_value',successValue);
+  }else{
+    var ak=document.getElementById('smsAK').value.trim();
+    var sk=document.getElementById('smsSK').value.trim();
+    var sign=document.getElementById('smsSign').value.trim();
+    var tpl=document.getElementById('smsTpl').value.trim();
+    var sdkApp=document.getElementById('smsSdkApp').value.trim();
+    var missing=[];
+    if(!ak)missing.push(provider==='dxbao'?'短信宝用户名':(provider==='qcloud'?'SecretId':'AccessKey ID'));
+    if(!sk&&!(provider===_smsSavedProvider&&_smsHasSecret))missing.push(provider==='dxbao'?'短信宝密码':(provider==='qcloud'?'SecretKey':'AccessKey Secret'));
+    if(provider!=='dxbao'&&!sign)missing.push('短信签名');
+    if(provider!=='dxbao'&&!tpl)missing.push(provider==='qcloud'?'模板 ID':'模板 CODE');
+    if(provider==='qcloud'&&!sdkApp)missing.push('SmsSdkAppId');
+    if(missing.length){showAlert('请填写：'+missing.join('、'),'error');return;}
+    body.set('access_key',ak);
+    body.set('secret',sk);
+    body.set('sign_name',sign);
+    body.set('template_code',tpl);
+    if(provider==='qcloud')body.set('sdk_app_id',sdkApp);
+  }
+  var saveBtn=document.getElementById('smsSaveBtn');saveBtn.disabled=true;saveBtn.textContent='保存中...';
+  fetchAPI('/api/sms_save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()}).then(function(r){return r.json()}).then(function(d){
+    showAlert(d.success?'短信服务商配置已保存':(d.msg||d.error||'保存失败'),d.success?'success':'error');
+    if(d.success){_smsHasSecret=true;smsRefresh();}
+  }).catch(function(){}).finally(function(){saveBtn.disabled=false;saveBtn.textContent='保存配置';});
 }
 function smsTest(){
-  var phone=prompt('请输入要发送的手机号（11 位）');
-  if(!phone)return;
-  fetchAPI('/api/sms_send',{method:'POST',body:'phone='+phone}).then(function(r){return r.json()}).then(function(d){
-    showAlert(d.success?'✅ 验证码已发送':(d.msg||'发送失败'), d.success?'success':'error');
+  var phone=document.getElementById('smsTestPhone').value.trim();
+  if(!/^1[3-9]\d{9}$/.test(phone)){showAlert('请输入正确的测试接收手机号','error');return;}
+  var btn=document.getElementById('smsTestBtn');btn.disabled=true;btn.textContent='发送中...';
+  fetchAPI('/api/sms_send',{method:'POST',body:'phone='+encodeURIComponent(phone)}).then(function(r){return r.json()}).then(function(d){
+    showAlert(d.success?'测试验证码已发送':(d.msg||d.error||'发送失败'),d.success?'success':'error');
+  }).catch(function(){}).finally(function(){btn.disabled=false;btn.textContent='发送测试';});
+}
+
+// ── 账号邮箱绑定 ──
+var _emailTimer=null;
+function emailRefresh(){
+  fetchAPI('/api/email_status').then(function(r){return r.json()}).then(function(d){
+    var badge=document.getElementById('emailBadge');if(!badge||!d.success)return;
+    badge.className='mfa-badge '+(d.email_bound?'ok':'need');badge.textContent=d.email_bound?'已绑定':'未绑定';
+    document.getElementById('accountEmailBound').style.display=d.email_bound?'':'none';
+    document.getElementById('accountEmailForm').style.display=d.email_bound?'none':'';
+    document.getElementById('accountEmailText').textContent=d.email_masked||'';
+    document.getElementById('accountEmailSendBtn').disabled=!d.configured;
+    accountMsg('accountEmailMsg',d.configured?'':'请先在通知配置中设置邮箱发送服务',false);
+  }).catch(function(){});
+}
+function accountEmailChange(){
+  document.getElementById('accountEmailBound').style.display='none';
+  document.getElementById('accountEmailForm').style.display='';
+  document.getElementById('accountEmail').value='';document.getElementById('accountEmailCode').value='';
+  accountMsg('accountEmailMsg','');document.getElementById('accountEmail').focus();
+}
+function emailBindStart(){
+  var email=document.getElementById('accountEmail').value.trim();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){accountMsg('accountEmailMsg','邮箱格式不正确');return;}
+  var btn=document.getElementById('accountEmailSendBtn');btn.disabled=true;btn.textContent='发送中...';
+  fetchAPI('/api/email_bind_start',{method:'POST',body:'email='+encodeURIComponent(email)}).then(function(r){return r.json()}).then(function(d){
+    if(!d.success){btn.disabled=false;btn.textContent='获取验证码';accountMsg('accountEmailMsg',d.msg||d.error||'发送失败');return;}
+    accountMsg('accountEmailMsg','验证码已发送，10 分钟内有效',true);document.getElementById('accountEmailCode').focus();
+    var cd=60;if(_emailTimer)clearInterval(_emailTimer);
+    _emailTimer=setInterval(function(){cd--;if(cd<=0){clearInterval(_emailTimer);_emailTimer=null;btn.disabled=false;btn.textContent='获取验证码';}else btn.textContent=cd+'s 后重发';},1000);
+    btn.textContent=cd+'s 后重发';
+  }).catch(function(){btn.disabled=false;btn.textContent='获取验证码';});
+}
+function emailBindConfirm(){
+  var email=document.getElementById('accountEmail').value.trim();
+  var code=document.getElementById('accountEmailCode').value.trim();
+  if(!/^\d{6}$/.test(code)){accountMsg('accountEmailMsg','请输入 6 位数字验证码');return;}
+  var btn=document.getElementById('accountEmailForm').querySelector('.btn-primary');btn.disabled=true;btn.textContent='绑定中...';
+  fetchAPI('/api/email_bind_confirm',{method:'POST',body:'email='+encodeURIComponent(email)+'&code='+encodeURIComponent(code)}).then(function(r){return r.json()}).then(function(d){
+    accountMsg('accountEmailMsg',d.msg||d.error||(d.success?'绑定成功':'绑定失败'),!!d.success);
+    if(d.success){document.getElementById('accountEmailCode').value='';emailRefresh();showAlert('邮箱已绑定','success');}
+  }).catch(function(){}).finally(function(){btn.disabled=false;btn.textContent='确认绑定';});
+}
+function emailUnbind(){
+  confirm_('确定解绑当前邮箱吗？','解绑邮箱').then(function(ok){
+    if(!ok)return;
+    fetchAPI('/api/email_unbind',{method:'POST',body:''}).then(function(r){return r.json()}).then(function(d){
+      showAlert(d.success?'邮箱已解绑':(d.msg||d.error||'解绑失败'),d.success?'success':'error');
+      if(d.success)emailRefresh();
+    });
   });
 }
 

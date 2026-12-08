@@ -1,6 +1,7 @@
 # ===== 敏感密钥 / 本机特有数据（不入库） =====
 通知配置模板_变量说明.md
 Linux微信版4.x解密过程和思路.md
+完善短信服务商配置功能.md
 
 # 微信本地数据与密钥
 /files/
@@ -15,6 +16,7 @@ image_aes_key.txt
 /www/config/data/panel_snapshot.json
 /config/secrets/
 /config/memos.json
+/config/.image_key_guard_stamp
 
 # 备份 / 证书 / 运行态配置
 /backup/
@@ -71,3 +73,9 @@ __pycache__/
 www/config/.totp.json
 www/config/.webauthn.json
 www/config/.sms.json
+www/config/.email_binding.json
+www/config/.sms_binding.json
+www/config/login_security.json
+
+# 编辑器 / Agent 本地配置
+/.trae/

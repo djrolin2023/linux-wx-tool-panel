@@ -33,7 +33,7 @@ from app.web_ui.auto_decrypt import start_scheduler
 start_scheduler()
 
 # ---- 创建 Flask 应用 ----
-from flask import Flask
+from flask import Flask, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__,
@@ -102,6 +102,10 @@ def _gzip_static(response):
         return response
     ct = response.mimetype or ''
     if ct not in _COMPRESS_MIMETYPES:
+        return response
+    # 仅压缩声明支持 gzip 的客户端；服务端到服务端调用（如面板 urllib）未声明时返回明文，
+    # 否则调用方会把 gzip 字节当 JSON 解码，触发 UnicodeDecodeError。
+    if 'gzip' not in (request.headers.get('Accept-Encoding') or '').lower():
         return response
     # 已带 Content-Encoding 或 太小跳过
     if response.headers.get('Content-Encoding') or response.content_length and response.content_length < 512:

@@ -1,4 +1,4 @@
-"""SQLCipher 数据库解密 - 自动兼容 WeChat 3.x 与 4.x
+"""SQLCipher 数据库解密 - 仅支持 WeChat 4.x (SQLCipher 4)
 
 WeChat 4.x (SQLCipher 4):
     key 为 raw 32 字节 enc_key, 直接作为 AES-256-CBC 密钥 (不再做 PBKDF2)
@@ -6,12 +6,6 @@ WeChat 4.x (SQLCipher 4):
     HMAC    = HMAC-SHA512(mac_key, db[16:4032])  存储于 db[4032:4096]  (64 字节)
     IV      = db[4016:4032]  加密数据 = db[16:4016]  reserve = 80
     page1 首 16 字节为随机盐(明文), 输出时替换为 "SQLite format 3\x00"
-
-WeChat 3.x (SQLCipher 3):
-    key 为 passphrase, byteKey = PBKDF2(sha1, key, salt, 64000, 32)
-    mac_key = PBKDF2(sha1, byteKey, salt^0x3a, 2, 32)
-    HMAC    = HMAC-SHA1(mac_key, db[16:4064])  存储于 db[4064:4084]  (20 字节)
-    IV      = db[4048:4064]  加密数据 = db[16:4048]  reserve = 48
 """
 import os
 import hashlib
@@ -20,7 +14,6 @@ import struct
 from Crypto.Cipher import AES
 
 DEFAULT_PAGESIZE = 4096
-DEFAULT_ITER = 64000
 KEY_SIZE = 32
 SALT_SIZE = 16
 SQLITE_HDR = b"SQLite format 3\x00"
@@ -47,22 +40,6 @@ def _verify_v4(enc_key, blist):
     return h.digest() == stored
 
 
-def _verify_v3(password, blist):
-    salt = blist[:SALT_SIZE]
-    try:
-        byteKey = hashlib.pbkdf2_hmac("sha1", password, salt, DEFAULT_ITER, KEY_SIZE)
-    except Exception:
-        return False
-    mac_salt = bytes((salt[i] ^ 58) for i in range(16))
-    mac_key = hashlib.pbkdf2_hmac("sha1", byteKey, mac_salt, 2, KEY_SIZE)
-    first = blist[16:DEFAULT_PAGESIZE]
-    if len(first) < 32:
-        return False
-    h = hmac.new(mac_key, first[:-32], hashlib.sha1)
-    h.update(b'\x01\x00\x00\x00')
-    return h.digest() == first[-32:-12]
-
-
 def _decrypt_pages(key_bytes, blist, reserve):
     n = len(blist) // DEFAULT_PAGESIZE
     out = bytearray()
@@ -80,11 +57,9 @@ def _decrypt_pages(key_bytes, blist, reserve):
 
 
 def decrypt(key, src, dst_path):
-    """解密单个 SQLCipher 数据库。自动识别 4.x / 3.x 加密方案。
+    """解密单个 SQLCipher 数据库（仅支持 WeChat 4.x）。
 
-    key: 64 位十六进制字符串
-         - 4.x: 直接作为 raw 32 字节 enc_key
-         - 3.x: 作为 passphrase 经 PBKDF2(sha1, 64000) 派生
+    key: 64 位十六进制字符串，直接作为 raw 32 字节 enc_key
     成功返回 True, 失败抛出 Exception('Key Error: ...')。
     """
     if not os.path.exists(src):
@@ -98,13 +73,11 @@ def decrypt(key, src, dst_path):
 
     key_bytes = bytes.fromhex(key) if _is_hex(key) else key.encode('utf-8', 'ignore')
 
-    # 优先尝试 WeChat 4.x (raw key + SHA512 + reserve80)，再试 3.x (PBKDF2 + SHA1 + reserve48)
+    # WeChat 4.x: raw key + SHA512 + reserve80
     if _verify_v4(key_bytes, blist):
         out = _decrypt_pages(key_bytes, blist, 80)
-    elif _verify_v3(key_bytes, blist):
-        out = _decrypt_pages(key_bytes, blist, 48)
     else:
-        raise Exception("Key Error: 无法用该密钥解密数据库 (已尝试 4.x/3.x)")
+        raise Exception("Key Error: 无法用该密钥解密数据库 (仅支持微信 4.x)")
 
     with open(dst_path, 'wb') as f:
         f.write(out)
