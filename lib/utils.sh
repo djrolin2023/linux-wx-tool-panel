@@ -179,7 +179,7 @@ set_vnc_password() {
     local password2=""
     
     echo -e "${CYAN}========================================${NC}"
-    echo -e "${YELLOW}        设置 VNC 密码（6-8位）${NC}"
+    echo -e "${YELLOW}        设置 VNC 密码（固定 8 位）${NC}"
     echo -e "${CYAN}========================================${NC}"
     
     while true; do
@@ -193,22 +193,46 @@ set_vnc_password() {
             continue
         fi
         
-        if [ ${#password} -lt 6 ]; then
-            echo -e "${RED}密码长度至少6位，请重新输入${NC}"
+        if [ ${#password} -ne 8 ]; then
+            echo -e "${RED}VNC 协议按 8 字节校验，密码必须为 8 位（当前 ${#password} 位），请重新输入${NC}"
             continue
         fi
         
         break
     done
     
-    mkdir -p "$VNC_DIR/.vnc"
+    mkdir -p "$VNC_DIR/.vnc" /root/.vnc
     echo "$password" | vncpasswd -f > "$VNC_DIR/.vnc/passwd"
     chmod 600 "$VNC_DIR/.vnc/passwd"
+    # 同步到 VNC 实际读取的密码文件，避免 wechat-start 启动时被旧副本覆盖
+    cp "$VNC_DIR/.vnc/passwd" /root/.vnc/passwd
+    chmod 600 /root/.vnc/passwd
+    # 同步 xrdp 连后端 VNC(:91) 的固定密码，否则 RDP 会报 VNC password failed
+    VNC_PW="$password" python3 -c "
+import os
+p = '/etc/xrdp/xrdp.ini'
+pw = os.environ.get('VNC_PW', '')
+if pw and os.path.exists(p):
+    lines = open(p, encoding='utf-8').read().split('\n')
+    in_sec = False
+    for i, l in enumerate(lines):
+        if l.strip() == '[wechat-vnc]':
+            in_sec = True
+            continue
+        if in_sec and l.startswith('['):
+            break
+        if in_sec and l.strip().startswith('password='):
+            lines[i] = 'password=' + pw
+            open(p, 'w', encoding='utf-8').write('\n'.join(lines))
+            break
+" 2>/dev/null || true
+    systemctl restart xrdp 2>/dev/null || true
     echo "$password" > "$VNC_DIR/vnc_password.txt"
     chmod 600 "$VNC_DIR/vnc_password.txt"
     
     save_env "VNC_PASSWORD_SET" "true"
     log_info "VNC密码设置完成"
+    echo -e "${YELLOW}注意：新密码需重启微信桌面后生效（systemctl restart wechat-vnc，会重启微信客户端）${NC}"
 }
 
 # ============================================

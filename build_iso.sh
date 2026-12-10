@@ -105,19 +105,16 @@ done
 # 设置 VNC 密码
 while true; do
     P1=$(whiptail --title "② 设置 VNC 远程桌面密码" \
-        --passwordbox "请输入 VNC 远程桌面连接密码\n（6-8 位，留空则跳过）" \
+        --passwordbox "请输入 VNC 远程桌面连接密码\n（固定 8 位；VNC 协议上限 8 字节，留空则跳过）" \
         12 55 3>&1 1>&2 2>&3)
     RC=$?
     if [ $RC -ne 0 ] || [ -z "$P1" ]; then
         whiptail --title "提示" --msgbox "VNC 密码未设置，请稍后通过管理面板设置。" 8 55
         break
     fi
-    if [ ${#P1} -lt 6 ]; then
-        whiptail --title "错误" --msgbox "VNC 密码长度不能少于 6 位，请重试。" 8 50
+    if [ ${#P1} -ne 8 ]; then
+        whiptail --title "错误" --msgbox "VNC 密码必须为 8 位（VNC 协议上限 8 字节，超出部分会被丢弃），请重试。" 9 55
         continue
-    fi
-    if [ ${#P1} -gt 8 ]; then
-        P1="${P1:0:8}"
     fi
     P2=$(whiptail --title "② 设置 VNC 远程桌面密码" \
         --passwordbox "请再次输入 VNC 密码以确认：" \

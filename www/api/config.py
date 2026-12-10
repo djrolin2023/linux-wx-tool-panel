@@ -301,8 +301,10 @@ def set_vnc_password(new_pass):
     pw = (new_pass or '').strip()
     if not pw:
         return False, '密码不能为空'
-    if len(pw) > 8:
-        return False, 'VNC 密码最长 8 位'
+    if len(pw.encode('utf-8')) != 8:
+        # VNC 认证（RFB DES）只取前 8 字节，不足会补零，超出会被 vncpasswd 静默截断，
+        # 因此这里强制 8 位，避免用户以为更长的密码生效。
+        return False, 'VNC 密码必须为 8 位（VNC 协议按 8 字节校验，超出部分会被丢弃）'
     try:
         # 1. 写 tightvnc passwd 文件（vncpasswd -f 从 stdin 读明文，输出二进制加密内容）
         proc = subprocess.run(['vncpasswd', '-f'], input=pw.encode('utf-8'),
@@ -313,6 +315,12 @@ def set_vnc_password(new_pass):
         with open(VNC_PASSWD_FILE, 'wb') as f:
             f.write(proc.stdout)
         os.chmod(VNC_PASSWD_FILE, 0o600)
+        # 同步到 wechat-start 启动时使用的副本，否则下次启动会被旧密码覆盖
+        alt = '/wechat/vnc/.vnc/passwd'
+        os.makedirs(os.path.dirname(alt), exist_ok=True)
+        with open(alt, 'wb') as f:
+            f.write(proc.stdout)
+        os.chmod(alt, 0o600)
 
         # 2. 固定到 xrdp [wechat-vnc] 段的 password 字段（xrdp 连后端 VNC:91 用）
         if os.path.exists(XRDP_INI):
@@ -343,7 +351,7 @@ def set_vnc_password(new_pass):
         # 4. 重启 xrdp
         subprocess.run(['systemctl', 'restart', 'xrdp'], timeout=20)
 
-        return True, 'VNC 直连密码已设置（RDP 登录密码不受影响）'
+        return True, 'VNC 密码已保存（需重启微信桌面后生效，会重启微信客户端）'
     except Exception as e:
         return False, '设置失败: ' + str(e)
 

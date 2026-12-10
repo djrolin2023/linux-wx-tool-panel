@@ -341,7 +341,7 @@ CONSTANTS_EOF
 # ============================================
 setup_vnc_password() {
     echo -e "${CYAN}设置VNC密码（用于远程桌面连接）${NC}"
-    echo -e "${YELLOW}密码长度6-8位，需牢记${NC}"
+    echo -e "${YELLOW}VNC 协议固定 8 字节，密码必须为 8 位，需牢记${NC}"
     echo ""
 
     local p1 p2
@@ -354,8 +354,8 @@ setup_vnc_password() {
             echo -e "${RED}两次密码不一致，请重试${NC}"
             continue
         fi
-        if [ ${#p1} -lt 6 ]; then
-            echo -e "${RED}密码至少6位${NC}"
+        if [ ${#p1} -ne 8 ]; then
+            echo -e "${RED}VNC 密码必须为 8 位（VNC 协议上限 8 字节，超出部分会被丢弃）${NC}"
             continue
         fi
         break
