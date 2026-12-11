@@ -11,6 +11,17 @@ export USER=root
 export HOME=/root
 export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/0/bus"
 
+# 优雅退出微信：先 TERM 等它自己退出，避免 X 被强杀导致微信判定异常退出、下次无法自动登录
+stop_wechat_gracefully() {
+    pgrep -f "/wechat/program/wechat/wechat" >/dev/null 2>&1 || return 0
+    pkill -TERM -f "/wechat/program/wechat/wechat" 2>/dev/null || true
+    for _ in $(seq 1 10); do
+        pgrep -f "/wechat/program/wechat/wechat" >/dev/null 2>&1 || return 0
+        sleep 1
+    done
+    pkill -KILL -f "/wechat/program/wechat/wechat" 2>/dev/null || true
+}
+
 case "$1" in
   start)
     echo "[wechat-start] 启动 VNC 服务..."
@@ -28,6 +39,7 @@ case "$1" in
         chmod 600 /root/.vnc/passwd 2>/dev/null
     fi
 
+    stop_wechat_gracefully
     tightvncserver -kill :${DISPLAY_NUM} 2>/dev/null || true
     pkill -f "novnc_proxy" 2>/dev/null || true
     pkill -f websockify 2>/dev/null || true
@@ -48,6 +60,12 @@ case "$1" in
         nohup fcitx -d >> /wechat/logs/wechat.log 2>&1 &
         sleep 1
     fi
+    # 搜狗拼音引擎：fcitx 只是前端，必须同时拉起 sogoupinyin-service，否则选不出字
+    if [ -x /opt/sogoupinyin/files/bin/sogoupinyin-service ]; then
+        pgrep -f sogoupinyin-service >/dev/null 2>&1 || \
+            QT_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt5/plugins \
+            nohup /opt/sogoupinyin/files/bin/sogoupinyin-service >> /wechat/logs/sogou-service.log 2>&1 &
+    fi
 
     if command -v startxfce4 &>/dev/null; then
         nohup startxfce4 >> /wechat/logs/wechat.log 2>&1 &
@@ -66,7 +84,7 @@ case "$1" in
 
   stop)
     echo "[wechat-start] 停止所有服务..."
-    pkill -f "/wechat/program/wechat/wechat" 2>/dev/null || true
+    stop_wechat_gracefully
     tightvncserver -kill :${DISPLAY_NUM} 2>/dev/null || true
     pkill -f "novnc_proxy" 2>/dev/null || true
     pkill -f websockify 2>/dev/null || true

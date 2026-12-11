@@ -27,6 +27,43 @@ LIB_DIR="$WECHAT_ROOT/lib"
 ENV_FILE="$CONFIG_DIR/env.sh"
 INSTALL_LOG="$LOG_DIR/install-$(date +%Y%m%d).log"
 
+# ============================================
+# 远程一键部署引导（支持 bash <(curl ...) / curl | bash）
+# 不在完整仓库内运行时，自动拉取源码后复用仓库内的 install.sh
+# ============================================
+REPO_GITHUB="https://github.com/djrolin2023/linux-wx-tool-panel.git"
+REPO_GITEE="https://gitee.com/dj_rolin/linux-wx-tool-panel.git"
+
+ensure_repo() {
+    command -v git >/dev/null 2>&1 || apt-get install -y -qq git
+    if [ -d "$WECHAT_ROOT/.git" ]; then
+        git -C "$WECHAT_ROOT" pull --ff-only || true
+        return 0
+    fi
+    if [ -z "$(ls -A "$WECHAT_ROOT" 2>/dev/null)" ]; then
+        git clone --depth 1 "$REPO_GITHUB" "$WECHAT_ROOT" \
+            || git clone --depth 1 "$REPO_GITEE" "$WECHAT_ROOT"
+    else
+        local tmp
+        tmp=$(mktemp -d)
+        git clone --depth 1 "$REPO_GITHUB" "$tmp/repo" \
+            || git clone --depth 1 "$REPO_GITEE" "$tmp/repo"
+        cp -a "$tmp/repo/." "$WECHAT_ROOT/"
+        rm -rf "$tmp"
+    fi
+}
+
+if [ ! -f "$WECHAT_ROOT/install.sh" ] || [ ! -d "$WECHAT_ROOT/lib" ]; then
+    if [ "$(id -u)" -ne 0 ]; then
+        echo "请使用 root 运行一键部署脚本（sudo bash install.sh）" >&2
+        exit 1
+    fi
+    echo "[一键部署] 未检测到完整源码，正在自动下载到 $WECHAT_ROOT ..."
+    mkdir -p "$WECHAT_ROOT"
+    ensure_repo
+    exec bash "$WECHAT_ROOT/install.sh" "$@"
+fi
+
 # 默认配置
 VNC_PORT="5901"
 NOVNC_PORT="6080"
@@ -271,6 +308,19 @@ install_system_deps() {
         || pip3 install --break-system-packages websockify >> "$INSTALL_LOG" 2>&1 \
         || apt-get install -y websockify >> "$INSTALL_LOG" 2>&1 \
         || log_warn "websockify 安装失败，noVNC 可能不可用（详见日志）"
+
+    # 留痕（MemoTrace）依赖：requirements.txt 含 pywin32/pymem 等 Windows 专用包，
+    # 不能直接 pip install -r，这里只装 Linux 端实际需要的子集；PyQt5 走系统包更稳。
+    log_info "安装留痕（MemoTrace）依赖..."
+    apt-get install -y python3-pyqt5 >> "$INSTALL_LOG" 2>&1 \
+        || log_warn "python3-pyqt5 安装失败，留痕功能可能不可用（详见日志）"
+    local memotrace_pkgs="flask==3.0.0 pyecharts==2.0.1 jieba==0.42.1 python-docx==1.1.0
+        docxcompose==1.4.0 pycryptodomex psutil requests lz4 pilk fuzzywuzzy
+        python-Levenshtein google==3.0.0 protobuf==4.25.1 soupsieve==2.5"
+    # shellcheck disable=SC2086
+    pip3 install $memotrace_pkgs >> "$INSTALL_LOG" 2>&1 \
+        || pip3 install --break-system-packages $memotrace_pkgs >> "$INSTALL_LOG" 2>&1 \
+        || log_warn "部分留痕依赖安装失败，留痕功能可能受限（详见日志）"
 
     log_info "系统依赖安装完成"
 }

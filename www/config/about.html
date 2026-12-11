@@ -7,6 +7,7 @@
       <a class="settings-nav-item active" href="#about-intro">系统简介</a>
       <a class="settings-nav-item" href="#about-modules">功能模块</a>
       <a class="settings-nav-item" href="#about-runtime">运行环境</a>
+      <a class="settings-nav-item" href="#about-deploy">一键部署</a>
       <a class="settings-nav-item" href="#about-tech">技术栈</a>
       <a class="settings-nav-item" href="#about-license">开源协议</a>
       <a class="settings-nav-item" href="#about-thanks">致谢</a>
@@ -78,14 +79,95 @@
       <section class="about-chapter" id="about-runtime">
         <h2>三、运行环境</h2>
         <p class="preface-p">面板以 systemd 常驻方式运行，每个功能对应一个独立服务，单个服务异常不影响其余功能。以下为本机实际部署结构：</p>
-        <div class="runtime-grid">
-          <div class="runtime-item"><span class="rt-name">wechat-api</span><span class="rt-desc">配置面板 API 与前端（:8090）</span><code class="rt-cmd">systemctl status wechat-api</code></div>
-          <div class="runtime-item"><span class="rt-name">wechat</span><span class="rt-desc">微信客户端主进程</span><code class="rt-cmd">systemctl status wechat-heart</code></div>
-          <div class="runtime-item"><span class="rt-name">wechat-vnc / wechat-novnc</span><span class="rt-desc">远程桌面（:5991 / :8060）</span><code class="rt-cmd">systemctl status wechat-novnc</code></div>
-          <div class="runtime-item"><span class="rt-name">wechat-memotrace</span><span class="rt-desc">留痕分析与解密服务（:8091，按需启动）</span><code class="rt-cmd">systemctl status wechat-memotrace</code></div>
-          <div class="runtime-item"><span class="rt-name">openclaw-gateway</span><span class="rt-desc">小龙虾 AI 网关与微信通道（:18789）</span><code class="rt-cmd">systemctl status openclaw-gateway</code></div>
-          <div class="runtime-item"><span class="rt-name">caddy</span><span class="rt-desc">反向代理与 ACME 自动证书（:80/:443）</span><code class="rt-cmd">systemctl status caddy</code></div>
-          <div class="runtime-item"><span class="rt-name">ddns-go</span><span class="rt-desc">DDNS 动态解析（:9876）</span><code class="rt-cmd">systemctl status ddns-go</code></div>
+        <div class="runtime-toolbar">
+          <span class="rt-hint">状态每 10 秒自动刷新，可单独启停或一键部署</span>
+          <button type="button" class="rt-btn" id="rtRefresh">刷新状态</button>
+          <button type="button" class="rt-btn rt-btn-deploy" id="rtDeployAll">一键部署全部</button>
+        </div>
+        <div class="runtime-grid" id="runtimeGrid">
+          <div class="runtime-item" data-svc="api">
+            <div class="rt-head"><span class="rt-name">wechat-api</span><span class="rt-state">检测中</span></div>
+            <span class="rt-desc">配置面板 API 与前端（:8090）</span>
+            <code class="rt-cmd">systemctl status wechat-api</code>
+            <div class="rt-actions">
+              <button type="button" class="rt-btn" data-act="start">启动</button>
+              <button type="button" class="rt-btn" data-act="restart">重启</button>
+              <button type="button" class="rt-btn" data-act="deploy">安装</button>
+              <button type="button" class="rt-btn" data-act="check_update" hidden>检查更新</button>
+            </div>
+          </div>
+          <div class="runtime-item" data-svc="wechat">
+            <div class="rt-head"><span class="rt-name">wechat-heart</span><span class="rt-state">检测中</span></div>
+            <span class="rt-desc">微信客户端主进程（心跳守护）</span>
+            <code class="rt-cmd">systemctl status wechat-heart</code>
+            <div class="rt-actions">
+              <button type="button" class="rt-btn" data-act="start">启动</button>
+              <button type="button" class="rt-btn" data-act="restart">重启</button>
+              <button type="button" class="rt-btn" data-act="stop">停止</button>
+              <button type="button" class="rt-btn" data-act="deploy">安装</button>
+              <button type="button" class="rt-btn" data-act="check_update" hidden>检查更新</button>
+            </div>
+          </div>
+          <div class="runtime-item" data-svc="vnc">
+            <div class="rt-head"><span class="rt-name">wechat-vnc / wechat-novnc</span><span class="rt-state">检测中</span></div>
+            <span class="rt-desc">远程桌面（:5991 / :8060）</span>
+            <code class="rt-cmd">systemctl status wechat-novnc</code>
+            <div class="rt-actions">
+              <button type="button" class="rt-btn" data-act="start">启动</button>
+              <button type="button" class="rt-btn" data-act="restart">重启</button>
+              <button type="button" class="rt-btn" data-act="stop">停止</button>
+              <button type="button" class="rt-btn" data-act="deploy">安装</button>
+              <button type="button" class="rt-btn" data-act="check_update" hidden>检查更新</button>
+            </div>
+          </div>
+          <div class="runtime-item" data-svc="memotrace">
+            <div class="rt-head"><span class="rt-name">wechat-memotrace</span><span class="rt-state">检测中</span></div>
+            <span class="rt-desc">留痕分析与解密服务（:8091，按需启动）</span>
+            <code class="rt-cmd">systemctl status wechat-memotrace</code>
+            <div class="rt-actions">
+              <button type="button" class="rt-btn" data-act="start">启动</button>
+              <button type="button" class="rt-btn" data-act="restart">重启</button>
+              <button type="button" class="rt-btn" data-act="stop">停止</button>
+              <button type="button" class="rt-btn" data-act="deploy">安装</button>
+              <button type="button" class="rt-btn" data-act="check_update" hidden>检查更新</button>
+            </div>
+          </div>
+          <div class="runtime-item" data-svc="openclaw">
+            <div class="rt-head"><span class="rt-name">openclaw-gateway</span><span class="rt-state">检测中</span></div>
+            <span class="rt-desc">小龙虾 AI 网关与微信通道（:18789）</span>
+            <code class="rt-cmd">systemctl status openclaw-gateway</code>
+            <div class="rt-actions">
+              <button type="button" class="rt-btn" data-act="start">启动</button>
+              <button type="button" class="rt-btn" data-act="restart">重启</button>
+              <button type="button" class="rt-btn" data-act="stop">停止</button>
+              <button type="button" class="rt-btn" data-act="deploy">安装</button>
+              <button type="button" class="rt-btn" data-act="check_update" hidden>检查更新</button>
+            </div>
+          </div>
+          <div class="runtime-item" data-svc="caddy">
+            <div class="rt-head"><span class="rt-name">caddy</span><span class="rt-state">检测中</span></div>
+            <span class="rt-desc">反向代理与 ACME 自动证书（:80/:443）</span>
+            <code class="rt-cmd">systemctl status caddy</code>
+            <div class="rt-actions">
+              <button type="button" class="rt-btn" data-act="start">启动</button>
+              <button type="button" class="rt-btn" data-act="restart">重启</button>
+              <button type="button" class="rt-btn" data-act="stop">停止</button>
+              <button type="button" class="rt-btn" data-act="deploy">安装</button>
+              <button type="button" class="rt-btn" data-act="check_update" hidden>检查更新</button>
+            </div>
+          </div>
+          <div class="runtime-item" data-svc="ddns">
+            <div class="rt-head"><span class="rt-name">ddns-go</span><span class="rt-state">检测中</span></div>
+            <span class="rt-desc">DDNS 动态解析（:9876）</span>
+            <code class="rt-cmd">systemctl status ddns-go</code>
+            <div class="rt-actions">
+              <button type="button" class="rt-btn" data-act="start">启动</button>
+              <button type="button" class="rt-btn" data-act="restart">重启</button>
+              <button type="button" class="rt-btn" data-act="stop">停止</button>
+              <button type="button" class="rt-btn" data-act="deploy">安装</button>
+              <button type="button" class="rt-btn" data-act="check_update" hidden>检查更新</button>
+            </div>
+          </div>
         </div>
         <div class="notice-grid" style="margin-top:14px">
           <div class="notice-item"><h3>配置与数据</h3><p>面板配置位于 <code>/wechat/www/config</code>（env.sh、notify_channels.json、notify_tags.json 等），聊天数据位于 <code>/wechat/www/memotrace/data</code>，二者均已排除在缓存清理范围之外。</p></div>
@@ -94,9 +176,38 @@
         </div>
       </section>
 
-      <!-- 四、技术栈 -->
+      <!-- 四、一键部署 -->
+      <section class="about-chapter" id="about-deploy">
+        <h2>四、一键部署</h2>
+        <p class="preface-p">无需先克隆仓库，在 Debian 12 上以 root 执行任意一条命令即可。脚本会自动检测系统与包管理器，把源码下载到 <code>/wechat</code>（GitHub 失败时自动切换 Gitee 镜像），随后进入交互式安装向导。</p>
+        <div class="notice-grid" style="grid-template-columns:1fr">
+          <div class="notice-item">
+            <h3>GitHub（推荐）</h3>
+            <div class="deploy-cmd-wrap">
+              <pre class="deploy-cmd">bash &lt;(curl -sSL https://raw.githubusercontent.com/djrolin2023/linux-wx-tool-panel/main/install.sh)</pre>
+              <button type="button" class="deploy-copy" title="复制命令">复制</button>
+            </div>
+          </div>
+          <div class="notice-item">
+            <h3>Gitee 镜像（GitHub 访问不畅时）</h3>
+            <div class="deploy-cmd-wrap">
+              <pre class="deploy-cmd">bash &lt;(curl -sSL https://gitee.com/dj_rolin/linux-wx-tool-panel/raw/main/install.sh)</pre>
+              <button type="button" class="deploy-copy" title="复制命令">复制</button>
+            </div>
+          </div>
+          <div class="notice-item">
+            <h3>先下载再执行</h3>
+            <div class="deploy-cmd-wrap">
+              <pre class="deploy-cmd">wget -O install.sh https://raw.githubusercontent.com/djrolin2023/linux-wx-tool-panel/main/install.sh &amp;&amp; sudo bash install.sh</pre>
+              <button type="button" class="deploy-copy" title="复制命令">复制</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 五、技术栈 -->
       <section class="about-chapter" id="about-tech">
-        <h2>四、技术栈</h2>
+        <h2>五、技术栈</h2>
         <div class="feature-grid">
           <div class="feature-card"><div class="fc-icon">🐍</div><h3>后端</h3><p>Python 3（面板：标准库 http.server，无第三方框架）</p></div>
           <div class="feature-card"><div class="fc-icon">🎨</div><h3>前端</h3><p>原生 HTML5 / CSS3 / JavaScript（无框架）</p></div>
@@ -115,7 +226,7 @@
 
       <!-- 五、开源协议 -->
       <section class="about-chapter about-license" id="about-license">
-        <h2>五、开源协议</h2>
+        <h2>六、开源协议</h2>
         <p class="preface-p">本项目基于 <strong>MIT License</strong> 开源协议发布。您可以自由使用、复制、修改与分发本软件，但须保留原始版权声明与许可文本。</p>
         <p class="preface-p">许可核心条款（摘要）：</p>
         <ol class="guide-steps">
@@ -126,12 +237,11 @@
           <li>本程序按"现状"提供，不提供任何担保。</li>
         </ol>
         <p class="preface-p">完整许可文本见 <a class="about-link" href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener noreferrer">https://opensource.org/licenses/MIT</a>。</p>
-        <div class="license-badge">© 2026 乾明工作室 · 乾明Linux微信运维管理面板 (Qmlwxp)</div>
       </section>
 
       <!-- 六、致谢 -->
       <section class="about-chapter about-thanks" id="about-thanks">
-        <h2>六、致谢</h2>
+        <h2>七、致谢</h2>
         <p class="preface-p">本系统的实现离不开以下优秀开源项目的支持：</p>
         <div class="notice-grid">
           <div class="notice-item"><h3>ECharts</h3><p><a class="about-link" href="https://echarts.apache.org/" target="_blank" rel="noopener noreferrer">数据可视化图表库</a></p></div>
@@ -144,6 +254,7 @@
           <div class="notice-item"><h3>SquashFS / GRUB2 / xorriso</h3><p>Live ISO 构建与打包组件</p></div>
           <div class="notice-item"><h3>Debian Linux</h3><p><a class="about-link" href="https://www.debian.org/" target="_blank" rel="noopener noreferrer">底层操作系统</a></p></div>
         </div>
+        <div class="license-badge">© 2026 乾明工作室 · 乾明Linux微信运维管理面板 (Qmlwxp)</div>
       </section>
 
     </div>
@@ -158,6 +269,18 @@
     </div>
     <div class="detail-body" id="featModalDesc" style="font-size:.82rem;line-height:1.8;color:var(--text-secondary)">--</div>
   </div></div>
+
+  <!-- 运行环境操作弹窗 -->
+  <div class="modal-overlay" id="rtModal" onclick="closeRtModal()">
+    <div class="modal-box rt-modal-box" onclick="event.stopPropagation()">
+      <div class="detail-header">
+        <h4 id="rtModalTitle">--</h4>
+        <button class="detail-close" onclick="closeRtModal()">&times;</button>
+      </div>
+      <div class="detail-body" id="rtModalBody">--</div>
+      <div class="rt-modal-foot" id="rtModalFoot"></div>
+    </div>
+  </div>
 
   <!-- 卡片点击脚本 -->
   <script>
@@ -192,20 +315,204 @@
         if(target) target.scrollIntoView({behavior:'smooth', block:'start'});
       });
     });
-    // 滚动时根据可见章节更新高亮
+    // 滚动时更新高亮：以「章节顶部越过视口上方 140px」为界；
+    // 页面滚到底部时强制高亮最后一章，避免 IntersectionObserver 在末尾失效。
     var sectionEls = Object.keys(chapters).map(function(k){return document.getElementById(k);}).filter(Boolean);
-    if('IntersectionObserver' in window && sectionEls.length){
-      var io = new IntersectionObserver(function(entries){
-        entries.forEach(function(en){
-          if(en.isIntersecting){
-            navItems.forEach(function(n){ n.classList.remove('active'); });
-            var act = chapters[en.target.id];
-            if(act) act.classList.add('active');
-          }
-        });
-      }, {rootMargin:'-10% 0px -70% 0px', threshold:0});
-      sectionEls.forEach(function(el){ io.observe(el); });
+    if(!sectionEls.length) return;
+
+    function setActive(id){
+      navItems.forEach(function(n){
+        n.classList.toggle('active', n.getAttribute('href') === '#' + id);
+      });
     }
+    function scrollerOf(el){
+      var p = el.parentElement;
+      while(p && p !== document.body && p !== document.documentElement){
+        var st = window.getComputedStyle(p);
+        if(/(auto|scroll)/.test(st.overflowY) && p.scrollHeight > p.clientHeight + 2) return p;
+        p = p.parentElement;
+      }
+      return document.scrollingElement || document.documentElement;
+    }
+    var scroller = scrollerOf(root);
+    var isDoc = (scroller === document.scrollingElement || scroller === document.documentElement || scroller === document.body);
+
+    function updateActive(){
+      var viewH = isDoc ? window.innerHeight : scroller.clientHeight;
+      var scrollTop = isDoc ? (window.pageYOffset || scroller.scrollTop) : scroller.scrollTop;
+      var scrollH = scroller.scrollHeight;
+      var last = sectionEls[sectionEls.length - 1];
+      // 已滚到底：直接高亮最后一章
+      if(scrollTop + viewH >= scrollH - 4){ setActive(last.id); return; }
+      var baseTop = isDoc ? 0 : scroller.getBoundingClientRect().top;
+      var line = baseTop + Math.min(140, Math.max(60, viewH * 0.28));
+      var current = sectionEls[0];
+      sectionEls.forEach(function(el){
+        if(el.getBoundingClientRect().top <= line) current = el;
+      });
+      setActive(current.id);
+    }
+
+    var ticking = false;
+    function onScroll(){
+      if(ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(function(){ ticking = false; updateActive(); });
+    }
+    window.addEventListener('scroll', onScroll, {passive:true});
+    if(!isDoc) scroller.addEventListener('scroll', onScroll, {passive:true});
+    window.addEventListener('resize', onScroll);
+    setTimeout(updateActive, 60);
+  })();
+  </script>
+
+  <!-- 运行环境卡片：实时状态 + 启停/部署 -->
+  <script>
+  (function(){
+    var grid = document.getElementById('runtimeGrid');
+    if(!grid) return;
+    var LABEL = {active:'运行中', inactive:'已停止', failed:'启动失败', activating:'启动中', unknown:'未知'};
+    var ACT_TEXT = {start:'启动', stop:'停止', restart:'重启', deploy:'安装', check_update:'检查更新'};
+
+    // 统一操作弹窗：标题 + 文本 + 底部按钮
+    function rtOpen(title, body, buttons){
+      document.getElementById('rtModalTitle').textContent = title;
+      document.getElementById('rtModalBody').textContent = body;
+      var foot = document.getElementById('rtModalFoot');
+      foot.innerHTML = '';
+      (buttons || []).forEach(function(cfg){
+        var el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'rt-btn' + (cfg.primary ? ' rt-btn-primary' : '');
+        el.textContent = cfg.text;
+        el.addEventListener('click', cfg.fn);
+        foot.appendChild(el);
+      });
+      document.getElementById('rtModal').classList.add('show');
+    }
+    window.closeRtModal = function(){
+      document.getElementById('rtModal').classList.remove('show');
+    };
+    function render(list){
+      (list || []).forEach(function(s){
+        var card = grid.querySelector('.runtime-item[data-svc="' + s.id + '"]');
+        if(!card) return;
+        card.classList.remove('rt-active','rt-inactive','rt-failed');
+        var st = s.state || 'unknown';
+        var running = st === 'active';
+        card.classList.add(running ? 'rt-active' : (st === 'failed' ? 'rt-failed' : 'rt-inactive'));
+        // 按钮按状态收敛：运行中→重启/停止/检查更新；未运行→启动，未安装时给安装
+        var show = {
+          start: !running,
+          restart: running,
+          stop: running && s.id !== 'api',
+          deploy: !s.deployed,
+          check_update: running && !!s.deployed
+        };
+        Object.keys(show).forEach(function(k){
+          var b = card.querySelector('.rt-btn[data-act="' + k + '"]');
+          if(b) b.hidden = !show[k];
+        });
+        var badge = card.querySelector('.rt-state');
+        if(badge){
+          badge.textContent = LABEL[st] || st;
+          badge.title = 'units: ' + (s.units || []).join(', ') + ' / enabled: ' + (s.enabled || '-');
+        }
+      });
+    }
+    function refresh(){
+      return fetch('/api/runtime', {cache:'no-store'})
+        .then(function(r){ return r.json(); })
+        .then(function(d){ if(d && d.services) render(d.services); })
+        .catch(function(){});
+    }
+    function runAct(id, act, name){
+      var label = ACT_TEXT[act] || act;
+      rtOpen(name + ' · ' + label, '正在' + label + '，请稍候…', []);
+      fetch('/api/runtime', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({id:id, action:act})
+      }).then(function(r){ return r.json(); }).then(function(d){
+        if(d && d.services) render(d.services);
+        var msg = (d && (d.msg || d.error)) || (d && d.success ? '操作完成' : '操作失败');
+        rtOpen(name + ' · ' + label, msg, [{text:'关闭', primary:true, fn:window.closeRtModal}]);
+        if(d && d.success && act !== 'check_update') refresh();
+      }).catch(function(){
+        rtOpen(name + ' · ' + label, '操作失败，请检查网络或面板日志。',
+          [{text:'关闭', primary:true, fn:window.closeRtModal}]);
+      });
+    }
+    // 停止/重启/安装先二次确认，启动与检查更新直接执行
+    function doAct(id, act, name){
+      var label = ACT_TEXT[act] || act;
+      if(act === 'stop' || act === 'restart' || act === 'deploy'){
+        rtOpen(name + ' · ' + label, '确定要' + label + '「' + name + '」吗？', [
+          {text:'取消', fn:window.closeRtModal},
+          {text:'确定', primary:true, fn:function(){ runAct(id, act, name); }}
+        ]);
+      } else {
+        runAct(id, act, name);
+      }
+    }
+    function cardName(card){
+      var n = card && card.querySelector('.rt-name');
+      return n ? n.textContent.trim() : (card ? card.getAttribute('data-svc') : '');
+    }
+    grid.addEventListener('click', function(e){
+      var btn = e.target.closest ? e.target.closest('.rt-btn') : null;
+      if(!btn) return;
+      var card = btn.closest('.runtime-item');
+      var id = card && card.getAttribute('data-svc');
+      var act = btn.getAttribute('data-act');
+      if(!id || !act) return;
+      doAct(id, act, cardName(card));
+    });
+    var allBtn = document.getElementById('rtDeployAll');
+    if(allBtn) allBtn.addEventListener('click', function(){
+      doAct('all', 'deploy', '全部服务');
+    });
+    var rf = document.getElementById('rtRefresh');
+    if(rf) rf.addEventListener('click', function(){ refresh(); });
+    refresh();
+    setInterval(function(){
+      var sec = document.getElementById('section-about');
+      if(sec && sec.offsetParent !== null) refresh();
+    }, 10000);
+  })();
+  </script>
+
+  <!-- 一键部署命令复制 -->
+  <script>
+  (function(){
+    document.querySelectorAll('.deploy-copy').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var wrap = btn.closest('.deploy-cmd-wrap');
+        var pre = wrap && wrap.querySelector('.deploy-cmd');
+        var text = pre ? pre.textContent.trim() : '';
+        if(!text) return;
+        function done(){
+          var old = btn.textContent;
+          btn.textContent = '已复制';
+          setTimeout(function(){ btn.textContent = old; }, 1200);
+        }
+        function fallback(){
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); done(); } catch(e) {}
+          document.body.removeChild(ta);
+        }
+        if(navigator.clipboard && navigator.clipboard.writeText){
+          navigator.clipboard.writeText(text).then(done).catch(fallback);
+        } else {
+          fallback();
+        }
+      });
+    });
   })();
   </script>
 
@@ -260,13 +567,36 @@
     /* 运行环境列表 */
     .runtime-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-top:6px}
     .runtime-item{display:flex;flex-direction:column;gap:4px;padding:12px 14px;
-      background:var(--bg-secondary,#f5f6f8);border-radius:var(--radius-sm,8px);
-      border-left:3px solid var(--primary,#07C160)}
+      background:var(--card-bg,#fff);border:1px solid var(--border,#e5e7eb);
+      border-radius:var(--radius-sm,8px)}
     .runtime-item .rt-name{font-size:.82rem;font-weight:700;color:var(--text,#191919)}
     .runtime-item .rt-desc{font-size:.74rem;color:var(--text-muted,#999);line-height:1.5}
     .runtime-item .rt-cmd{font-size:.68rem;color:var(--primary,#07C160);
-      background:var(--card-bg,#fff);border-radius:4px;padding:3px 6px;align-self:flex-start;
+      background:var(--primary-bg,rgba(7,193,96,.12));border-radius:4px;padding:3px 6px;align-self:flex-start;
       font-family:ui-monospace,Menlo,Consolas,monospace}
+    .runtime-toolbar{display:flex;align-items:center;gap:8px;margin:10px 0 8px;flex-wrap:wrap}
+    .runtime-toolbar .rt-hint{font-size:.7rem;color:var(--text-muted);margin-right:auto}
+    .runtime-item .rt-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .runtime-item .rt-state{font-size:.64rem;font-weight:700;padding:1px 8px;border-radius:10px;
+      background:var(--border,#e5e7eb);color:var(--text-muted);white-space:nowrap}
+    .runtime-item.rt-active{background:var(--primary-bg,rgba(7,193,96,.12))}
+    .runtime-item.rt-active .rt-state{background:var(--primary,#07C160);color:#fff}
+    .runtime-item.rt-failed{background:rgba(248,81,73,.1)}
+    .runtime-item.rt-failed .rt-state{background:#f85149;color:#fff}
+    .runtime-item .rt-actions{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+    .rt-btn{font-size:.68rem;padding:3px 9px;border-radius:6px;cursor:pointer;
+      background:var(--card-bg,#fff);color:var(--text);border:1px solid var(--border,#e5e7eb);
+      transition:border-color .15s,color .15s}
+    .rt-btn:hover{border-color:var(--primary,#07C160);color:var(--primary,#07C160)}
+    .rt-btn:disabled{opacity:.5;cursor:not-allowed}
+    .rt-btn-deploy{background:var(--primary,#07C160);border-color:var(--primary,#07C160);color:#fff}
+    .rt-btn-deploy:hover{background:var(--primary-dark,#06AD56);color:#fff}
+    .rt-btn-primary{background:var(--primary,#07C160);border-color:var(--primary,#07C160);color:#fff}
+    .rt-btn-primary:hover{background:var(--primary-dark,#06AD56);color:#fff}
+    .rt-modal-box{width:min(420px,92vw);padding:0;overflow:hidden}
+    .rt-modal-box .detail-body{white-space:pre-line;min-height:52px}
+    .rt-modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;
+      border-top:1px solid var(--border,#e5e7eb)}
 
     /* 列表/步骤 */
     .guide-steps{margin:0;padding-left:22px;font-size:.86rem;line-height:1.9;color:var(--text-secondary);}
@@ -274,6 +604,16 @@
     .notice-item{background:var(--primary-bg,#f5f7fa);border-radius:var(--radius-sm,8px);padding:14px 16px;}
     .notice-item h3{margin:0 0 6px;font-size:.85rem;color:var(--primary,#07C160);}
     .notice-item p{margin:0;font-size:.78rem;line-height:1.7;}
+    .deploy-cmd{margin:8px 0 0;padding:10px 76px 10px 12px;background:var(--card-bg,#fff);
+      border:1px solid var(--border,#e5e7eb);border-radius:8px;font-size:.72rem;line-height:1.6;
+      color:var(--text);overflow-x:auto;white-space:pre-wrap;word-break:break-all;
+      font-family:ui-monospace,Menlo,Consolas,monospace}
+    .deploy-cmd-wrap{position:relative}
+    .deploy-copy{position:absolute;right:10px;top:50%;transform:translateY(-50%);
+      font-size:.66rem;padding:3px 9px;border-radius:6px;cursor:pointer;
+      background:var(--primary-bg,rgba(7,193,96,.12));color:var(--primary,#07C160);
+      border:1px solid var(--primary,#07C160);transition:.15s}
+    .deploy-copy:hover{background:var(--primary,#07C160);color:#fff}
 
     .license-badge{margin-top:14px;padding:10px 14px;background:var(--primary-bg,#f5f7fa);
       border-radius:var(--radius-sm,8px);font-size:.78rem;color:var(--text-muted);text-align:center;}

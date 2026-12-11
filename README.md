@@ -139,6 +139,26 @@ bash -n install.sh && for f in lib/*.sh; do bash -n "$f"; done
 | 内存 | 2 GB | 4 GB 以上 |
 | 磁盘 | 10 GB | 20 GB 以上 |
 
+### 一键部署（推荐）
+
+无需先克隆仓库，在 Debian 12 上以 root 直接执行：
+
+```bash
+# GitHub（推荐）
+bash <(curl -sSL https://raw.githubusercontent.com/djrolin2023/linux-wx-tool-panel/main/install.sh)
+
+# Gitee 镜像（GitHub 访问不畅时）
+bash <(curl -sSL https://gitee.com/dj_rolin/linux-wx-tool-panel/raw/main/install.sh)
+```
+
+或先下载再执行：
+
+```bash
+wget -O install.sh https://raw.githubusercontent.com/djrolin2023/linux-wx-tool-panel/main/install.sh && sudo bash install.sh
+```
+
+脚本会自动检测系统与包管理器，把源码拉取到 `/wechat`（GitHub 失败时自动切换 Gitee 镜像），随后进入交互式安装向导，完成依赖、微信客户端、虚拟桌面、VNC/noVNC、Caddy、DDNS、输入法、通知、OpenClaw 与 systemd 开机自启配置。
+
 ### 安装
 
 ```bash

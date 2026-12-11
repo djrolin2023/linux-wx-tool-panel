@@ -165,6 +165,195 @@ def _notify_netdisk_config_saved(post_data):
     _notify_config_saved({'change_netdisk': '、'.join(parts)})
 
 
+# ── 运行环境卡片：服务白名单 ──
+# 前端只传 id，unit 由后端映射，避免任意 systemctl 调用。
+RUNTIME_SERVICES = [
+    {'id': 'api', 'name': 'wechat-api', 'desc': '配置面板 API 与前端', 'port': ':8090', 'units': ['wechat-api']},
+    {'id': 'wechat', 'name': 'wechat-heart', 'desc': '微信客户端主进程（心跳守护）', 'port': '', 'units': ['wechat-heart']},
+    {'id': 'vnc', 'name': 'wechat-vnc / wechat-novnc', 'desc': '远程桌面', 'port': ':5991 / :8060', 'units': ['wechat-vnc', 'wechat-novnc']},
+    {'id': 'memotrace', 'name': 'wechat-memotrace', 'desc': '留痕分析与解密服务（按需启动）', 'port': ':8091', 'units': ['wechat-memotrace']},
+    {'id': 'openclaw', 'name': 'openclaw-gateway', 'desc': '小龙虾 AI 网关与微信通道', 'port': ':18789', 'units': ['openclaw-gateway']},
+    {'id': 'caddy', 'name': 'caddy', 'desc': '反向代理与 ACME 自动证书', 'port': ':80 / :443', 'units': ['caddy']},
+    {'id': 'ddns', 'name': 'ddns-go', 'desc': 'DDNS 动态解析', 'port': ':9876', 'units': ['ddns-go']},
+]
+
+
+# 项目代码类服务：更新检查基于 /wechat 仓库的 git 提交
+PROJECT_SERVICE_IDS = {'api', 'wechat', 'vnc', 'memotrace', 'openclaw'}
+SYSTEM_UNIT_DIRS = ('/etc/systemd/system', '/run/systemd/system',
+                    '/lib/systemd/system', '/usr/lib/systemd/system')
+
+
+def _unit_deployed(units):
+    """unit 文件是否存在（存在 .service 即视为已部署）。"""
+    return all(any(os.path.exists(os.path.join(d, u + '.service')) for d in SYSTEM_UNIT_DIRS)
+               for u in units)
+
+
+def _git_update_check():
+    """对比 /wechat 仓库与 origin/main，返回 (behind, local, remote)；失败返回 (None, err, '')。"""
+    def g(*args, timeout=20):
+        return subprocess.run(['git', '-C', '/wechat'] + list(args),
+                              capture_output=True, text=True, timeout=timeout)
+    try:
+        g('fetch', '--depth', '1', 'origin', 'main', timeout=25)
+        local = g('rev-parse', '--short', 'HEAD').stdout.strip()
+        remote = g('rev-parse', '--short', 'origin/main').stdout.strip()
+        behind = int((g('rev-list', '--count', 'HEAD..origin/main').stdout or '0').strip() or 0)
+        return behind, local, remote
+    except Exception as e:
+        return None, str(e), ''
+
+
+def _runtime_probe(units):
+    """探测一组 unit 的整体状态与 enabled 情况。"""
+    states = []
+    for u in units:
+        try:
+            r = subprocess.run(['systemctl', 'is-active', u],
+                               capture_output=True, text=True, timeout=4)
+            states.append((r.stdout or '').strip() or 'unknown')
+        except Exception:
+            states.append('unknown')
+    if states and all(s == 'active' for s in states):
+        state = 'active'
+    elif any(s in ('activating', 'reloading') for s in states):
+        state = 'activating'
+    elif any(s == 'failed' for s in states):
+        state = 'failed'
+    else:
+        state = states[0] if states else 'unknown'
+    enabled = ''
+    try:
+        r = subprocess.run(['systemctl', 'is-enabled', units[0]],
+                           capture_output=True, text=True, timeout=4)
+        enabled = (r.stdout or '').strip()
+    except Exception:
+        pass
+    return state, enabled
+
+
+def runtime_status():
+    """返回运行环境卡片所需的全部服务状态。"""
+    out = []
+    for svc in RUNTIME_SERVICES:
+        state, enabled = _runtime_probe(svc['units'])
+        out.append({
+            'id': svc['id'], 'name': svc['name'], 'desc': svc['desc'],
+            'port': svc['port'], 'units': svc['units'],
+            'state': state, 'enabled': enabled,
+            'deployed': _unit_deployed(svc['units']),
+        })
+    return out
+
+
+def _systemctl(verb, unit, timeout=20):
+    """执行单个 systemctl 动作，返回 (ok, 输出摘要)。"""
+    try:
+        r = subprocess.run(['systemctl', verb, unit],
+                           capture_output=True, text=True, timeout=timeout)
+        out = ((r.stdout or '') + (r.stderr or '')).strip().splitlines()
+        return r.returncode == 0, (out[-1] if out else '')
+    except Exception as e:
+        return False, str(e)
+
+
+def runtime_action(post_data):
+    """启停/重启/部署（deploy = daemon-reload + enable + restart）。
+
+    仅接受白名单 id；wechat-api 不允许在面板内停止，重启用 --no-block 避免中断响应。
+    """
+    sid = str(post_data.get('id') or '').strip()
+    action = str(post_data.get('action') or '').strip()
+    if action not in ('start', 'stop', 'restart', 'deploy', 'check_update'):
+        return {'success': False, 'msg': '不支持的操作: %s' % action}
+    if action == 'check_update':
+        if sid == 'all':
+            targets = RUNTIME_SERVICES
+        else:
+            targets = [s for s in RUNTIME_SERVICES if s['id'] == sid]
+            if not targets:
+                return {'success': False, 'msg': '未知服务: %s' % sid}
+        if not any(s['id'] in PROJECT_SERVICE_IDS for s in targets):
+            names = '、'.join(s['name'] for s in targets)
+            return {'success': True,
+                    'msg': '%s 属于系统组件，请通过 apt-get upgrade 或官方渠道更新' % names,
+                    'services': runtime_status()}
+        behind, local, remote = _git_update_check()
+        if behind is None:
+            msg = '检查更新失败：%s' % local
+        elif behind == 0:
+            msg = '已是最新版本（%s）' % (local or 'unknown')
+        else:
+            msg = '发现 %d 个新提交：%s → %s，请通过运维菜单或重新执行 install.sh 更新' % (behind, local, remote)
+        return {'success': True, 'msg': msg, 'services': runtime_status()}
+    if sid == 'all':
+        if action != 'deploy':
+            return {'success': False, 'msg': '批量操作仅支持部署'}
+        targets = RUNTIME_SERVICES
+    else:
+        targets = [s for s in RUNTIME_SERVICES if s['id'] == sid]
+        if not targets:
+            return {'success': False, 'msg': '未知服务: %s' % sid}
+
+    ok = True
+    details = []
+    for svc in targets:
+        for u in svc['units']:
+            if u == 'wechat-api' and action == 'stop':
+                details.append('%s 跳过：面板服务不允许在面板内停止' % u)
+                continue
+            if action == 'deploy':
+                try:
+                    cat = subprocess.run(['systemctl', 'cat', u],
+                                         capture_output=True, text=True, timeout=8)
+                    missing = cat.returncode != 0
+                except Exception:
+                    missing = True
+                if missing:
+                    ok = False
+                    details.append('%s 部署失败：服务单元不存在，请先在服务器执行 install.sh' % u)
+                    continue
+                try:
+                    subprocess.run(['systemctl', 'daemon-reload'],
+                                   capture_output=True, text=True, timeout=10)
+                except Exception:
+                    pass
+                en_ok, en_msg = _systemctl('enable', u, timeout=15)
+                if not en_ok:
+                    ok = False
+                    details.append('%s 启用失败：%s' % (u, en_msg))
+                    continue
+                if u == 'wechat-api':
+                    details.append('%s 已设为开机自启（面板服务不自动重启，避免当前会话中断）' % u)
+                    continue
+                r_ok, r_msg = _systemctl('restart', u)
+                if r_ok:
+                    details.append('%s 部署完成并已重启' % u)
+                else:
+                    ok = False
+                    details.append('%s 重启失败：%s' % (u, r_msg))
+                continue
+            if u == 'wechat-api' and action == 'restart':
+                try:
+                    subprocess.run(['systemctl', 'restart', '--no-block', u],
+                                   capture_output=True, text=True, timeout=8)
+                    details.append('%s 已提交重启（会话会在数秒后恢复）' % u)
+                except Exception as e:
+                    ok = False
+                    details.append('%s 重启失败：%s' % (u, e))
+                continue
+            verb_ok, verb_msg = _systemctl(action, u)
+            if verb_ok:
+                label = {'start': '已启动', 'stop': '已停止', 'restart': '已重启'}[action]
+                details.append('%s %s' % (u, label))
+            else:
+                ok = False
+                details.append('%s 操作失败：%s' % (u, verb_msg))
+    time.sleep(0.5)
+    return {'success': ok, 'msg': '；'.join(details), 'services': runtime_status()}
+
+
 def _secure_sensitive_files():
     """§3.2 确保敏感文件仅属主可读写（600），避免凭据/令牌泄漏"""
     for p in (cfg.PANEL_PASS_FILE, cfg.CHANNELS_FILE, cfg.THROTTLE_FILE):
@@ -1602,6 +1791,8 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             }
             _API_CACHE['network_info'] = (time.time(), payload)
             return self.send_json(payload)
+        if endpoint == 'runtime':
+            return self.send_json({'success': True, 'services': runtime_status()})
         if endpoint == 'action':
             action = params.get('action', [''])[0]
             return self.handle_cmd(action, params)
@@ -1936,6 +2127,10 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                     if '=' in pair:
                         k, v = pair.split('=', 1)
                         post_data[urllib.parse.unquote_plus(k)] = urllib.parse.unquote_plus(v)
+
+        # ── 运行环境卡片：启动/停止/重启/部署 ──
+        if endpoint == 'runtime':
+            return self.send_json(runtime_action(post_data))
 
         # ── 扫码登录 / 登录安全配置 ──
         if endpoint == 'scan_start':
