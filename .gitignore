@@ -84,3 +84,6 @@ www/config/login_security.json
 
 # 编辑器 / Agent 本地配置
 /.trae/
+
+# 安卓构建用的便携工具链（JDK/SDK/Gradle，约 1.5G，不入库）
+/.toolchain/

@@ -1933,6 +1933,23 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             with open(fpath, 'rb') as f:
                 _shutil.copyfileobj(f, self.wfile, length=65536)
             return
+        # 安卓客户端 APK 下载：登录后可直接在手机浏览器下载安装
+        if endpoint == 'app_download':
+            import glob
+            cands = glob.glob('/wechat/files/wxpanel-*.apk')
+            if not cands:
+                return self.send_json({'error': '安装包尚未生成'}, 404)
+            apk = max(cands, key=os.path.getmtime)
+            apk_name = os.path.basename(apk)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/vnd.android.package-archive')
+            self.send_header('Content-Disposition', f'attachment; filename="{apk_name}"')
+            self.send_header('Content-Length', str(os.path.getsize(apk)))
+            self.end_headers()
+            import shutil as _sh
+            with open(apk, 'rb') as f:
+                _sh.copyfileobj(f, self.wfile, length=65536)
+            return
         if endpoint == 'backup_download':
             name = params.get('name', [''])[0]
             fname = os.path.basename(name)
