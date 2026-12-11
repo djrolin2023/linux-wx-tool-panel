@@ -38,16 +38,23 @@ case "$1" in
 
     echo "[wechat-start] 启动 XFCE 桌面..."
     export DISPLAY=:${DISPLAY_NUM}
+    # 输入法环境变量：必须在桌面与微信启动前导出，否则应用连不上 fcitx/搜狗
+    export GTK_IM_MODULE=fcitx
+    export QT_IM_MODULE=fcitx
+    export XMODIFIERS=@im=fcitx
+    export XIM=fcitx
+    export XIM_PROGRAM=fcitx
+    if command -v fcitx &>/dev/null; then
+        nohup fcitx -d >> /wechat/logs/wechat.log 2>&1 &
+        sleep 1
+    fi
+
     if command -v startxfce4 &>/dev/null; then
         nohup startxfce4 >> /wechat/logs/wechat.log 2>&1 &
     elif command -v xfce4-session &>/dev/null; then
         nohup xfce4-session >> /wechat/logs/wechat.log 2>&1 &
     fi
     sleep 3
-
-    if command -v fcitx &>/dev/null; then
-        nohup fcitx -d >> /wechat/logs/wechat.log 2>&1 &
-    fi
 
     echo "[wechat-start] 启动微信..."
     if [ -x /wechat/program/wechat/wechat ]; then

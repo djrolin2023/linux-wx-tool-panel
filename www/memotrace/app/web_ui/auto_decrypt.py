@@ -284,7 +284,7 @@ def _verify_key(key):
     return False
 
 
-def _do_decrypt(key):
+def _do_decrypt(key, wx_dir=None, pct_from=10, pct_to=80):
     """用 per-db 密钥解密 db_storage 下所有 .db 到 wxid_ 目录内的 decrypted/
     (保持与 bootstrap 一致的子目录结构, 覆盖明文库)。
 
@@ -292,7 +292,8 @@ def _do_decrypt(key):
     查不到的(如 fts 索引)直接复制原文。key 参数作为兜底。"""
     from app.decrypt.decrypt import decrypt
     import shutil
-    wx_dir = gv.SOURCE_DB_PATHS.get('wx_dir') or getattr(gv, 'MEDIA_ROOT', '')
+    if not wx_dir:
+        wx_dir = gv.SOURCE_DB_PATHS.get('wx_dir') or getattr(gv, 'MEDIA_ROOT', '')
     if not wx_dir:
         raise Exception('未找到微信目录')
     root = os.path.join(wx_dir, 'db_storage')
@@ -344,7 +345,7 @@ def _do_decrypt(key):
         if DECRYPTED_SUBDIR in _dn:
             _dn.remove(DECRYPTED_SUBDIR)
         total_db += sum(1 for f in _fn if f.endswith('.db'))
-    _set_progress('decrypt', '正在解密数据库', 10, 0, total_db, '准备中…')
+    _set_progress('decrypt', '正在解密数据库', pct_from, 0, total_db, '准备中…')
     done_db = 0
     try:
         for dirpath, dirs, files in os.walk(root):
@@ -358,7 +359,7 @@ def _do_decrypt(key):
                 src = os.path.join(dirpath, fn)
                 rel = os.path.relpath(src, root)
                 _set_progress('decrypt', '正在解密数据库',
-                              10 + 70 * done_db / max(1, total_db),
+                              pct_from + (pct_to - pct_from) * done_db / max(1, total_db),
                               done_db, total_db, rel)
                 dst = os.path.join(dec_dir, rel)
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -477,6 +478,56 @@ def _do_decrypt(key):
     return count
 
 
+def _do_decrypt_all(key):
+    """遍历所有已发现账号，逐个解密各自 db_storage，返回解密成功的库总数。
+
+    每个账号的密钥都来自 all_keys.json（按库 salt 匹配），所以不同账号
+    可以使用各自的 enc_key；单个账号失败只记录错误，不影响其他账号。
+    """
+    wx_dirs = []
+    for acc in (getattr(gv, 'WX_ACCOUNTS', None) or []):
+        d = acc.get('wx_dir')
+        if d and d not in wx_dirs:
+            wx_dirs.append(d)
+    active = gv.SOURCE_DB_PATHS.get('wx_dir') or getattr(gv, 'MEDIA_ROOT', '')
+    if active and active not in wx_dirs:
+        wx_dirs.insert(0, active)
+    if not wx_dirs:
+        raise Exception('未找到微信目录')
+
+    # 预统计各账号待解密库数量，把 10%~80% 进度按库数分摊到每个账号
+    counts = []
+    for d in wx_dirs:
+        n = 0
+        root = os.path.join(d, 'db_storage')
+        for _dp, _dn, _fn in os.walk(root):
+            if DECRYPTED_SUBDIR in _dn:
+                _dn.remove(DECRYPTED_SUBDIR)
+            n += sum(1 for f in _fn if f.endswith('.db'))
+        counts.append(n)
+    total_all = sum(counts)
+    if total_all == 0:
+        raise Exception('未发现任何可解密数据库')
+
+    total = 0
+    errors = []
+    acc_done = 0
+    for d, n in zip(wx_dirs, counts):
+        if n == 0:
+            continue
+        lo = 10 + 70 * acc_done / total_all
+        hi = 10 + 70 * (acc_done + n) / total_all
+        try:
+            total += _do_decrypt(key, wx_dir=d, pct_from=lo, pct_to=hi)
+        except Exception as e:
+            errors.append('%s: %s' % (os.path.basename(d.rstrip('/')), e))
+            sys.stderr.write('[auto_decrypt] 账号解密失败 %s: %s\n' % (d, e))
+        acc_done += n
+    if total == 0:
+        raise Exception(errors[0] if errors else '未发现任何可解密数据库')
+    return total
+
+
 def _reload(key=None):
     """关闭旧连接, 用新解密的明文库热重载全局连接与昵称。"""
     if key:
@@ -550,7 +601,7 @@ def decrypt_now():
     _set_progress('key', '密钥提取完成', 20, detail='密钥校验通过')
 
     try:
-        n = _do_decrypt(key)
+        n = _do_decrypt_all(key)
     except Exception as e:
         _set_progress('error', '解密失败')
         return _record('decrypt_failed', '解密失败：%s' % e)

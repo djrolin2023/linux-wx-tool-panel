@@ -36,8 +36,9 @@ DB_KEY_FILE = locate_db_key_file()
 ALL_KEYS_FILE = locate_all_keys_file()
 
 
-def find_wechat_pid():
-    """查找微信进程 PID"""
+def find_wechat_pids():
+    """查找所有微信主进程 PID（多开时每个账号可能对应一个进程）"""
+    pids = []
     for pid_dir in os.listdir('/proc'):
         if not pid_dir.isdigit():
             continue
@@ -45,21 +46,34 @@ def find_wechat_pid():
             with open('/proc/%s/comm' % pid_dir) as f:
                 comm = f.read().strip()
             if comm in ('wechat', 'WeChat', 'xwechat'):
-                return int(pid_dir)
+                pids.append(int(pid_dir))
         except (IOError, PermissionError):
             continue
-    return None
+    return sorted(pids)
+
+
+def find_wechat_pid():
+    """查找微信进程 PID"""
+    pids = find_wechat_pids()
+    return pids[0] if pids else None
+
+
+def find_db_storages():
+    """列出所有账号的 (账号目录名, db_storage 路径)"""
+    out = []
+    if not os.path.isdir(DATA_ROOT):
+        return out
+    for acc in sorted(os.listdir(DATA_ROOT)):
+        d = os.path.join(DATA_ROOT, acc, 'db_storage')
+        if os.path.isdir(d):
+            out.append((acc, d))
+    return out
 
 
 def find_db_storage():
     """自动定位 db_storage 目录 (遍历账号)"""
-    if not os.path.isdir(DATA_ROOT):
-        return None
-    for acc in os.listdir(DATA_ROOT):
-        d = os.path.join(DATA_ROOT, acc, 'db_storage')
-        if os.path.isdir(d):
-            return d
-    return None
+    dirs = find_db_storages()
+    return dirs[0][1] if dirs else None
 
 
 def read_process_memory(pid, addr, size):
@@ -169,33 +183,49 @@ def extract(pid, db_dir):
 
 def main():
     save = '--save' in sys.argv or '-s' in sys.argv
-    db_dir = find_db_storage()
-    if not db_dir:
+    accounts = find_db_storages()
+    if not accounts:
         print('[错误] 未找到 db_storage 目录')
         sys.exit(1)
-    pid = find_wechat_pid()
-    if not pid:
+    pids = find_wechat_pids()
+    if not pids:
         print('[错误] 未找到微信进程')
         sys.exit(1)
-    print('微信 PID: %d  db_dir: %s' % (pid, db_dir))
-    result = extract(pid, db_dir)
+    print('微信 PID: %s  账号数: %d' % (','.join(str(p) for p in pids), len(accounts)))
+    result = {}
+    msg_key = None
+    for acc, db_dir in accounts:
+        acc_result = {}
+        for pid in pids:
+            acc_result = extract(pid, db_dir)
+            if acc_result:
+                break
+        print('[%s] 提取到 %d 个数据库密钥' % (acc, len(acc_result)))
+        for rel, info in acc_result.items():
+            result['%s/%s' % (acc, rel)] = info
+            if msg_key is None and rel.endswith('message/message_0.db'):
+                msg_key = info['enc_key']
     if not result:
         print('未能提取到任何密钥')
         sys.exit(1)
-    print('提取到 %d 个数据库密钥:' % len(result))
-    msg_key = None
-    for rel, info in result.items():
-        print('  %s  enc_key=%s' % (rel, info['enc_key']))
-        if rel.endswith('message/message_0.db'):
-            msg_key = info['enc_key']
+    print('共提取到 %d 个数据库密钥' % len(result))
     if save:
+        # 与已有密钥表合并：本次扫描不到的库（如某账号暂未登录）保留旧密钥，避免回退
+        merged = {}
+        try:
+            old = json.load(open(ALL_KEYS_FILE, 'r', encoding='utf-8'))
+            if isinstance(old, dict):
+                merged.update(old)
+        except Exception:
+            pass
+        merged.update(result)
         with open(ALL_KEYS_FILE, 'w') as f:
-            json.dump(result, f, indent=2)
-        print('已保存 all_keys.json -> %s' % ALL_KEYS_FILE)
-        key = msg_key or next(iter(result.values()))['enc_key']
-        with open(DB_KEY_FILE, 'w') as f:
-            f.write(key)
-        print('已保存 db_key.txt (message key) -> %s' % DB_KEY_FILE)
+            json.dump(merged, f, indent=2)
+        print('已保存 all_keys.json -> %s (%d 个库)' % (ALL_KEYS_FILE, len(merged)))
+        if msg_key:
+            with open(DB_KEY_FILE, 'w') as f:
+                f.write(msg_key)
+            print('已保存 db_key.txt (message key) -> %s' % DB_KEY_FILE)
     else:
         print('(未 --save, 未写文件)')
 

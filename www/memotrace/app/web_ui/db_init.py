@@ -1111,8 +1111,10 @@ def bootstrap():
             gv.MEDIA_ROOT = gv.SOURCE_DB_PATHS.get('wx_dir', '')
 
             for acc in gv.WX_ACCOUNTS:
+                # 每个账号的解密库在各自 wx_dir/db_storage/decrypted 下，不能共用当前账号目录
+                acc_dec_dir = get_decrypted_dir(acc.get('wx_dir', ''))
                 for key, (subdir, filename) in path_mapping.items():
-                    dec_path = os.path.join(dec_dir, subdir, filename)
+                    dec_path = os.path.join(acc_dec_dir, subdir, filename)
                     if os.path.exists(dec_path) and key in acc.get('db_paths', {}):
                         acc['db_paths'][key] = dec_path
             print(f"[MemoTrace] 已将 {len(gv.WX_ACCOUNTS)} 个账号的数据库路径更新为解密版本")
