@@ -39,6 +39,7 @@ from . import full_backup
 from . import openclaw_mgr
 from . import legal_law_match
 from . import memos
+from . import app_build
 
 
 # ── 只读慢接口的进程内短缓存（30s）──
@@ -751,6 +752,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
         CONFIG_SECTIONS = {
             'services', 'basic', 'network', 'domain', 'ssl', 'notify', 'ddns',
             'openclaw', 'diagnostic', 'memotrace', 'backup', 'about', 'legal', 'memos',
+            'appbuild',
         }
         # /<section> 一级路径：均返回配置页面（由前端 JS 按 pathname 渲染对应 section）
         if method == 'GET' and (path in ['', '/', '/index.html'] or (path.startswith('/') and path[1:] in CONFIG_SECTIONS)):
@@ -1389,7 +1391,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             'var _map={"/basic":"basic","/network":"network","/domain":"domain","/ssl":"ssl",'
             '"/notify":"notify","/ddns":"ddns","/openclaw":"openclaw","/diagnostic":"tools",'
             '"/memotrace":"memotrace","/backup":"backup","/about":"about","/legal":"legal",'
-            '"/memos":"memos","/tools":"tools","/memotrace-page":"memotrace"};'
+            '"/memos":"memos","/appbuild":"appbuild","/tools":"tools","/memotrace-page":"memotrace"};'
             'var _p=location.pathname||"/";if(_p.length>1&&_p.charAt(_p.length-1)==="/")_p=_p.slice(0,-1);'
             'var _sec=_map[_p]||"dashboard";'
             # 同步打到 <html>，CSS 首帧即据此隐藏非当前 section，避免先闪仪表盘
@@ -1426,6 +1428,7 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             'html[data-section="about"] #section-about{display:block!important}'
             'html[data-section="legal"] #section-legal{display:block!important}'
             'html[data-section="memos"] #section-memos{display:block!important}'
+            'html[data-section="appbuild"] #section-appbuild{display:block!important}'
             '</style>'
         )
         html = html.replace('</head>',
@@ -1950,6 +1953,9 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
             with open(apk, 'rb') as f:
                 _sh.copyfileobj(f, self.wfile, length=65536)
             return
+        # APP 打包：模块清单 / 已选功能 / 构建状态与日志
+        if endpoint == 'app_build':
+            return self.send_json(app_build.status())
         if endpoint == 'backup_download':
             name = params.get('name', [''])[0]
             fname = os.path.basename(name)
@@ -2144,6 +2150,26 @@ class APIHandler(http.server.BaseHTTPRequestHandler):
                     if '=' in pair:
                         k, v = pair.split('=', 1)
                         post_data[urllib.parse.unquote_plus(k)] = urllib.parse.unquote_plus(v)
+
+        # ── APP 打包：保存勾选 / 开始构建 / 终止构建 ──
+        if endpoint == 'app_build':
+            action = str(post_data.get('action') or '').strip()
+            feats = post_data.get('features')
+            if isinstance(feats, str):
+                feats = [x.strip() for x in feats.split(',') if x.strip()]
+            elif not isinstance(feats, list):
+                feats = None
+            if action == 'save':
+                saved = app_build.save_config(feats)
+                return self.send_json({'success': True, 'msg': '已保存打包选项',
+                                       'features': saved})
+            if action == 'start':
+                ok, msg = app_build.start_build(feats)
+                return self.send_json({'success': ok, 'msg': msg, 'data': app_build.status()})
+            if action == 'cancel':
+                ok, msg = app_build.cancel_build()
+                return self.send_json({'success': ok, 'msg': msg})
+            return self.send_json({'success': False, 'msg': '不支持的操作: %s' % action})
 
         # ── 运行环境卡片：启动/停止/重启/部署 ──
         if endpoint == 'runtime':

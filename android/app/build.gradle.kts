@@ -3,6 +3,20 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// 功能裁剪：面板「APP 打包」页通过 -PappFeatures=dashboard,services,... 传入，
+// 生成 BuildConfig.FEATURE_XXX 供界面按开关渲染；未传参时构建完整功能。
+val featureIds = listOf(
+    "dashboard", "services", "novnc", "rdp", "webpanel",
+    "memotrace", "openclaw", "backup", "legal", "memos"
+)
+val enabledFeatures: Set<String> = providers.gradleProperty("appFeatures").orNull
+    ?.split(',')
+    ?.map { it.trim().lowercase() }
+    ?.filter { it.isNotEmpty() }
+    ?.toSet()
+    ?.takeIf { it.isNotEmpty() }
+    ?: featureIds.toSet()
+
 android {
     namespace = "com.qianming.wxpanel"
     compileSdk = 34
@@ -13,6 +27,14 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+
+        featureIds.forEach { id ->
+            buildConfigField(
+                "boolean",
+                "FEATURE_" + id.uppercase().replace('-', '_'),
+                enabledFeatures.contains(id).toString()
+            )
+        }
     }
 
     buildTypes {
@@ -39,6 +61,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {

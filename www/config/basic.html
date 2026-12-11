@@ -27,7 +27,7 @@
         三种方式访问同一台微信桌面（显示 <b>:91</b>）：
         <ul style="margin:6px 0 0 18px;padding:0">
           <li><b>noVNC</b>（浏览器）：打开「远程桌面」链接即可，无需安装客户端，端口见「网络端口」页。</li>
-          <li><b>RDP</b>（Windows 远程桌面）：系统自带 <code>mstsc</code> 直连，复用同一桌面，用下方「RDP 登录密码」。</li>
+          <li><b>RDP</b>（Windows 远程桌面）：系统自带 <code>mstsc</code> 直连，复用同一桌面，用下方「RDP 登录密码」。若所在网络封了 3389，改用 <code>8443</code> 端口连接。</li>
           <li class="muted">传统 VNC 裸协议直连（RealVNC/TightVNC）已停用，仅保留浏览器 noVNC 访问。</li>
         </ul>
       </div>
@@ -37,7 +37,7 @@
         <div class="subcard">
           <div class="subcard-title">RDP 连接信息</div>
           <table class="kv">
-            <tr><td>端口</td><td><code id="rdpPortBasic">3389</code> <span class="muted">(TCP 直连，不经 Caddy)</span></td></tr>
+            <tr><td>端口</td><td><code id="rdpPortBasic">3389</code> <span class="muted">(TCP 直连，不经 Caddy；备用 8443)</span></td></tr>
             <tr><td>域名</td><td><code id="rdpDomainBasic">wx.wl.gd.cn</code></td></tr>
             <tr><td>IPv6</td><td><code id="rdpIpv6Basic">未分配（仅 IPv4）</code></td></tr>
           </table>

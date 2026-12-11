@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qianming.wxpanel.BuildConfig
 import com.qianming.wxpanel.UiState
 
 private val statusOrder = listOf("api", "vnc", "novnc", "rdp", "heart", "caddy", "ddns", "memotrace", "wechat_proc")
@@ -99,17 +100,23 @@ fun DashboardScreen(state: UiState) {
             }
         }
 
-        item {
-            SectionCard("快捷入口") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { context.openExternal(state.serverUrl) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("打开 Web 面板") }
-                    OutlinedButton(
-                        onClick = { context.openExternal(state.serverUrl.trimEnd('/') + "/vnc.html") },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("打开 noVNC 远程桌面") }
+        if (BuildConfig.FEATURE_WEBPANEL || BuildConfig.FEATURE_NOVNC) {
+            item {
+                SectionCard("快捷入口") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (BuildConfig.FEATURE_WEBPANEL) {
+                            OutlinedButton(
+                                onClick = { context.openExternal(state.serverUrl) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("打开 Web 面板") }
+                        }
+                        if (BuildConfig.FEATURE_NOVNC) {
+                            OutlinedButton(
+                                onClick = { context.openExternal(state.serverUrl.trimEnd('/') + "/vnc.html") },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("打开 noVNC 远程桌面") }
+                        }
+                    }
                 }
             }
         }

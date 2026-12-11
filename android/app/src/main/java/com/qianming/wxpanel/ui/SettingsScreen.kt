@@ -22,6 +22,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qianming.wxpanel.BuildConfig
 import com.qianming.wxpanel.UiState
 
 @Composable
@@ -44,10 +45,12 @@ fun SettingsScreen(
                 Text(state.serverUrl, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 VSpace(10)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { context.openExternal(state.serverUrl) },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                    ) { Text("打开 Web 面板", fontSize = 12.sp) }
+                    if (BuildConfig.FEATURE_WEBPANEL) {
+                        OutlinedButton(
+                            onClick = { context.openExternal(state.serverUrl) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) { Text("打开 Web 面板", fontSize = 12.sp) }
+                    }
                     OutlinedButton(
                         onClick = onChangeServer,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
@@ -56,44 +59,53 @@ fun SettingsScreen(
             }
         }
 
-        item {
-            SectionCard("远程桌面", "noVNC 走 Caddy 反代，RDP 需手机端远程桌面 APP") {
-                OutlinedButton(
-                    onClick = { context.openExternal(state.serverUrl.trimEnd('/') + "/vnc.html") },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("浏览器打开 noVNC") }
-
-                VSpace(10)
-
-                if (rdp == null) {
-                    Text("RDP 信息暂不可用", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    InfoRow("连接地址", rdp.address)
-                    InfoRow("登录用户", rdp.user.ifBlank { "-" })
-                    InfoRow("IPv6", rdp.ipv6.ifBlank { "未分配" })
-                    InfoRow("密码", if (rdp.passwordSet) "已在面板配置" else "未配置")
-                    VSpace(8)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (BuildConfig.FEATURE_NOVNC || BuildConfig.FEATURE_RDP) {
+            item {
+                SectionCard("远程桌面", "noVNC 走 Caddy 反代，RDP 需手机端远程桌面 APP") {
+                    if (BuildConfig.FEATURE_NOVNC) {
                         OutlinedButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(rdp.address))
-                                context.toast("已复制：" + rdp.address)
-                            },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) { Text("复制地址", fontSize = 12.sp) }
-                        OutlinedButton(
-                            onClick = { context.openRdpClient() },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) { Text("打开远程桌面 APP", fontSize = 12.sp) }
+                            onClick = { context.openExternal(state.serverUrl.trimEnd('/') + "/vnc.html") },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("浏览器打开 noVNC") }
+                        if (BuildConfig.FEATURE_RDP) VSpace(10)
                     }
-                    VSpace(6)
-                    Text(
-                        "在远程桌面 APP 中新建连接，主机填上面的地址、用户名填登录用户即可；" +
-                            "Linux 桌面协议为 xrdp，音频与剪贴板功能有限。",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 17.sp
-                    )
+
+                    if (BuildConfig.FEATURE_RDP) {
+                        if (rdp == null) {
+                            Text(
+                                "RDP 信息暂不可用",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            InfoRow("连接地址", rdp.address)
+                            InfoRow("登录用户", rdp.user.ifBlank { "-" })
+                            InfoRow("IPv6", rdp.ipv6.ifBlank { "未分配" })
+                            InfoRow("密码", if (rdp.passwordSet) "已在面板配置" else "未配置")
+                            VSpace(8)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(rdp.address))
+                                        context.toast("已复制：" + rdp.address)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                ) { Text("复制地址", fontSize = 12.sp) }
+                                OutlinedButton(
+                                    onClick = { context.openRdpClient() },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                ) { Text("打开远程桌面 APP", fontSize = 12.sp) }
+                            }
+                            VSpace(6)
+                            Text(
+                                "在远程桌面 APP 中新建连接，主机填上面的地址、用户名填登录用户即可；" +
+                                    "Linux 桌面协议为 xrdp，音频与剪贴板功能有限。",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 17.sp
+                            )
+                        }
+                    }
                 }
             }
         }

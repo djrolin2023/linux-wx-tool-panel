@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.qianming.wxpanel.ui.BootScreen
 import com.qianming.wxpanel.ui.DashboardScreen
 import com.qianming.wxpanel.ui.LoginScreen
+import com.qianming.wxpanel.ui.MoreScreen
 import com.qianming.wxpanel.ui.ServicesScreen
 import com.qianming.wxpanel.ui.SettingsScreen
 import com.qianming.wxpanel.ui.SetupScreen
@@ -75,17 +77,28 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class NavItem(val label: String, val icon: ImageVector)
+private enum class HomeTab { DASHBOARD, SERVICES, MORE, SETTINGS }
+
+private data class NavItem(val label: String, val icon: ImageVector, val tab: HomeTab)
+
+/** 底部导航按打包时勾选的功能模块生成（控制面板 → APP 打包） */
+private fun navItemsForBuild(): List<NavItem> = buildList {
+    if (BuildConfig.FEATURE_DASHBOARD) add(NavItem("仪表盘", Icons.Filled.Home, HomeTab.DASHBOARD))
+    if (BuildConfig.FEATURE_SERVICES) add(NavItem("服务", Icons.Filled.Build, HomeTab.SERVICES))
+    if (BuildConfig.FEATURE_MEMOTRACE || BuildConfig.FEATURE_OPENCLAW || BuildConfig.FEATURE_BACKUP ||
+        BuildConfig.FEATURE_LEGAL || BuildConfig.FEATURE_MEMOS
+    ) {
+        add(NavItem("更多", Icons.Filled.MoreHoriz, HomeTab.MORE))
+    }
+    add(NavItem("设置", Icons.Filled.Settings, HomeTab.SETTINGS))
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScaffold(state: UiState, viewModel: PanelViewModel) {
-    val navItems = listOf(
-        NavItem("仪表盘", Icons.Filled.Home),
-        NavItem("服务", Icons.Filled.Build),
-        NavItem("设置", Icons.Filled.Settings)
-    )
+    val navItems = remember { navItemsForBuild() }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val current = navItems[tab.coerceIn(0, navItems.lastIndex)]
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.message) {
@@ -98,7 +111,7 @@ private fun HomeScaffold(state: UiState, viewModel: PanelViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(navItems[tab.coerceIn(0, navItems.lastIndex)].label) },
+                title = { Text(current.label) },
                 actions = {
                     IconButton(onClick = { viewModel.refreshAll() }) {
                         Icon(Icons.Filled.Refresh, contentDescription = "刷新")
@@ -124,10 +137,11 @@ private fun HomeScaffold(state: UiState, viewModel: PanelViewModel) {
             if (state.refreshing) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            when (tab) {
-                0 -> DashboardScreen(state)
-                1 -> ServicesScreen(state, viewModel::serviceAction)
-                else -> SettingsScreen(
+            when (current.tab) {
+                HomeTab.DASHBOARD -> DashboardScreen(state)
+                HomeTab.SERVICES -> ServicesScreen(state, viewModel::serviceAction)
+                HomeTab.MORE -> MoreScreen(state)
+                HomeTab.SETTINGS -> SettingsScreen(
                     state = state,
                     onChangeServer = viewModel::changeServer,
                     onLogout = viewModel::logout

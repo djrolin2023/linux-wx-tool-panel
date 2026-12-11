@@ -1,0 +1,328 @@
+<!-- ==================== APP 打包（安卓端功能勾选 + 一键出包） ==================== -->
+<style>
+  #section-appbuild .ab-head{margin-bottom:16px}
+  #section-appbuild .ab-head h1{font-size:1.4rem;font-weight:700;color:var(--text);margin:0 0 6px}
+  #section-appbuild .ab-head p{margin:0;font-size:.84rem;color:var(--text-secondary);line-height:1.7;max-width:820px}
+  #section-appbuild .ab-warn{margin-top:10px;padding:10px 14px;border-radius:8px;font-size:.78rem;
+    background:rgba(250,173,20,.12);border:1px solid rgba(250,173,20,.4);color:#b7791f;line-height:1.7}
+  #section-appbuild .ab-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+  #section-appbuild .ab-mod{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;cursor:pointer;
+    border:1px solid var(--border,#e5e7eb);border-radius:10px;background:var(--card-bg,#fff);transition:.16s}
+  #section-appbuild .ab-mod:hover{border-color:var(--primary,#07C160)}
+  #section-appbuild .ab-mod.checked{border-color:var(--primary,#07C160);background:var(--primary-bg,rgba(7,193,96,.1))}
+  #section-appbuild .ab-mod.locked{cursor:default;opacity:.9}
+  #section-appbuild .ab-mod input{margin-top:3px;width:15px;height:15px;accent-color:var(--primary,#07C160);flex:0 0 auto}
+  #section-appbuild .ab-mod .ab-name{font-size:.85rem;font-weight:600;color:var(--text)}
+  #section-appbuild .ab-mod .ab-desc{font-size:.72rem;color:var(--text-muted);line-height:1.6;margin-top:2px}
+  #section-appbuild .ab-lock{font-size:.64rem;font-weight:700;color:var(--primary,#07C160);
+    border:1px solid var(--primary,#07C160);border-radius:8px;padding:0 6px;margin-left:6px}
+  #section-appbuild .ab-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+  #section-appbuild .ab-bar .ab-msg{font-size:.78rem;color:var(--text-muted);margin-left:auto}
+  #section-appbuild .ab-state{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  #section-appbuild .ab-badge{font-size:.7rem;font-weight:700;padding:2px 10px;border-radius:10px;
+    background:var(--border,#e5e7eb);color:var(--text-muted)}
+  #section-appbuild .ab-badge.on{background:var(--primary,#07C160);color:#fff}
+  #section-appbuild .ab-badge.ok{background:#52c41a;color:#fff}
+  #section-appbuild .ab-badge.err{background:#f85149;color:#fff}
+  #section-appbuild .ab-progress{height:6px;border-radius:4px;background:var(--border,#e5e7eb);overflow:hidden;margin-bottom:10px}
+  #section-appbuild .ab-progress>i{display:block;height:100%;width:35%;border-radius:4px;
+    background:var(--primary,#07C160);animation:abSlide 1.2s linear infinite}
+  @keyframes abSlide{0%{margin-left:-35%}100%{margin-left:100%}}
+  #section-appbuild .ab-meta{display:flex;gap:18px;flex-wrap:wrap;font-size:.76rem;color:var(--text-secondary);margin-bottom:10px}
+  #section-appbuild .ab-meta b{color:var(--text);font-weight:600}
+  #section-appbuild .ab-log{margin:0;padding:12px;border-radius:8px;background:#1a1a2e;color:#c9d1d9;
+    font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.7rem;line-height:1.55;
+    max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+  #section-appbuild .ab-apk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    padding:10px 14px;border-radius:8px;background:var(--primary-bg,rgba(7,193,96,.1));font-size:.8rem}
+  #section-appbuild .ab-apk code{font-size:.74rem;color:var(--text)}
+  @media (max-width:768px){
+    #section-appbuild .ab-grid{grid-template-columns:1fr}
+    #section-appbuild .ab-bar .ab-msg{margin-left:0}
+  }
+</style>
+
+<div class="content-section" id="section-appbuild" style="display:none">
+
+  <div class="ab-head">
+    <h1>APP 打包</h1>
+    <p>勾选需要包含在 Android 客户端里的内容，保存后一键出包。打包在服务器本机执行（Gradle + Android SDK），
+      完成后可在本页或「关于系统」下载安装包。未勾选的模块不会出现在 APP 的底部导航与设置页中。</p>
+    <div class="ab-warn" id="abEnvWarn" style="display:none"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">安卓端内容</div>
+    <div class="card-body">
+      <div class="ab-grid" id="abGrid">
+        <div class="ab-msg" style="font-size:.82rem;color:var(--text-muted)">正在读取模块清单…</div>
+      </div>
+      <div class="ab-bar">
+        <button type="button" class="btn btn-primary" id="abSaveBtn">保存选择</button>
+        <button type="button" class="btn btn-success" id="abStartBtn">开始打包 APK</button>
+        <button type="button" class="btn btn-default" id="abAllBtn">全选</button>
+        <button type="button" class="btn btn-default" id="abNoneBtn">只保留核心</button>
+        <span class="ab-msg" id="abMsg"></span>
+      </div>
+      <div class="help-text" style="margin-top:8px">
+        首次打包需下载 Gradle 依赖，耗时较长；之后增量构建通常 2～3 分钟。打包期间面板其他功能不受影响。
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">打包状态</div>
+    <div class="card-body">
+      <div class="ab-state">
+        <span class="ab-badge" id="abBadge">未开始</span>
+        <span style="font-size:.8rem;color:var(--text-secondary)" id="abStateText">尚未打包</span>
+        <span style="margin-left:auto;font-size:.74rem;color:var(--text-muted)" id="abElapsed"></span>
+      </div>
+      <div class="ab-progress" id="abProgress" style="display:none"><i></i></div>
+      <div class="ab-meta" id="abMeta" style="display:none"></div>
+      <div class="ab-apk" id="abApkBox" style="display:none">
+        <span>最新安装包</span>
+        <code id="abApkName">--</code>
+        <span id="abApkMeta" style="color:var(--text-muted)"></span>
+        <a class="btn btn-primary btn-sm" id="abDownloadBtn" href="/api/app_download">下载 APK</a>
+      </div>
+      <pre class="ab-log" id="abLog" style="display:none;margin-top:12px"></pre>
+    </div>
+  </div>
+
+  <script>
+  (function(){
+    var MODULES = [], FEATURES = [], RUNNING = false, POLL = null;
+
+    function $(id){ return document.getElementById(id); }
+    function fmtSize(n){
+      if(!n) return '0 B';
+      if(n > 1048576) return (n/1048576).toFixed(1) + ' MB';
+      return Math.round(n/1024) + ' KB';
+    }
+    function fmtTime(ts){
+      if(!ts) return '--';
+      var d = new Date(ts*1000);
+      function p(x){ return x<10 ? '0'+x : ''+x; }
+      return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
+    }
+    function fmtElapsed(s){
+      if(!s) return '';
+      var m = Math.floor(s/60), r = s%60;
+      return '耗时 ' + (m ? m + ' 分 ' : '') + r + ' 秒';
+    }
+
+    // ── 渲染模块勾选卡片 ──
+    function renderModules(){
+      var grid = $('abGrid');
+      grid.innerHTML = '';
+      MODULES.forEach(function(m){
+        var checked = FEATURES.indexOf(m.id) >= 0;
+        var label = document.createElement('label');
+        label.className = 'ab-mod' + (checked ? ' checked' : '') + (m.required ? ' locked' : '');
+        label.setAttribute('data-id', m.id);
+        var box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = checked;
+        box.disabled = !!m.required || RUNNING;
+        box.addEventListener('change', function(){
+          label.classList.toggle('checked', box.checked);
+        });
+        var txt = document.createElement('div');
+        var name = document.createElement('div');
+        name.className = 'ab-name';
+        name.textContent = m.name;
+        if(m.required){
+          var lock = document.createElement('span');
+          lock.className = 'ab-lock';
+          lock.textContent = '必选';
+          name.appendChild(lock);
+        }
+        var desc = document.createElement('div');
+        desc.className = 'ab-desc';
+        desc.textContent = m.desc || '';
+        txt.appendChild(name); txt.appendChild(desc);
+        label.appendChild(box); label.appendChild(txt);
+        grid.appendChild(label);
+      });
+    }
+
+    function selected(){
+      var out = [];
+      document.querySelectorAll('#abGrid .ab-mod').forEach(function(label){
+        var box = label.querySelector('input');
+        if(box && box.checked) out.push(label.getAttribute('data-id'));
+      });
+      return out;
+    }
+
+    function setChecked(ids){
+      document.querySelectorAll('#abGrid .ab-mod').forEach(function(label){
+        var id = label.getAttribute('data-id');
+        var box = label.querySelector('input');
+        if(!box) return;
+        box.checked = ids.indexOf(id) >= 0 || box.disabled;
+        label.classList.toggle('checked', box.checked);
+      });
+    }
+
+    // ── 渲染状态 ──
+    function renderStatus(d){
+      var st = d.status || {};
+      RUNNING = !!st.running;
+      var badge = $('abBadge'), text = $('abStateText');
+      badge.className = 'ab-badge';
+      if(st.running){
+        badge.classList.add('on');
+        badge.textContent = '打包中';
+        text.textContent = st.msg || '正在构建…';
+      } else if(st.success === true){
+        badge.classList.add('ok');
+        badge.textContent = '成功';
+        text.textContent = st.msg || '打包成功';
+      } else if(st.success === false){
+        badge.classList.add('err');
+        badge.textContent = '失败';
+        text.textContent = st.msg || '打包失败';
+      } else {
+        badge.textContent = '未开始';
+        text.textContent = '尚未打包';
+      }
+      $('abProgress').style.display = st.running ? 'block' : 'none';
+      $('abElapsed').textContent = fmtElapsed(st.elapsed) +
+        (st.started_at ? ' · ' + fmtTime(st.finished_at || st.started_at) : '');
+
+      // 打包涉及的模块
+      var meta = $('abMeta');
+      if(st.features && st.features.length){
+        meta.style.display = 'flex';
+        meta.innerHTML = '';
+        var order = {};
+        MODULES.forEach(function(m){ order[m.id] = m.name; });
+        var names = st.features.map(function(id){ return order[id] || id; }).join('、');
+        var b = document.createElement('span');
+        b.innerHTML = '本次包含：<b></b>';
+        b.querySelector('b').textContent = names;
+        meta.appendChild(b);
+      } else {
+        meta.style.display = 'none';
+      }
+
+      // 最新安装包
+      var apk = d.apk;
+      if(apk){
+        $('abApkBox').style.display = 'flex';
+        $('abApkName').textContent = apk.name;
+        $('abApkMeta').textContent = fmtSize(apk.size) + ' · ' + fmtTime(apk.mtime);
+      } else {
+        $('abApkBox').style.display = 'none';
+      }
+
+      // 日志
+      var log = $('abLog');
+      if(d.log){
+        log.style.display = 'block';
+        log.textContent = d.log;
+        log.scrollTop = log.scrollHeight;
+      } else if(!st.running){
+        log.style.display = 'none';
+      }
+
+      // 环境缺失提示
+      var warn = $('abEnvWarn');
+      if(d.ready === false){
+        warn.style.display = 'block';
+        warn.textContent = '构建环境不完整，缺少：' + (d.missing || []).join('、') +
+          '。请先补齐 JDK / Android SDK 后再打包。';
+      } else {
+        warn.style.display = 'none';
+      }
+
+      // 构建期间禁用勾选与按钮
+      $('abStartBtn').disabled = RUNNING || d.ready === false;
+      $('abSaveBtn').disabled = RUNNING;
+      $('abAllBtn').disabled = RUNNING;
+      $('abNoneBtn').disabled = RUNNING;
+      document.querySelectorAll('#abGrid input[type=checkbox]').forEach(function(box){
+        var id = box.closest('.ab-mod').getAttribute('data-id');
+        var mod = MODULES.filter(function(m){ return m.id === id; })[0];
+        box.disabled = RUNNING || !!(mod && mod.required);
+      });
+
+      if(st.running && !POLL){ startPoll(); }
+      if(!st.running && POLL){ stopPoll(); }
+    }
+
+    // ── 数据 ──
+    function load(){
+      return fetch('/api/app_build', {cache:'no-store'})
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+          MODULES = d.modules || [];
+          FEATURES = d.features || [];
+          renderModules();
+          renderStatus(d);
+          return d;
+        })
+        .catch(function(){});
+    }
+
+    function post(action){
+      return fetch('/api/app_build', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({action: action, features: selected()})
+      }).then(function(r){ return r.json(); });
+    }
+
+    function startPoll(){
+      stopPoll();
+      POLL = setInterval(function(){
+        if(document.hidden) return;
+        load();
+      }, 2000);
+    }
+    function stopPoll(){
+      if(POLL){ clearInterval(POLL); POLL = null; }
+    }
+
+    // ── 交互 ──
+    $('abSaveBtn').addEventListener('click', function(){
+      post('save').then(function(d){
+        $('abMsg').textContent = d.msg || '已保存';
+        showAlert(d.success ? '打包选项已保存' : (d.msg || '保存失败'),
+          d.success ? 'success' : 'error');
+      }).catch(function(){ showAlert('保存失败，请检查网络', 'error'); });
+    });
+
+    $('abStartBtn').addEventListener('click', function(){
+      var feats = selected();
+      confirm_('将按当前勾选的 ' + feats.length + ' 个模块打包安卓客户端，构建期间请勿重复提交。确定开始吗？')
+        .then(function(ok){
+          if(!ok) return;
+          $('abMsg').textContent = '正在提交打包任务…';
+          post('start').then(function(d){
+            $('abMsg').textContent = d.msg || '';
+            if(d.data) renderStatus(d.data);
+            if(d.success){ startPoll(); }
+            else { showAlert(d.msg || '无法开始打包', 'error'); }
+          }).catch(function(){ showAlert('提交失败，请检查网络', 'error'); });
+        });
+    });
+
+    $('abAllBtn').addEventListener('click', function(){
+      setChecked(MODULES.map(function(m){ return m.id; }));
+    });
+    $('abNoneBtn').addEventListener('click', function(){
+      setChecked(MODULES.filter(function(m){ return m.required; }).map(function(m){ return m.id; }));
+    });
+
+    // 供 admin.js switchSection 调用
+    window.loadAppBuild = function(){ load(); };
+
+    // 直接通过 /appbuild 打开时立即拉取；其他页面由 switchSection 触发
+    if(location.pathname.replace(/\/$/, '') === '/appbuild') load();
+  })();
+  </script>
+
+</div>

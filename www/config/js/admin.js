@@ -137,7 +137,8 @@ var sectionToPath = {
   'dashboard':'/', 'services':'/services', 'basic':'/basic', 'network':'/network', 'domain':'/domain',
   'ssl':'/ssl', 'notify':'/notify', 'ddns':'/ddns', 'openclaw':'/openclaw',
   'tools':'/diagnostic', 'memotrace':'/memotrace',
-  'backup':'/backup', 'about':'/about', 'legal':'/legal', 'memos':'/memos'
+  'backup':'/backup', 'about':'/about', 'legal':'/legal', 'memos':'/memos',
+  'appbuild':'/appbuild'
 };
 var pathToSection = {};
 Object.keys(sectionToPath).forEach(function(sec){
@@ -266,7 +267,8 @@ var breadcrumbMap = {
   'dashboard':'仪表盘','services':'服务配置','basic':'基础配置','network':'网络端口',
   'domain':'域名反代','ssl':'SSL证书','notify':'通知配置',
   'ddns':'DDNS','tools':'诊断工具',  'memotrace':'留痕','backup':'备份管理','overview':'系统概况',
-  'openclaw':'小龙虾 · AI 智能体','about':'关于系统'
+  'openclaw':'小龙虾 · AI 智能体','about':'关于系统','legal':'维权助手',
+  'memos':'Memos 笔记','appbuild':'APP 打包'
 };
 
 function initSidebar(){
@@ -395,6 +397,7 @@ function switchSection(section, skipPush){
     case 'about': break;
     case 'legal': loadLegal(); break;
     case 'memos': if(typeof loadMemosPage==='function') loadMemosPage(); break;
+    case 'appbuild': if(typeof loadAppBuild==='function') loadAppBuild(); break;
   }
 }
 
